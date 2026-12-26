@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="365" height="44" viewBox="0 0 365 44">
+<defs><linearGradient id="cream" x2="0" y2="100%"><stop stop-color="#F1EBDD"/><stop offset="1" stop-color="#EAE3D2"/></linearGradient><linearGradient id="active" x2="0" y2="100%"><stop stop-color="#30302F"/><stop offset="1" stop-color="#212120"/></linearGradient><linearGradient id="btn" x2="0" y2="100%"><stop stop-color="#222"/><stop offset="1" stop-color="#151515"/></linearGradient></defs><rect x="0.5" y="0.5" width="364" height="43" rx="14" fill="#060606" stroke="#3A3A3A" stroke-width="1"/><rect x="4" y="4" width="120" height="36" rx="10" fill="url(#active)" stroke="#4A4A4A" stroke-width="1"/><text x="64" y="27" font-size="14" font-weight="600" font-family="Inter,sans-serif" fill="#F2F0EB" text-anchor="middle">Локальный</text>
+<text x="212.5" y="27" font-size="14" font-weight="500" font-family="Inter,sans-serif" fill="#A8A49C" text-anchor="middle">Системный прокси</text>
+<text x="330.5" y="27" font-size="14" font-weight="500" font-family="Inter,sans-serif" fill="#A8A49C" text-anchor="middle">TUN</text>
+
+</svg>

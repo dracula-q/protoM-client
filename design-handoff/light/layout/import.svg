@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="900" viewBox="0 0 1440 900">
+<defs><linearGradient id="cream" x2="0" y2="100%"><stop stop-color="#493B30"/><stop offset="1" stop-color="#392F26"/></linearGradient><linearGradient id="active" x2="0" y2="100%"><stop stop-color="#F1E8D8"/><stop offset="1" stop-color="#E8DDC9"/></linearGradient><linearGradient id="btn" x2="0" y2="100%"><stop stop-color="#FFFEFB"/><stop offset="1" stop-color="#F4EFE5"/></linearGradient></defs><rect x="0" y="0" width="1440" height="900" rx="0" fill="#F8F5ED" stroke="none" stroke-width="1"/><rect x="239" y="0" width="1" height="900" rx="0" fill="#DED7C8" stroke="none" stroke-width="1"/><text x="28" y="48" font-size="30" font-weight="600" font-family="Inter,sans-serif" fill="#392F26" text-anchor="start">protoM</text>
+<g transform="translate(12 90) scale(1)"><g transform="translate(16 13) scale(0.9166666666666666)"><path d="M3 10L12 3L21 10V20Q21 21 20 21H15V14H9V21H4Q3 21 3 20Z" stroke="#28231D" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>
+<text x="50" y="30" font-size="16" font-weight="500" font-family="Inter,sans-serif" fill="#28231D" text-anchor="start">Обзор</text>
+</g>
+<g transform="translate(12 146) scale(1)"><g transform="translate(16 13) scale(0.9166666666666666)"><path d="M2 7L12 2L22 7L12 12ZM2 12L12 17L22 12M2 17L12 22L22 17" stroke="#28231D" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>
+<text x="50" y="30" font-size="16" font-weight="500" font-family="Inter,sans-serif" fill="#28231D" text-anchor="start">Профили</text>
+</g>
+<g transform="translate(12 202) scale(1)"><rect x="0.5" y="0.5" width="215" height="47" rx="14" fill="url(#active)" stroke="#827969" stroke-width="1"/><rect x="4" y="10" width="3" height="28" rx="2" fill="#392F26" stroke="none" stroke-width="1"/><g transform="translate(16 13) scale(0.9166666666666666)"><path d="M6 3H18A3 3 0 0 1 21 6V7A3 3 0 0 1 18 10H6A3 3 0 0 1 3 7V6A3 3 0 0 1 6 3ZM6 14H18A3 3 0 0 1 21 17V18A3 3 0 0 1 18 21H6A3 3 0 0 1 3 18V17A3 3 0 0 1 6 14ZM7 6.5h.3M7 17.5h.3M15 6.5H17M15 17.5H17" stroke="#392F26" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>
+<text x="50" y="30" font-size="16" font-weight="600" font-family="Inter,sans-serif" fill="#392F26" text-anchor="start">Серверы</text>
+<g transform="translate(176 8) scale(1)"><rect x="0.5" y="0.5" width="31" height="31" rx="10" fill="url(#btn)" stroke="#827969" stroke-width="1"/><g transform="translate(7 7) scale(0.75)"><path d="M5 12H19M12 5V19" stroke="#392F26" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>
+</g>
+</g>
+<g transform="translate(12 258) scale(1)"><g transform="translate(16 13) scale(0.9166666666666666)"><path d="M6 7V17M6 15Q6 12 11 12H14Q18 12 18 7M3.5 4.5a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0M3.5 19.5a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0M15.5 4.5a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0" stroke="#28231D" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>
+<text x="50" y="30" font-size="16" font-weight="500" font-family="Inter,sans-serif" fill="#28231D" text-anchor="start">Маршрутизация</text>
+</g>
+<g transform="translate(12 314) scale(1)"><g transform="translate(16 13) scale(0.9166666666666666)"><path d="M4 3A17 17 0 0 1 21 20M4 9A11 11 0 0 1 15 20M4 15A5 5 0 0 1 9 20M4 20h.25" stroke="#28231D" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>
+<text x="50" y="30" font-size="16" font-weight="500" font-family="Inter,sans-serif" fill="#28231D" text-anchor="start">Подписки</text>
+</g>
+<g transform="translate(12 370) scale(1)"><g transform="translate(16 13) scale(0.9166666666666666)"><path d="M2 12H6L10 3L14 21L18 12H22" stroke="#28231D" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>
+<text x="50" y="30" font-size="16" font-weight="500" font-family="Inter,sans-serif" fill="#28231D" text-anchor="start">Диагностика</text>
+</g>
+<g transform="translate(12 830) scale(1)"><g transform="translate(16 13) scale(0.9166666666666666)"><path d="M9 5L10 2H14L15 5L17 6L20 5L22 9L20 11V13L22 15L20 19L17 18L15 19L14 22H10L9 19L7 18L4 19L2 15L4 13V11L2 9L4 5L7 6ZM8.5 12a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0-7 0" stroke="#28231D" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>
+<text x="50" y="30" font-size="16" font-weight="500" font-family="Inter,sans-serif" fill="#28231D" text-anchor="start">Настройки</text>
+</g>
+<g transform="translate(1312 10) scale(0.75)"><path d="M4 16H20" stroke="#28231D" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>
+<g transform="translate(1358 10) scale(0.75)"><path d="M4 4H20V20H4Z" stroke="#28231D" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>
+<g transform="translate(1404 10) scale(0.75)"><path d="M5 5L19 19M19 5L5 19" stroke="#28231D" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>
+<g transform="translate(264 0) scale(1)"><text x="0" y="91" font-size="32" font-weight="600" font-family="Inter,sans-serif" fill="#392F26" text-anchor="start">Серверы</text>
+<text x="0" y="124" font-size="16" font-weight="400" font-family="Inter,sans-serif" fill="#625B51" text-anchor="start">Добавление сервера в библиотеку</text>
+<path d="M0 190h1150" stroke="#DED7C8" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" fill="none"/><text x="0" y="175" font-size="16" font-weight="500" font-family="Inter,sans-serif" fill="#625B51" text-anchor="start">Библиотека</text>
+<text x="126" y="175" font-size="16" font-weight="500" font-family="Inter,sans-serif" fill="#392F26" text-anchor="start">Добавить</text>
+<rect x="126" y="188" width="88" height="3" rx="1" fill="#392F26" stroke="none" stroke-width="1"/><text x="234" y="175" font-size="16" font-weight="500" font-family="Inter,sans-serif" fill="#625B51" text-anchor="start">Источники</text>
+<rect x="0" y="224" width="710" height="548" rx="16" fill="#FFFCF6" stroke="#DED7C8" stroke-width="1"/><rect x="724" y="224" width="426" height="548" rx="16" fill="#FFFCF6" stroke="#DED7C8" stroke-width="1"/><text x="24" y="271" font-size="20" font-weight="600" font-family="Inter,sans-serif" fill="#392F26" text-anchor="start">Ссылка или JSON</text>
+<g transform="translate(508 243) scale(1)"><rect x="0.5" y="0.5" width="175" height="43" rx="14" fill="url(#btn)" stroke="#827969" stroke-width="1"/><g transform="translate(17 12) scale(0.8333333333333334)"><path d="M2 7V5Q2 4 3 4H9L12 7H21Q22 7 22 8V10H6L3 20H2ZM3 20H20L22 10" stroke="#392F26" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>
+<text x="101" y="27" font-size="15" font-weight="600" font-family="Inter,sans-serif" fill="#392F26" text-anchor="middle">Из файла</text>
+</g>
+<rect x="24" y="306" width="662" height="226" rx="14" fill="#FFFEFA" stroke="#392F26" stroke-width="1"/><text x="44" y="342" font-size="16" font-weight="400" font-family="JetBrains Mono,monospace" fill="#28231D" text-anchor="start">protom://</text>
+<rect x="132" y="324" width="1" height="22" rx="0" fill="#392F26" stroke="none" stroke-width="1"/><text x="24" y="564" font-size="14" font-weight="400" font-family="Inter,sans-serif" fill="#625B51" text-anchor="start">Вводите вручную или вставьте несколько ссылок, по одной на строку.</text>
+<rect x="24" y="600" width="20" height="20" rx="6" fill="#392F26" stroke="#827969" stroke-width="1"/><g transform="translate(26 602) scale(0.6666666666666666)"><path d="M4 12L10 18L21 6" stroke="#FFFBF2" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>
+<text x="58" y="616" font-size="16" font-weight="400" font-family="Inter,sans-serif" fill="#28231D" text-anchor="start">Создать профиль для этого сервера</text>
+<g transform="translate(24 688) scale(1)"><rect x="0.5" y="0.5" width="163" height="43" rx="14" fill="url(#btn)" stroke="#827969" stroke-width="1"/><g transform="translate(17 12) scale(0.8333333333333334)"><path d="M4 12L10 18L21 6" stroke="#392F26" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>
+<text x="95" y="27" font-size="15" font-weight="600" font-family="Inter,sans-serif" fill="#392F26" text-anchor="middle">Проверить</text>
+</g>
+<text x="748" y="271" font-size="19" font-weight="600" font-family="Inter,sans-serif" fill="#392F26" text-anchor="start">Предпросмотр</text>
+<text x="748" y="322" font-size="15" font-weight="400" font-family="Inter,sans-serif" fill="#625B51" text-anchor="start">Здесь появятся имена серверов</text>
+<text x="748" y="349" font-size="15" font-weight="400" font-family="Inter,sans-serif" fill="#625B51" text-anchor="start">и ошибки по номерам строк.</text>
+<text x="748" y="398" font-size="15" font-weight="400" font-family="Inter,sans-serif" fill="#625B51" text-anchor="start">Ключи будут скрыты.</text>
+<g transform="translate(978 804) scale(1)"><rect x="0.5" y="0.5" width="169" height="43" rx="14" fill="#EEE9DE" stroke="#DED7C8" stroke-width="1"/><g transform="translate(17 12) scale(0.8333333333333334)"><path d="M5 12H19M12 5V19" stroke="#82796C" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>
+<text x="98" y="27" font-size="15" font-weight="600" font-family="Inter,sans-serif" fill="#82796C" text-anchor="middle">Добавить</text>
+</g>
+</g>
+
+</svg>

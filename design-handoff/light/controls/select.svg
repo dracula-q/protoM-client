@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="220" height="44" viewBox="0 0 220 44">
+<defs><linearGradient id="cream" x2="0" y2="100%"><stop stop-color="#493B30"/><stop offset="1" stop-color="#392F26"/></linearGradient><linearGradient id="active" x2="0" y2="100%"><stop stop-color="#F1E8D8"/><stop offset="1" stop-color="#E8DDC9"/></linearGradient><linearGradient id="btn" x2="0" y2="100%"><stop stop-color="#FFFEFB"/><stop offset="1" stop-color="#F4EFE5"/></linearGradient></defs><rect x="0.5" y="0.5" width="219" height="43" rx="12" fill="#FFFEFA" stroke="#827969" stroke-width="1"/><text x="14" y="28" font-size="15" font-weight="400" font-family="Inter,sans-serif" fill="#28231D" text-anchor="start">Домашний</text>
+<g transform="translate(188 12) scale(0.8333333333333334)"><path d="M5 9L12 16L19 9" stroke="#392F26" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>
+
+</svg>

@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="172" height="52" viewBox="0 0 172 52">
+<defs><linearGradient id="cream" x2="0" y2="100%"><stop stop-color="#493B30"/><stop offset="1" stop-color="#392F26"/></linearGradient><linearGradient id="active" x2="0" y2="100%"><stop stop-color="#F1E8D8"/><stop offset="1" stop-color="#E8DDC9"/></linearGradient><linearGradient id="btn" x2="0" y2="100%"><stop stop-color="#FFFEFB"/><stop offset="1" stop-color="#F4EFE5"/></linearGradient></defs><g transform="translate(4 4) scale(1)"><rect x="0.5" y="0.5" width="163" height="43" rx="14" fill="url(#btn)" stroke="#827969" stroke-width="1"/><g transform="translate(17 12) scale(0.8333333333333334)"><path d="M2 7V5Q2 4 3 4H9L12 7H21Q22 7 22 8V10H6L3 20H2ZM3 20H20L22 10" stroke="#392F26" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>
+<text x="95" y="27" font-size="15" font-weight="600" font-family="Inter,sans-serif" fill="#392F26" text-anchor="middle">Из файла</text>
+</g>
+
+</svg>

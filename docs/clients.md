@@ -1,0 +1,231 @@
+# protoM Clients Guide (Linux, Windows, Android)
+
+Complete feature reference, architecture overview, setup instructions, and CLI/GUI documentation for protoM clients across **Linux amd64**, **Windows amd64**, and **Android arm64-v8a**.
+
+- Protocol & cryptography: [protocol.md](https://github.com/dracula-q/protoM/blob/master/docs/protocol.md)
+- Server, relay, Admin API & metrics: [README.en.md](https://github.com/dracula-q/protoM/blob/master/README.en.md)
+- Visual design system & tokens (Dark Obsidian & Light "Лён"): [design-system.md](design-system.md) · [design-tokens.json](design-tokens.json)
+- Architectural comparison with Throne: [throne-comparison.md](throne-comparison.md)
+- Redesign & audit-fixes acceptance report: [redesign-acceptance-report.md](redesign-acceptance-report.md)
+- Mascot skeletal rig & atlas pipeline: [mascot-rig.md](mascot-rig.md)
+- Android VPN without local SOCKS5/HTTP: [android-network.ru.md](android-network.ru.md) (RU)
+- Icons, Linux/Noctalia installation and Windows resources: [icons.ru.md](icons.ru.md) (RU)
+- Automated releases, signing and secrets: [releases.ru.md](releases.ru.md) (RU)
+- Полная инструкция на русском: [clients.ru.md](clients.ru.md)
+
+---
+
+## 1. Programs Overview
+
+| Program | Platforms | Purpose |
+| --- | --- | --- |
+| **`protom-gui`** | Linux, Windows | Native frameless desktop GUI (Gio) supporting **Dark (`Obsidian`)** and **Light (`Лён`)** themes: single-window responsive layout (`440×680`–`1920×1080`), 4-panel dockable monitoring workspace (Charts `1m`/`5m`/`15m` RX/TX & streams, Statistics, live Connections with process attribution, Logs), shared Server Library & lossless Connection Profiles with decoupled routing layers, non-blocking async multiline Import editor + native OS file pickers (including Save-As diagnostic export via XDG Portal / Win32 `GetSaveFileNameW`), scrollable 100+ rule Routing Editor with searchable Throne/GeoSite/GeoIP catalog & separated `Proxy Antizapret` / `Proxy Refilter` / `Proxy China Blocked` presets, Desktop Per-App Split Tunneling (`Apps`), URL subscriptions, Kill Switch, articulated 2D skeletal Mascot (47-bone rig, Verlet scarf physics, continuous window-wide gaze, 2-bone panel-edge IK), system tray, verified auto-updates, and EN/RU localization. |
+| **`protom-desktop`** | Linux, Windows | Pure-Go (`CGO_ENABLED=0`) CLI/daemon managing encrypted profiles/servers, subscriptions, settings (including `--theme dark\|light` and `--mirror direct\|jsdelivr_fastly\|jsdelivr_cf`), updates, local IPC session control, unified TUN domain & per-app routing, and the minimal privileged **TUN helper** (`protom-desktop helper`). |
+| **`protom-client`** | Linux, Windows, Android CLI | Minimal static CLI proxy (`SOCKS5`/`HTTP`) reading plain `client.json` for servers, routers, Termux, and headless scripts. |
+| **Android App** | Android 8.0+ (API 26+) | Native Kotlin + Jetpack Compose + `gomobile` (`VpnService`) client with **Dark** & **Light (`Лён`)** themes, 5-tab phone navigation & tablet dual-pane rail (up to 200% font scale, IME/cutout safe), shared Server Library & lossless Profiles, async multiline Import + SAF file picker + `CreateDocument` diagnostic export, 100+ ordered Rules with decoupled routing layers, searchable Throne/GeoSite/GeoIP catalog & two-level updaters, per-app split tunneling with real OS icons, reorderable/fullscreen Traffic/Connections/Logs tabs, Compose Canvas articulated 2D skeletal Mascot, Quick Settings Tile, boot/Always-on VPN, Kill Switch, subscriptions, and EN/RU localization. |
+| **`protom-server`** / **`protom-relay`** | Linux (`amd64`, `arm64`) | Exit server (with Admin HTTP API, `/sub/{token}` provider, and Prometheus `/metrics`) and blind entry relay (with `/metrics`). |
+
+---
+
+## 2. Architecture & Session Modes
+
+- [`core/`](../core/): Session lifecycle engine (`idle -> starting -> running -> stopping -> idle`), unified routing normalizer (`NormalizeRoutingConfig` combining profile `RoutingConfig`, legacy `balance.pin`, `SplitTunnel`, and `OutboundPolicy`), high-scale microsecond `core.Router` (`O(labels)` exact/suffix hash-map lookup supporting single-label TLDs & UTS #46 IDN Punycode `.ru`/`.рф` via `golang.org/x/net/idna`, `O(log N)` merged-interval IPv4/IPv6 CIDR binary search, Desktop executable basename/path `Apps` matching, and configurable `DefaultAction` `proxy`/`direct`/`block`), dry-run `EvaluateRoute`, `ProcessResolver` wiring into `socks5`/`httpproxy`/`tunnel`, per-flow `AttributedDatagrams` UDP attribution (zero cross-flow server bleed; `—` while unknown), live connection tracker (`Connections()`), `900`-sample 1 Hz metrics ring (`1m`/`5m`/`15m`), Kill Switch lifecycle, sleep/wake & network-change DNS cache reset (`OnNetworkOrPowerChange`), `Probe`, and cancellable `Diagnose`.
+- [`internal/profiles/`](../internal/profiles/) & [`internal/profiles/routingcompile/`](../internal/profiles/routingcompile/): Single canonical routing compiler (`routingcompile.BuildCoreRoutingConfig` shared across Desktop GUI runtime, Route Check, `protom-desktop` CLI, and Android `mobile/` — guaranteeing 100% dry-run vs. runtime parity for Bypass VPN `SplitTunnel`, `DefaultRouteAction`, `AppSplit`, `RoutingRules`, and `RuleSetIDs`, while strictly skipping any `RuleSet` with `Enabled == false`), decoupled **Shared Server Library** (`ServerEntry` with live `ServerID` → name resolution across renames) and **Connection Profiles** (`ProfileSpec` / `ProfilePatch` with `ExpectedRevision` / `ErrProfileConflict` and lossless updates), synchronized RuleSet status (`RuleSetAttachmentStatus`: `active` | `attached_disabled` | `not_attached`, `AttachRuleSetToProfile`, `SetRuleSetEnabled`), 7 built-in `RuleSet` templates (`Bypass LAN / Private`, `Bypass Russia`, `Proxy AntiZapret / Re:filter`, `Proxy Russia Blocked`, `Bypass Iran`, `Bypass China`, `Block Ads` with honest offline starter vs. downloaded GeoSite/GeoIP `CoverageSummary`) + 6 one-click `RoutingPreset` profiles (`ApplyRoutingPreset`), multi-URL remote HTTPS RuleSet preview/update (`16 MiB` per file / `500,000` entries, `.txt`/`.lst`, sing-box `.json`, and clean-room pure-Go binary `.srs` v1..v4 decoding, `RewriteRuleSetMirrorURL`, and atomic last-known-good fallback), and whole-vault `XChaCha20-Poly1305` encryption.
+- [`internal/settings/`](../internal/settings/), [`internal/subscriptions/`](../internal/subscriptions/), [`internal/updater/`](../internal/updater/), [`internal/logbuf/`](../internal/logbuf/): Persisted client settings (`Theme` `"dark"`/`"light"` defaulting to `"dark"`, `RuleSetMirror` `"direct"`/`"jsdelivr_fastly"`/`"jsdelivr_cf"` defaulting to `"direct"`, binary split/tab `DockLayout`, `WindowSize`, compact sidebar state, `ShorohSettings`), hardened URL subscriptions with sync diffs, `SHA256SUMS`-verified updater, and redacted `INFO`/`DEBUG`/`WARN`/`ERROR` log ring + diagnostic bundle export.
+- [`internal/platform/`](../internal/platform/): Native OS file pickers (`OpenProfileFileDialog`: Linux XDG Desktop Portal + `zenity`/`kdialog`; Windows `GetOpenFileNameW`; `2 MiB` cap), Desktop Per-App Split Tunneling (`ResolveSocketProcess` & `ListInstalledDesktopApps`: Linux kernel Netlink `SOCK_DIAG` with `/proc/net` fallback + cached `/proc/<pid>/fd` & `/proc/<pid>/exe` + `.desktop` discovery; Windows `CGO_ENABLED=0` `iphlpapi.dll` `GetExtendedTcpTable`/`GetExtendedUdpTable` + `QueryFullProcessImageNameW` + Toolhelp32 running/installed app discovery; `PerAppSplitSupport()` reporting `Supported: true` with honest same-user scope notes), GNOME/KDE/WinINet system proxy journaling, authenticated IPC (`SCM_RIGHTS` on Linux; SDDL Named Pipe on Windows), 3-tier Linux DNS cascade, IPv4+IPv6 TUN routing, OS Kill Switch, autostart, sleep/wake monitor, and zero-CGO tray.
+- [`internal/tunnel/`](../internal/tunnel/): Userspace TCP/IP stack (`gvisor.dev/gvisor/pkg/tcpip`) with unified pre-flight policy check (`ValidateTunnelPolicyWithOptions`), port-53 UDP+TCP DNS hijack & TTL-aware domain-IP cache, **TLS ClientHello SNI and HTTP `Host` sniffing** before outbound selection (preserving exact vs suffix domains, original wire destination IPs, zero duplicate first-byte sends, and fail-closed `conflict:shared_ip_pin` blocking when an opaque non-SNI flow targets a shared IP with conflicting strict pins), per-flow UDP attribution (`DialUDPBalanced`), QUIC filter (`UDP/443`), and strict `IPv6Block` zero-leak policy.
+
+### Desktop Connection Modes
+1. **`local`**: Local `SOCKS5` and `HTTP/HTTPS` proxy on `127.0.0.1` without OS network changes or elevation.
+2. **`system-proxy`**: Applies and journal-restores OS proxy settings (GNOME `gsettings` + KDE `kioslaverc` on Linux; WinINet on Windows).
+3. **`tun`**: Full-system userspace TCP/IP tunnel (gVisor) supporting domain routing rules and strict per-server domain pins (`twitch.tv -> Amsterdam`, `google.com -> Helsinki`), IPv4 + IPv6 leak protection, 3-tier Linux DNS cascade, port-53 DNS cache + TLS SNI / HTTP `Host` sniffing, and dynamic bypass refresh on network changes.
+
+### How client routing affects WARP
+
+The client profile selects a protoM server or bypasses the tunnel. Only the selected server evaluates its own [egress rules](https://github.com/dracula-q/protoM/blob/master/README.en.md#warp-by-default-with-direct-exceptions). A site pinned to a second VPS uses that VPS's rules. Client `direct` bypasses protoM. Server `DIRECT` keeps the tunnel to the VPS and connects to the site from the VPS's IP.
+
+In TUN mode the built-in DNS interceptor normally forwards to `1.1.1.1:53`. An updated server can send standard proxied DNS queries over TCP via SOCKS5 without a client update. To test TUN, use a fresh connection without an explicit proxy and compare with a separate local `socks5h://` test.
+
+---
+
+## 3. Privileged TUN Helper (`protom-desktop helper`)
+
+Run the minimal privileged helper instead of running `protom-gui` as `root` / Administrator:
+
+```bash
+sudo protom-desktop helper --allow-uid "$(id -u)"
+```
+
+- Stores no profiles, keys, `protom://` links, or traffic payloads; accepts only `tun.up`, `tun.down`, `tun.status`, `tun.update_bypass`, and `tun.kill_switch` over authenticated local IPC (`0600` Unix socket + `SO_PEERCRED` on Linux; SDDL Named Pipe on Windows).
+- Passes the TUN fd + kernel lease fd (`SCM_RIGHTS`) on Linux, or serves a dedicated Named Pipe data channel on Windows; tears down TUN, routes, and DNS immediately on client EOF/`SIGKILL`.
+
+---
+
+## 4. UI Workspace, Themes & Core Features
+
+### Dual Themes (`Dark` & Light `«Лён»`) and Single-Window Workspace
+- **Instant zero-loss theme switching**: Select `Dark` or `Light` (`Тёмная` / `Светлая`) in `Settings -> General -> Appearance -> Theme` on Desktop or `More -> Settings -> Appearance -> Theme` on Android. The saved palette applies before the first frame (no dark flash in Light mode) and switches live during active VPN sessions without reconnecting or losing session ID, counters, scroll position, dock layout, or unsaved drafts. In `--memory-only` mode, theme changes stay strictly in RAM.
+- **Desktop (`protom-gui`)**: Frameless window (`1440×900` default, `38dp` drag strip + `3 × 46×38dp` window buttons with Wayland/X11 SSD guard and dynamic Windows DWM dark/light sync) and left sidebar (`240dp` full, `72dp` compact, drawer below `960dp`, wrapping underline tabs down to `440×680`).
+- **4-Panel Overview Workspace**: Persisted binary split/tab dock (`Charts`, `Statistics`, `Connections`, `Logs`) with `≥ 8dp` draggable splitters, drag-and-drop side/tab docking, `...` menu actions, and non-destructive narrow auto-tabbing. Connections show `—` until a UDP flow's exit server is confirmed, preventing cross-flow server bleed.
+- **Android**: 5 bottom tabs (`Overview`, `Profiles`, `Servers`, `Rules`, `More`) on phones and `NavigationRail` + dual-pane layouts on `≥ 600dp` / `≥ 840dp` tablets, with dynamic `enableEdgeToEdge` system bar styling.
+
+### Lossless Profiles, Throne-Style Presets, 100+ Rule Editor, GeoIP/GeoSite Rule Sets & Per-App Split
+- **Lossless Profile & Route persistence (`F02`)**: Partial edits update only modified fields under optimistic revision concurrency checks (`ErrProfileConflict`), preserving `active=0` (`All`), `DefaultRouteAction`, `block_quic`, `disable_udp`, `idle_reap_sec`, `idle_junk_sec`, `rotation`, proxy listeners/encrypted `socks5_auth`, `failover`, multi-set `rule_set_ids` order, disabled/strict/commented rules, `AppSplit`, and `ServerID` across server renames.
+- **Throne-Style 1-Click Presets, Domain Zones & Scrollable 100+ Rule Editor (`F03`)**:
+  - **1-Click Routing Presets**: Instant preset selector (`Global Proxy`, `Bypass Russia`, `Proxy AntiZapret`, `Proxy Russia Blocked`, `Bypass Iran`, `Bypass China`) atomically configures catch-all `DefaultRouteAction` (`proxy` or `direct`), attaches the corresponding built-in `RuleSetIDs`, and enables them while preserving personal custom rules.
+  - **Quick Domain-Zone Chips & IDN Punycode**: One-tap `.ru`, `.рф`, `.ir`, `.cn`, `.by`, `.kz` chips plus Throne/Clash shorthand (`domain:`, `full:`, `suffix:`, `keyword:`, `ip:`, `cidr:`, `+.`, `*.`) with automatic UTS #46 Punycode normalization (`.рф` → `xn--p1ai`).
+  - **Virtualized 100+ Rule List & Catch-All Selector**: Smooth scrolling at `440×680`, drag-to-reorder + Move Up/Down, searchable Match Type & Target dropdowns, `#1..#N` priority badges, `Shadowed by #1` warnings, switchable **`Remaining`** catch-all row (`Via VPN`, `Direct`, or `Block`), and **Route Check** compiled via `routingcompile.BuildCoreRoutingConfig` (matching live runtime routing 100%, including `Bypass VPN` exclusions and `AppSplit`).
+- **Synchronized Reusable & Multi-URL Remote Rule Sets (`F03`)**:
+  - **3-State Synchronized Status & 1-Click Attach/Enable**: Clearly distinguishes `Active` (attached to active profile and enabled), `Attached (off)` (in profile `RuleSetIDs` but `Enabled == false` — never routes traffic), and `Not attached`, with a 1-click **Attach to profile / Detach** button and **Enabled** toggle.
+  - **Built-in Catalog, Mirrors & `.txt`/`.lst`/`.json`/`.srs` Decoding**: Includes `Bypass LAN / Private` (enabled) plus default-disabled `Bypass Russia`, `Proxy AntiZapret / Re:filter`, `Proxy Russia Blocked (RunetFreedom)`, `Bypass Iran`, `Bypass China`, and `Block Ads`. Each regional set clearly labels its offline starter domain suffixes (`0` bundled GeoIP CIDRs) and supports 1-click multi-URL HTTPS updates via **`GitHub`**, **`jsDelivr Fastly`**, or **`jsDelivr CF`** mirrors (decoding plain-text/Re:filter lists, MetaCubeX sing-box JSON, and binary `.srs` v1..v4 up to `16 MiB`/file & `500,000` entries with diff preview and atomic last-known-good fallback).
+
+### When & How Routing Databases (`Bypass Russia`, `Bypass China`, `Bypass Iran`, `AntiZapret`) Update
+
+- **Update policy**: Built-in and custom Rule Sets update **manually on explicit user action** (Desktop: `Routes -> Rule sets -> Update DB` -> diff preview `+added / -removed` -> `Apply update` -> `Save`; Android: `Update` button on the set card or editor). Unlike server URL subscriptions, protoM does **not** run silent background timer fetches to GitHub/CDNs so routing rules never mutate unexpectedly without user review.
+- **Offline out-of-the-box vs. full database**: Each regional set ships with offline starter domain zones and major domestic services (`.ru`/`.рф`/`.su` for Russia; `.ir` for Iran; `.cn` for China) and `0` bundled GeoIP CIDRs. Clicking **Update DB** fetches and persists the full GeoSite + GeoIP / Re:filter / RunetFreedom databases locally; network or validation errors atomically preserve the last-known-good rule set.
+- **Upstream refresh cadence & mirrors**: Upstream repositories (`MetaCubeX/meta-rules-dat`, `1andrevich/Re-filter-lists`, `runetfreedom/russia-v2ray-rules-dat`) rebuild daily via upstream CI. When GitHub is throttled or blocked, switch the mirror selector to **`jsDelivr Fastly`** or **`jsDelivr CF`** (automatically rewriting `raw.githubusercontent.com` URLs to `fastly.jsdelivr.net` / `testingcf.jsdelivr.net`).
+
+| Built-in Rule Set / Preset | Default Action | Upstream Sources on "Update DB" |
+| --- | --- | --- |
+| **`Bypass LAN / Private`** | `Direct` | Built-in RFC 1918 / RFC 6598 / IPv6 ULA ranges + `.local`/`.lan` (offline, no fetch needed) |
+| **`Bypass Russia (GeoSite + GeoIP RU)`** | `Direct` (remaining → VPN) | 4-dependency Throne profile (`geoip-ru`, `geosite-ru`, `geosite-category-ru`, `geosite-ru-available-only-inside`) |
+| **`Proxy Antizapret`** | `Proxy` (remaining → Direct) | `savely-krasovsky/antizapret-sing-box` (`antizapret.srs`) |
+| **`Proxy Refilter (Re:filter)`** | `Proxy` (remaining → Direct) | `1andrevich/Re-filter-lists` (`ruleset-domain-refilter_domains.srs` + `ruleset-ip-refilter_ipsum.srs`) |
+| **`Proxy Russia Blocked (RunetFreedom)`** | `Proxy` (remaining → Direct) | `runetfreedom/russia-v2ray-rules-dat` (`geosite-ru-blocked.srs` + `geoip-ru-blocked.srs`) |
+| **`Bypass Iran (GeoSite + GeoIP IR)`** | `Direct` (remaining → VPN) | Throne Iran profile (`geoip-ir`, `geosite-ir`, `geosite-category-ir`) |
+| **`Bypass China (GeoSite + GeoIP CN)`** | `Direct` (remaining → VPN) | Throne China profile (`geoip-cn`, `geosite-cn`) |
+| **`Proxy China Blocked`** | `Proxy` (remaining → Direct) | Throne China blocked profile (`geosite-geolocation-!cn`) |
+| **`Block Ads (Category Ads)`** | `Block` | `MetaCubeX/meta-rules-dat` (`sing/geo/geosite/category-ads-all.json`) |
+- **Per-app split tunneling (`F05`)**:
+  - **Android (`Rules -> Apps`)**: Full `VpnService.Builder` `Exclude` / `Only selected` filtering with real OS icons, uninstalled-package visibility/cleanup, package & label search, and coexistence with domain/CIDR outbound rules.
+  - **Desktop (`Routes -> Apps` on Linux & Windows)**: Live process-based split tunneling (`Disabled` / `Exclude from VPN` / `Only via VPN`) across `Local`, `System Proxy`, and `TUN` modes, backed by kernel Netlink `SOCK_DIAG` + cached `/proc` + `.desktop` catalog on Linux and `CGO_ENABLED=0` `iphlpapi.dll` `GetExtendedTcpTable`/`GetExtendedUdpTable` + `QueryFullProcessImageNameW` + Toolhelp32 discovery on Windows, with search, running badges, manual process/path chips (`firefox`, `chrome.exe`), lossless `ProfileMeta.AppSplit` persistence, and an honest scope banner noting same-user process attribution for unprivileged runs and system-daemon/DNS caveats.
+
+### Subscriptions, Kill Switch, Articulated 2D Mascot, Native Save-As Export, Tray & Updates
+- **URL Subscriptions**: Strict `scheme://host/••••••` URL masking, scheduled refresh, and `+added / ~updated / -removed` sync diffs preserving user profile settings and rules.
+- **Native Diagnostic Save-As Export**: Exporting a diagnostic report opens a native Save-As dialog (Linux XDG Desktop Portal `SaveFile` with Wayland/Niri/X11 fallback, Windows Unicode `GetSaveFileNameW` with overwrite prompt, Android `ActivityResultContracts.CreateDocument` via `ContentResolver`), suggesting `protom-diag-YYYYMMDD-HHMMSS.json`, writing atomically with `0600` perms and no temporary copy in `stateDir/exports`, while keeping `Copy`/`Share` separate and never logging file paths or private URIs.
+- **Kill Switch**: `ip` + `nft` `inet protom_killswitch` on Linux; IPv4/IPv6 blackhole routes on Windows; blocking TUN + Always-on VPN shortcut on Android.
+- **Articulated 2D Mascot (`A1`–`A6`)**: Hooded traveler character with luminous amber-gold eyes and dual swallowtail scarf ribbons rendered from a single shared padded RGBA atlas (`atlas.png` + `rig.json`; Desktop v2 — 50 parts / 47 bones, Android v1 — 58 parts / 47 bones; see [mascot-rig.md](mascot-rig.md)) via Gio (Linux/Windows) and Compose Canvas (Android), with a warm `#856B52` outline in Light «Лён» mode. Driven by a display-rate monotonic clock with 1/120s Verlet cloth physics, continuous window-wide eye/head/torso gaze tracking and smooth blinking, 2-bone analytical IK for panel-edge perch/hang, server-select glowing globe with orbiting rings, hood-drag pendulum physics with `Esc`/cancel restore, right-click/`Return to spot`, exact alpha-silhouette click passthrough, lossless migration from legacy `shoroh` settings, and zero frame loop when disabled, reduced-motion, minimized, or backgrounded (never running inside Android `VpnService`).
+- **System Tray, Autostart, Sleep Recovery & Verified Auto-Updates**: Zero-CGO tray, `-minimized` launch, XDG / Registry / `BootReceiver` autostart, sleep/wake recovery, and `SHA256SUMS`-verified updates.
+
+---
+
+## 5. Installation and Desktop Reference
+
+### Installing release builds
+
+Releases are published to the private `dracula-q/protoM-client` repository by `.github/workflows/release.yml` (see [releases.ru.md](releases.ru.md)); an account with read access is required. Without a tag, `gh release download` selects the latest published release:
+
+```bash
+gh auth login --hostname github.com --web
+gh release download --repo dracula-q/protoM-client --pattern 'protom-desktop-linux-amd64.tar.gz'
+```
+
+- **Linux amd64:** unpack `protom-desktop-linux-amd64.tar.gz` and run `./protom-desktop-linux-amd64/install.sh` (no root). The archive contains `protom-gui`, `protom-desktop`, `install.sh`, `share/applications/dev.protom.client.desktop` and `share/icons/hicolor/scalable/apps/dev.protom.client.svg`. The installer atomically copies them into `${XDG_BIN_HOME:-$HOME/.local/bin}` and `${XDG_DATA_HOME:-$HOME/.local/share}` and writes the absolute `protom-gui` path into `.desktop`; the launcher and `dev.protom.client` SVG icon appear in Noctalia and other XDG launchers without relying on PATH. Remove with `install.sh --uninstall`; profiles, settings and data are preserved. The GUI needs system EGL/GLES/Vulkan and X11/Wayland libraries; see [icons.ru.md](icons.ru.md) (RU).
+- **Windows amd64:** unpack `protom-desktop-win-amd64.zip`. For TUN, place the official `amd64/wintun.dll` next to the executables or pass `-wintun-dll`; local and system proxy modes work without Wintun or administrator rights.
+- **Android arm64-v8a:** install the signed `protom-android-arm64-release.apk` (Android 8.0 / API 26+). `protom-android-arm64-debug.apk` and unsigned APKs are development artifacts; `protom-android-arm64.aar` is the Go bridge library for embedding.
+- **CLI:** `protom-client-linux-amd64.tar.gz`, `protom-client-linux-arm64.tar.gz`, `protom-client-win-amd64.zip`, `protom-client-win-arm64.zip`, `protom-client-android-arm64.zip` (Termux).
+
+### Desktop CLI Reference (`protom-desktop`)
+
+Never pass raw `protom://` links or keys as CLI arguments (rejected with exit code `2`). Import via `--file` or `stdin`:
+
+```bash
+# 1. Validate a profile in memory (no ports opened, no OS changes)
+protom-desktop validate --file configs/client.example.json
+
+# 2. Import from stdin or file into encrypted OS storage
+cat my-profile.json | protom-desktop import --name "Home"
+
+# 3. Manage stored profiles
+protom-desktop profiles list
+protom-desktop profiles show --id <ID>
+protom-desktop profiles delete --id <ID>
+
+# 4. Run in foreground (modes: local | system-proxy | tun)
+protom-desktop start --profile <ID> --mode tun --kill-switch
+protom-desktop start --profile <ID> --mode local --split-mode exclude --split-domain "local.lan" --split-cidr "10.0.0.0/8"
+
+# Single-process volatile start from file or stdin (zero disk writes)
+protom-desktop start --memory-only --file configs/client.example.json --mode local
+cat my-profile.json | protom-desktop start --memory-only --file - --mode local
+
+# 5. Manage subscriptions, settings (including theme), and verified updates
+protom-desktop sub add --url https://example.com/sub/<TOKEN> --name "Main" --auto-update --interval 12
+protom-desktop sub list
+protom-desktop sub update
+protom-desktop sub remove --id <SUB_ID> --delete-profiles
+
+protom-desktop settings show
+protom-desktop settings set --theme light --mirror jsdelivr_fastly --language en --autostart=true --auto-connect=true --minimize-to-tray=true --kill-switch=true --split-mode exclude --split-domain "local.lan"
+
+protom-desktop update check
+protom-desktop update apply
+
+# 6. Control running session or surviving Kill Switch via local IPC
+protom-desktop status
+protom-desktop stop
+protom-desktop kill-switch status
+protom-desktop kill-switch disengage
+
+# 7. Probe latency or run explicit on-demand full diagnostics
+protom-desktop probe --profile <ID>
+protom-desktop diagnose --profile <ID>
+```
+
+## 6. Desktop GUI (`protom-gui`)
+
+```bash
+# Linux amd64 (Wayland/X11 + OpenGL ES/EGL or Vulkan)
+./protom-gui
+./protom-gui -minimized
+./protom-gui -memory-only
+
+# Windows amd64 (Win32 + Direct3D11, no console window)
+.\protom-gui.exe
+```
+
+Optional flags: `-state-dir`, `-memory-only`, `-minimized`, `-wintun-dll`, `-tun-name`, `-tun-cidr`, `-tun-dns`, `-ipv6`, `-version`.
+
+## 7. Building All Artifacts
+
+Run the following commands at the repository root with Go 1.27.4 or newer (see [`go.mod`](../go.mod)). The Android tool versions are listed in [`scripts/versions.env`](../scripts/versions.env).
+
+```bash
+# Desktop & Android client bundles into a dedicated output directory
+OUT=$(mktemp -d)
+bash scripts/build-clients.sh "$OUT"
+
+# Standalone CLI archives
+bash scripts/build-cli.sh
+
+# Same CLI archives with an optional version tag and output directory
+bash scripts/build.sh [version] [output-dir]
+```
+
+For Android, install JDK 21, Android SDK 35, NDK `27.2.12479018`, and `gomobile`. A fresh clone does not contain `android/app/libs/protom.aar`: `build-clients.sh` first builds this library from `./mobile`, then runs the Gradle unit tests, lint, and APK assembly. The script can skip Android (`SKIP`) even when the desktop builds succeed.
+
+The protocol SDK version is pinned in `go.mod` and `go.sum` (without `replace`) and fetched by Go at the release tag during builds; at runtime the client connects to a server over the network. For local work, use a Go workspace mapping the SDK to a local checkout (see [README.en.md](../README.en.md#develop-both-repositories-locally)) or a local file proxy built from the exact SDK tree via `GOPROXY="file:///path/to/sdkproxy,$(go env GOPROXY)"`. The checksums in `go.sum` remain verified without disabling `GOSUMDB`. If the local proxy serves an SDK version not available from the public Go proxy, set `GONOSUMDB=github.com/dracula-q/protoM`: the temporary module created inside `gomobile bind` has no `go.sum` and otherwise queries the public checksum database; all other modules keep normal verification.
+
+### Local checks
+
+```bash
+go vet ./...
+go test -count=1 ./...
+go test -race -count=1 ./...
+
+# Android JVM tests after android/app/libs/protom.aar has been built
+cd android && ./gradlew :app:testDebugUnitTest
+```
+
+After a successful Android build, verify the signature and optionally install the debug APK on a connected device:
+
+```bash
+apksigner verify --verbose "$OUT/protom-android-arm64-debug.apk"
+adb install -r "$OUT/protom-android-arm64-debug.apk"
+```
+
+### Updates, signing and releases
+
+- **Update checks**: the GUI, CLI (`protom-desktop update check`) and Android app query published GitHub Releases of `dracula-q/protoM-client` (`https://api.github.com/repos/dracula-q/protoM-client/releases/latest`) without a token. While the repository is private, unauthenticated access is limited (often HTTP 404); once public, this `/releases/latest` endpoint is the source. No token is embedded in the app. Users may configure their own `update_repo` or `update_endpoint` in settings; saved values are preserved. Manual downloads use `gh release download --repo dracula-q/protoM-client` under the user's account.
+- **Non-modal update notice (GUI and Android)**: when `auto_update_check` is enabled, a version is not marked skipped and a background check finds an installable update, a compact curtain slides down/fades in at the top of the window on startup for about 8 seconds and hides itself smoothly. It does not capture keyboard focus, has no scrim, and only the card itself handles pointer/touch input, so work continues underneath; closing it manually is optional. One version is shown at most once per app session; timers are cancelled when the notice is skipped, auto-checks are disabled, the version changes or a download starts. The notice respects RU/EN, dark/light themes, display/font scale, compact windows and reduced motion (instant show/hide). Offline, HTTP 404/private-repo errors, checksum failures and no-update results never render error text, URLs or tokens in the notice. The Install button is the only trigger: it calls the existing download/verification flow (`SHA256SUMS` + trusted HTTPS/loopback URL policy) on click. On Desktop it applies the verified binary and offers Restart only on click; an active VPN session is not stopped unexpectedly. On Android it runs the existing download and opens the system package installer, including the "install unknown apps" permission handoff on return. Nothing installs silently. Manual checks and `protom-desktop update check`/`apply` remain available and ignore `auto_update_check`/skip; the CLI does not render the curtain. Tests cover loopback/mock no-update, offline, 404, repeat, install, checksum errors, animation and auto-hide.
+- **Releases and signing**: a push to `main` runs `.github/workflows/release.yml`. Tag `v1.0.<github.run_number>` sets `versionName=1.0.<run_number>` and `versionCode=1+<run_number>`. The `build` job produces CLI archives, desktop archives, `protom-android-arm64.aar` and an unsigned release APK; the `publish` job signs the APK (`zipalign` + `apksigner`, PKCS12, alias `protom`) with `ANDROID_KEYSTORE_BASE64`/`ANDROID_KEYSTORE_PASSWORD` secrets, writes a unified `SHA256SUMS`, verifies remote assets and `main` freshness, then publishes the draft as latest. See [releases.ru.md](releases.ru.md) (RU).

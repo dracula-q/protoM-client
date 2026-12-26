@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Monochrome M small notification icon -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M3.5,19.5V4.5h3.2L12,13.2L17.3,4.5h3.2v15h-2.9V9.1L12.9,16.6h-1.8L6.4,9.1v10.4H3.5z" />
+</vector>

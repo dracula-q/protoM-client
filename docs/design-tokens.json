@@ -1,0 +1,834 @@
+{
+  "meta": {
+    "name": "protoM design tokens",
+    "version": "2.1.0",
+    "spec": "docs/design-system.md",
+    "units": "All lengths are density-independent: Gio unit.Dp / unit.Sp, Compose .dp / .sp. 1dp borders are 1dp on both platforms.",
+    "colorFormats": "hex=#RRGGBB (opaque base); argb=0xAARRGGBB for Compose Color(Long); rgba=[r,g,b,a] for Gio color.NRGBA.",
+    "themes": ["dark", "light"],
+    "defaultTheme": "dark",
+    "themeNames": {
+      "dark": "Obsidian",
+      "light": "Лён"
+    }
+  },
+  "themes": {
+    "dark": {
+      "id": "dark",
+      "name": "Obsidian",
+      "format": "sRGB",
+      "color": {
+        "bg": "#0A0A0A",
+        "deep": "#060606",
+        "panel": "#111111",
+        "raised": "#161616",
+        "hover": "#1C1C1C",
+        "selected": "#232323",
+        "hair": "#1F1F1F",
+        "line": "#2A2A2A",
+        "strong": "#3A3A3A",
+        "edge": "#4A4A4A",
+        "text": "#F2F0EB",
+        "muted": "#A8A49C",
+        "axis": "#99958E",
+        "disabled": "#77736C",
+        "inkOnAccent": "#0A0A0A",
+        "accent": "#EAE3D2",
+        "accentHover": "#F1EBDD",
+        "highlight": "#F7F3EA",
+        "accentPress": "#DDD3BE",
+        "accentEdge": "#C2B89F",
+        "activeTop": "#30302F",
+        "activeBottom": "#212120",
+        "btnTop": "#222222",
+        "btnBottom": "#151515",
+        "focus": "#EAE3D2",
+        "selection": "#3D3830",
+        "grid": "#3A3A3A",
+        "rx": "#EAE3D2",
+        "tx": "#E89B72",
+        "info": "#8BD69A",
+        "debug": "#C6AFE8",
+        "warn": "#F2CE68",
+        "error": "#FF8278",
+        "scarf": "#B94C19",
+        "contour": "#4D3D2D",
+        "contourDeep": "#30271F",
+        "spriteOutline": "transparent"
+      }
+    },
+    "light": {
+      "id": "light",
+      "name": "Лён",
+      "format": "sRGB",
+      "color": {
+        "bg": "#F8F5ED",
+        "deep": "#FFFEFA",
+        "panel": "#FFFCF6",
+        "raised": "#EEE9DE",
+        "hover": "#F1EBDD",
+        "selected": "#E9DECA",
+        "hair": "#E9E3D7",
+        "line": "#DED7C8",
+        "strong": "#827969",
+        "edge": "#716650",
+        "text": "#28231D",
+        "muted": "#625B51",
+        "axis": "#686155",
+        "disabled": "#82796C",
+        "inkOnAccent": "#FFFBF2",
+        "accent": "#392F26",
+        "accentHover": "#493B30",
+        "highlight": "#594739",
+        "accentPress": "#2C241E",
+        "accentEdge": "#30271E",
+        "activeTop": "#F1E8D8",
+        "activeBottom": "#E8DDC9",
+        "btnTop": "#FFFEFB",
+        "btnBottom": "#F4EFE5",
+        "focus": "#80512F",
+        "selection": "#EBD3B3",
+        "grid": "#CFC6B6",
+        "rx": "#15645C",
+        "tx": "#9D4422",
+        "info": "#28623E",
+        "debug": "#684B97",
+        "warn": "#885400",
+        "error": "#AA332D",
+        "scarf": "#B94C19",
+        "contour": "#CBB796",
+        "contourDeep": "#E0D3BF",
+        "spriteOutline": "#856B52"
+      }
+    }
+  },
+  "color": {
+    "bg": {
+      "base": {
+        "hex": "#0A0A0A",
+        "lightHex": "#F8F5ED",
+        "alpha": 1.0,
+        "argb": "0xFF0A0A0A",
+        "lightArgb": "0xFFF8F5ED",
+        "rgba": [10, 10, 10, 255],
+        "lightRgba": [248, 245, 237, 255],
+        "usage": "Frameless window background, header drag strip, sidebar, and screen canvas."
+      },
+      "deep": {
+        "hex": "#060606",
+        "lightHex": "#FFFEFA",
+        "alpha": 1.0,
+        "argb": "0xFF060606",
+        "lightArgb": "0xFFFFFEFA",
+        "rgba": [6, 6, 6, 255],
+        "lightRgba": [255, 254, 250, 255],
+        "usage": "Recessed wells, text fields, multiline editor well, and sliding mode track."
+      },
+      "sunken": {
+        "hex": "#060606",
+        "lightHex": "#FFFEFA",
+        "alpha": 1.0,
+        "argb": "0xFF060606",
+        "lightArgb": "0xFFFFFEFA",
+        "rgba": [6, 6, 6, 255],
+        "lightRgba": [255, 254, 250, 255],
+        "usage": "Alias for bg.deep (text fields and editor wells)."
+      }
+    },
+    "surface": {
+      "panel": {
+        "hex": "#111111",
+        "lightHex": "#FFFCF6",
+        "alpha": 1.0,
+        "argb": "0xFF111111",
+        "lightArgb": "0xFFFFFCF6",
+        "rgba": [17, 17, 17, 255],
+        "lightRgba": [255, 252, 246, 255],
+        "usage": "Workspace panels, cards, tables, dropdown popovers, banners, and toasts."
+      },
+      "raised": {
+        "hex": "#161616",
+        "lightHex": "#EEE9DE",
+        "alpha": 1.0,
+        "argb": "0xFF161616",
+        "lightArgb": "0xFFEEE9DE",
+        "rgba": [22, 22, 22, 255],
+        "lightRgba": [238, 233, 222, 255],
+        "usage": "Second surface layer and disabled button fill."
+      },
+      "hover": {
+        "hex": "#1C1C1C",
+        "lightHex": "#F1EBDD",
+        "alpha": 1.0,
+        "argb": "0xFF1C1C1C",
+        "lightArgb": "0xFFF1EBDD",
+        "rgba": [28, 28, 28, 255],
+        "lightRgba": [241, 235, 221, 255],
+        "usage": "Interactive row and surface hover state."
+      },
+      "selected": {
+        "hex": "#232323",
+        "lightHex": "#E9DECA",
+        "alpha": 1.0,
+        "argb": "0xFF232323",
+        "lightArgb": "0xFFE9DECA",
+        "rgba": [35, 35, 35, 255],
+        "lightRgba": [233, 222, 202, 255],
+        "usage": "Selected list row and active tab pill."
+      },
+      "controlGradientTop": {
+        "hex": "#222222",
+        "lightHex": "#FFFEFB",
+        "alpha": 1.0,
+        "argb": "0xFF222222",
+        "lightArgb": "0xFFFFFEFB",
+        "rgba": [34, 34, 34, 255],
+        "lightRgba": [255, 254, 251, 255],
+        "usage": "Top stop of secondary button and 32x32 tool button vertical gradient."
+      },
+      "controlGradientBottom": {
+        "hex": "#151515",
+        "lightHex": "#F4EFE5",
+        "alpha": 1.0,
+        "argb": "0xFF151515",
+        "lightArgb": "0xFFF4EFE5",
+        "rgba": [21, 21, 21, 255],
+        "lightRgba": [244, 239, 229, 255],
+        "usage": "Bottom stop of secondary button and 32x32 tool button vertical gradient."
+      },
+      "activeGradientTop": {
+        "hex": "#30302F",
+        "lightHex": "#F1E8D8",
+        "alpha": 1.0,
+        "argb": "0xFF30302F",
+        "lightArgb": "0xFFF1E8D8",
+        "rgba": [48, 48, 47, 255],
+        "lightRgba": [241, 232, 216, 255],
+        "usage": "Top stop of active sidebar row and sliding segment indicator gradient."
+      },
+      "activeGradientBottom": {
+        "hex": "#212120",
+        "lightHex": "#E8DDC9",
+        "alpha": 1.0,
+        "argb": "0xFF212120",
+        "lightArgb": "0xFFE8DDC9",
+        "rgba": [33, 33, 32, 255],
+        "lightRgba": [232, 221, 201, 255],
+        "usage": "Bottom stop of active sidebar row and sliding segment indicator gradient."
+      }
+    },
+    "line": {
+      "hair": {
+        "hex": "#1F1F1F",
+        "lightHex": "#E9E3D7",
+        "alpha": 1.0,
+        "argb": "0xFF1F1F1F",
+        "lightArgb": "0xFFE9E3D7",
+        "rgba": [31, 31, 31, 255],
+        "lightRgba": [233, 227, 215, 255],
+        "usage": "Subtle dividers, table row separators, and sidebar rule."
+      },
+      "default": {
+        "hex": "#2A2A2A",
+        "lightHex": "#DED7C8",
+        "alpha": 1.0,
+        "argb": "0xFF2A2A2A",
+        "lightArgb": "0xFFDED7C8",
+        "rgba": [42, 42, 42, 255],
+        "lightRgba": [222, 215, 200, 255],
+        "usage": "Panel, card, and container 1dp borders."
+      },
+      "strong": {
+        "hex": "#3A3A3A",
+        "lightHex": "#827969",
+        "alpha": 1.0,
+        "argb": "0xFF3A3A3A",
+        "lightArgb": "0xFF827969",
+        "rgba": [58, 58, 58, 255],
+        "lightRgba": [130, 121, 105, 255],
+        "usage": "Interactive field border, secondary/tool button border, and mode track border (>=3:1 in Light)."
+      },
+      "edge": {
+        "hex": "#4A4A4A",
+        "lightHex": "#716650",
+        "alpha": 1.0,
+        "argb": "0xFF4A4A4A",
+        "lightArgb": "0xFF716650",
+        "rgba": [74, 74, 74, 255],
+        "lightRgba": [113, 102, 80, 255],
+        "usage": "Active segment edge and desktop control hover border (>=3:1 in Light)."
+      },
+      "grid": {
+        "hex": "#3A3A3A",
+        "lightHex": "#CFC6B6",
+        "alpha": 1.0,
+        "argb": "0xFF3A3A3A",
+        "lightArgb": "0xFFCFC6B6",
+        "rgba": [58, 58, 58, 255],
+        "lightRgba": [207, 198, 182, 255],
+        "usage": "Dashed horizontal chart grid lines."
+      }
+    },
+    "text": {
+      "primary": {
+        "hex": "#F2F0EB",
+        "lightHex": "#28231D",
+        "alpha": 1.0,
+        "argb": "0xFFF2F0EB",
+        "lightArgb": "0xFF28231D",
+        "rgba": [242, 240, 235, 255],
+        "lightRgba": [40, 35, 29, 255],
+        "usage": "Primary readable ink: titles, profile names, table values, and active labels (>=14:1 on bg)."
+      },
+      "muted": {
+        "hex": "#A8A49C",
+        "lightHex": "#625B51",
+        "alpha": 1.0,
+        "argb": "0xFFA8A49C",
+        "lightArgb": "0xFF625B51",
+        "rgba": [168, 164, 156, 255],
+        "lightRgba": [98, 91, 81, 255],
+        "usage": "Secondary copy, table headers, subtitles, and unit suffixes (>=4.5:1 on bg and panel)."
+      },
+      "axis": {
+        "hex": "#99958E",
+        "lightHex": "#686155",
+        "alpha": 1.0,
+        "argb": "0xFF99958E",
+        "lightArgb": "0xFF686155",
+        "rgba": [153, 149, 142, 255],
+        "lightRgba": [104, 97, 85, 255],
+        "usage": "Chart axis labels, timestamps, and tertiary metadata (>=4.5:1 on bg and panel)."
+      },
+      "disabled": {
+        "hex": "#77736C",
+        "lightHex": "#82796C",
+        "alpha": 1.0,
+        "argb": "0xFF77736C",
+        "lightArgb": "0xFF82796C",
+        "rgba": [119, 115, 108, 255],
+        "lightRgba": [130, 121, 108, 255],
+        "usage": "Disabled control labels and unprobed status rings."
+      },
+      "onAccent": {
+        "hex": "#0A0A0A",
+        "lightHex": "#FFFBF2",
+        "alpha": 1.0,
+        "argb": "0xFF0A0A0A",
+        "lightArgb": "0xFFFFFBF2",
+        "rgba": [10, 10, 10, 255],
+        "lightRgba": [255, 251, 242, 255],
+        "usage": "Ink and icons on primary action buttons and checked controls (>=12:1 on accent)."
+      }
+    },
+    "accent": {
+      "base": {
+        "hex": "#EAE3D2",
+        "lightHex": "#392F26",
+        "alpha": 1.0,
+        "argb": "0xFFEAE3D2",
+        "lightArgb": "0xFF392F26",
+        "rgba": [234, 227, 210, 255],
+        "lightRgba": [57, 47, 38, 255],
+        "usage": "Primary button bottom gradient stop, brand wordmark, active nav indicator, and active dot."
+      },
+      "hover": {
+        "hex": "#F1EBDD",
+        "lightHex": "#493B30",
+        "alpha": 1.0,
+        "argb": "0xFFF1EBDD",
+        "lightArgb": "0xFF493B30",
+        "rgba": [241, 235, 221, 255],
+        "lightRgba": [73, 59, 48, 255],
+        "usage": "Primary button top gradient stop (#F1EBDD -> #EAE3D2 Dark; #493B30 -> #392F26 Light)."
+      },
+      "pressed": {
+        "hex": "#DDD3BE",
+        "lightHex": "#2C241E",
+        "alpha": 1.0,
+        "argb": "0xFFDDD3BE",
+        "lightArgb": "0xFF2C241E",
+        "rgba": [221, 211, 190, 255],
+        "lightRgba": [44, 36, 30, 255],
+        "usage": "Primary button pressed fill."
+      },
+      "highlight": {
+        "hex": "#F7F3EA",
+        "lightHex": "#594739",
+        "alpha": 1.0,
+        "argb": "0xFFF7F3EA",
+        "lightArgb": "0xFF594739",
+        "rgba": [247, 243, 234, 255],
+        "lightRgba": [89, 71, 57, 255],
+        "usage": "Primary button hover fill."
+      },
+      "edge": {
+        "hex": "#C2B89F",
+        "lightHex": "#30271E",
+        "alpha": 1.0,
+        "argb": "0xFFC2B89F",
+        "lightArgb": "0xFF30271E",
+        "rgba": [194, 184, 159, 255],
+        "lightRgba": [48, 39, 30, 255],
+        "usage": "1dp border on primary action buttons."
+      },
+      "focus": {
+        "hex": "#EAE3D2",
+        "lightHex": "#80512F",
+        "alpha": 1.0,
+        "argb": "0xFFEAE3D2",
+        "lightArgb": "0xFF80512F",
+        "rgba": [234, 227, 210, 255],
+        "lightRgba": [128, 81, 47, 255],
+        "usage": "2dp keyboard focus ring and caret accent (>=3:1 against bg/panel/deep)."
+      },
+      "selection": {
+        "hex": "#3D3830",
+        "lightHex": "#EBD3B3",
+        "alpha": 1.0,
+        "argb": "0xFF3D3830",
+        "lightArgb": "0xFFEBD3B3",
+        "rgba": [61, 56, 48, 255],
+        "lightRgba": [235, 211, 179, 255],
+        "usage": "Text editor selection highlight background (>=4.5:1 with text.primary)."
+      }
+    },
+    "telemetry": {
+      "rx": {
+        "hex": "#EAE3D2",
+        "lightHex": "#15645C",
+        "alpha": 1.0,
+        "argb": "0xFFEAE3D2",
+        "lightArgb": "0xFF15645C",
+        "rgba": [234, 227, 210, 255],
+        "lightRgba": [21, 100, 92, 255],
+        "usage": "Receive (download ↓) chart line and legend marker."
+      },
+      "tx": {
+        "hex": "#E89B72",
+        "lightHex": "#9D4422",
+        "alpha": 1.0,
+        "argb": "0xFFE89B72",
+        "lightArgb": "0xFF9D4422",
+        "rgba": [232, 155, 114, 255],
+        "lightRgba": [157, 68, 34, 255],
+        "usage": "Transmit (upload ↑) chart line and legend marker."
+      },
+      "contour": {
+        "hex": "#4D3D2D",
+        "lightHex": "#CBB796",
+        "alpha": 1.0,
+        "argb": "0xFF4D3D2D",
+        "lightArgb": "0xFFCBB796",
+        "rgba": [77, 61, 45, 255],
+        "lightRgba": [203, 183, 150, 255],
+        "usage": "Foreground warm topographic contour strokes behind Shoroh."
+      },
+      "contourDeep": {
+        "hex": "#30271F",
+        "lightHex": "#E0D3BF",
+        "alpha": 1.0,
+        "argb": "0xFF30271F",
+        "lightArgb": "0xFFE0D3BF",
+        "rgba": [48, 39, 31, 255],
+        "lightRgba": [224, 211, 191, 255],
+        "usage": "Secondary warm topographic contour strokes behind Shoroh."
+      },
+      "scarf": {
+        "hex": "#B94C19",
+        "lightHex": "#B94C19",
+        "alpha": 1.0,
+        "argb": "0xFFB94C19",
+        "lightArgb": "0xFFB94C19",
+        "rgba": [185, 76, 25, 255],
+        "lightRgba": [185, 76, 25, 255],
+        "usage": "Shoroh pale-ghost mascot rust-orange scarf accent (identical in both themes)."
+      },
+      "spriteOutline": {
+        "hex": "#000000",
+        "lightHex": "#856B52",
+        "alpha": 0.0,
+        "lightAlpha": 1.0,
+        "argb": "0x00000000",
+        "lightArgb": "0xFF856B52",
+        "rgba": [0, 0, 0, 0],
+        "lightRgba": [133, 107, 82, 255],
+        "usage": "1px warm outer silhouette outline applied around Shoroh in Light theme across all 30 poses."
+      }
+    },
+    "level": {
+      "info": {
+        "hex": "#8BD69A",
+        "lightHex": "#28623E",
+        "alpha": 1.0,
+        "argb": "0xFF8BD69A",
+        "lightArgb": "0xFF28623E",
+        "rgba": [139, 214, 154, 255],
+        "lightRgba": [40, 98, 62, 255],
+        "usage": "INFO log level token (always paired with INFO label, >=4.5:1)."
+      },
+      "debug": {
+        "hex": "#C6AFE8",
+        "lightHex": "#684B97",
+        "alpha": 1.0,
+        "argb": "0xFFC6AFE8",
+        "lightArgb": "0xFF684B97",
+        "rgba": [198, 175, 232, 255],
+        "lightRgba": [104, 75, 151, 255],
+        "usage": "DEBUG log level token (always paired with DEBUG label, >=4.5:1)."
+      },
+      "warn": {
+        "hex": "#F2CE68",
+        "lightHex": "#885400",
+        "alpha": 1.0,
+        "argb": "0xFFF2CE68",
+        "lightArgb": "0xFF885400",
+        "rgba": [242, 206, 104, 255],
+        "lightRgba": [136, 84, 0, 255],
+        "usage": "WARN log level and warning state text/indicators (>=4.5:1)."
+      },
+      "error": {
+        "hex": "#FF8278",
+        "lightHex": "#AA332D",
+        "alpha": 1.0,
+        "argb": "0xFFFF8278",
+        "lightArgb": "0xFFAA332D",
+        "rgba": [255, 130, 120, 255],
+        "lightRgba": [170, 51, 45, 255],
+        "usage": "ERROR log level, field validation error border/caption, and failure state (>=4.5:1)."
+      }
+    },
+    "status": {
+      "ok": {
+        "hex": "#EAE3D2",
+        "lightHex": "#392F26",
+        "alpha": 1.0,
+        "argb": "0xFFEAE3D2",
+        "lightArgb": "0xFF392F26",
+        "rgba": [234, 227, 210, 255],
+        "lightRgba": [57, 47, 38, 255],
+        "usage": "Connected session, healthy server, and secure OS storage indicator."
+      },
+      "warning": {
+        "hex": "#F2CE68",
+        "lightHex": "#885400",
+        "alpha": 1.0,
+        "argb": "0xFFF2CE68",
+        "lightArgb": "0xFF885400",
+        "rgba": [242, 206, 104, 255],
+        "lightRgba": [136, 84, 0, 255],
+        "usage": "Cooling server, memory-only storage banner, shadowed rule badge, or shared rule-set warning."
+      },
+      "danger": {
+        "hex": "#FF8278",
+        "lightHex": "#AA332D",
+        "alpha": 1.0,
+        "argb": "0xFFFF8278",
+        "lightArgb": "0xFFAA332D",
+        "rgba": [255, 130, 120, 255],
+        "lightRgba": [170, 51, 45, 255],
+        "usage": "Failed session, validation error, and destructive confirm label."
+      },
+      "unknown": {
+        "hex": "#77736C",
+        "lightHex": "#82796C",
+        "alpha": 1.0,
+        "argb": "0xFF77736C",
+        "lightArgb": "0xFF82796C",
+        "rgba": [119, 115, 108, 255],
+        "lightRgba": [130, 121, 108, 255],
+        "usage": "Hollow 1dp ring for unprobed/unknown server latency."
+      }
+    },
+    "overlay": {
+      "scrim": {
+        "hex": "#000000",
+        "lightHex": "#28231D",
+        "alpha": 0.72,
+        "lightAlpha": 0.42,
+        "argb": "0xB8000000",
+        "lightArgb": "0x6B28231D",
+        "rgba": [0, 0, 0, 184],
+        "lightRgba": [40, 35, 29, 107],
+        "usage": "Flat scrim behind compact-mode navigation drawer or fullscreen chart view (never blurred)."
+      }
+    }
+  },
+  "grid": [2, 4, 8, 12, 16, 20, 24, 32, 40, 48, 64],
+  "font": {
+    "main": "Inter",
+    "data": "JetBrains Mono",
+    "weights": [400, 500, 600]
+  },
+  "typography": {
+    "families": {
+      "sans": {
+        "family": "Inter",
+        "license": "SIL OFL 1.1",
+        "weights": {
+          "regular": 400,
+          "medium": 500,
+          "semibold": 600
+        },
+        "files": [
+          "Inter-Regular.ttf",
+          "Inter-Medium.ttf",
+          "Inter-SemiBold.ttf"
+        ],
+        "gioEmbedPath": "internal/gui/fonts/",
+        "androidResPath": "android/app/src/main/res/font/",
+        "gioFallback": "gioui.org/font/gofont (Go Regular/Medium/Bold)",
+        "androidFallback": "FontFamily.Default (Roboto)"
+      },
+      "mono": {
+        "family": "JetBrains Mono",
+        "license": "SIL OFL 1.1",
+        "weights": {
+          "regular": 400,
+          "medium": 500
+        },
+        "files": [
+          "JetBrainsMono-Regular.ttf",
+          "JetBrainsMono-Medium.ttf"
+        ],
+        "gioEmbedPath": "internal/gui/fonts/",
+        "androidResPath": "android/app/src/main/res/font/",
+        "gioFallback": "gioui.org/font/gofont (Go Mono)",
+        "androidFallback": "FontFamily.Monospace"
+      }
+    },
+    "desktopStyles": {
+      "logo": { "family": "sans", "weight": 600, "sizeSp": 30, "lineHeightSp": 36, "color": "accent.base" },
+      "profile": { "family": "sans", "weight": 600, "sizeSp": 44, "lineHeightSp": 52, "color": "text.primary" },
+      "pageTitle": { "family": "sans", "weight": 600, "sizeSp": 32, "lineHeightSp": 40, "color": "text.primary" },
+      "panel": { "family": "sans", "weight": 600, "sizeSp": 18, "lineHeightSp": 24, "color": "text.primary" },
+      "statValue": { "family": "sans", "weight": 600, "sizeSp": 20, "lineHeightSp": 26, "color": "text.primary" },
+      "nav": { "family": "sans", "weight": 500, "sizeSp": 16, "lineHeightSp": 22, "color": "text.primary" },
+      "navActive": { "family": "sans", "weight": 600, "sizeSp": 16, "lineHeightSp": 22, "color": "accent.base" },
+      "button": { "family": "sans", "weight": 600, "sizeSp": 15, "lineHeightSp": 20, "color": "text.onAccent" },
+      "uptime": { "family": "mono", "weight": 400, "sizeSp": 15, "lineHeightSp": 20, "color": "text.muted" },
+      "field": { "family": "sans", "weight": 400, "sizeSp": 15, "lineHeightSp": 20, "color": "text.primary" },
+      "mode": { "family": "sans", "weight": 500, "sizeSp": 14, "lineHeightSp": 20, "color": "text.muted" },
+      "modeActive": { "family": "sans", "weight": 600, "sizeSp": 14, "lineHeightSp": 20, "color": "text.primary" },
+      "table": { "family": "sans", "weight": 400, "sizeSp": 14, "lineHeightSp": 20, "color": "text.primary" },
+      "log": { "family": "mono", "weight": 400, "sizeSp": 14, "lineHeightSp": 20, "color": "text.primary" },
+      "caption": { "family": "sans", "weight": 400, "sizeSp": 12, "lineHeightSp": 18, "color": "text.muted" },
+      "axis": { "family": "mono", "weight": 400, "sizeSp": 11, "lineHeightSp": 16, "color": "text.axis" }
+    },
+    "androidStyles": {
+      "pageTitle": { "family": "sans", "weight": 600, "sizeSp": 26, "lineHeightSp": 32, "color": "accent.base" },
+      "profile": { "family": "sans", "weight": 600, "sizeSp": 30, "lineHeightSp": 36, "color": "text.primary" },
+      "statValue": { "family": "sans", "weight": 600, "sizeSp": 20, "lineHeightSp": 26, "color": "text.primary" },
+      "section": { "family": "sans", "weight": 600, "sizeSp": 17, "lineHeightSp": 24, "color": "text.primary" },
+      "button": { "family": "sans", "weight": 600, "sizeSp": 15, "lineHeightSp": 20, "color": "text.onAccent" },
+      "bodyLarge": { "family": "sans", "weight": 400, "sizeSp": 16, "lineHeightSp": 24, "color": "text.primary" },
+      "body": { "family": "sans", "weight": 400, "sizeSp": 15, "lineHeightSp": 22, "color": "text.primary" },
+      "bodySmall": { "family": "sans", "weight": 400, "sizeSp": 14, "lineHeightSp": 20, "color": "text.primary" },
+      "caption": { "family": "sans", "weight": 400, "sizeSp": 12, "lineHeightSp": 18, "color": "text.muted" },
+      "monoLog": { "family": "mono", "weight": 400, "sizeSp": 13, "lineHeightSp": 18, "color": "text.primary" },
+      "monoAxis": { "family": "mono", "weight": 400, "sizeSp": 11, "lineHeightSp": 16, "color": "text.axis" }
+    },
+    "rules": {
+      "numbers": "Tabular numerals or JetBrains Mono for every live counter, port, latency, timestamp, log line, and chart axis.",
+      "bytes": "SI 1000 steps: B, KB, MB, GB, TB. 1 decimal at >= 1 KB; integers for < 1000 B.",
+      "latency": "Integer ms below 1000 ('84 ms'); seconds with 2 decimals at >= 1000 ('1.24 s'); 'timeout'; '—' when unknown.",
+      "uptime": "HH:MM:SS; beyond 24h 'Nd HH:MM:SS'."
+    }
+  },
+  "space": {
+    "unitDp": 4,
+    "scale": {
+      "s0": 0,
+      "s1": 2,
+      "s2": 4,
+      "s3": 8,
+      "s4": 12,
+      "s5": 16,
+      "s6": 20,
+      "s7": 24,
+      "s8": 32,
+      "s9": 40,
+      "s10": 48,
+      "s11": 64
+    },
+    "pageMarginDesktop": 24,
+    "panelInset": 20,
+    "cellGap": 12,
+    "androidPadding": 16
+  },
+  "radius": {
+    "none": 0,
+    "xs": 2,
+    "sm": 4,
+    "segment": 6,
+    "md": 8,
+    "tool": 10,
+    "selectedMode": 10,
+    "field": 12,
+    "switch": 12,
+    "button": 14,
+    "navRow": 14,
+    "modeTrack": 14,
+    "card": 16
+  },
+  "border": {
+    "hairline": 1,
+    "focusRing": 2,
+    "focusRingOffset": 2,
+    "activeNavBarWidth": 3,
+    "activeNavBarHeight": 28,
+    "chartLineDp": 1.65,
+    "chartGridDp": 1.0,
+    "chartGridDashDp": [2, 5],
+    "chartEndDotDp": 6,
+    "topographyStrokeDp": 0.85
+  },
+  "elevation": {
+    "policy": "flat-beveled",
+    "shadows": "none",
+    "blur": "none",
+    "note": "Depth comes from surface steps, 1dp hairlines, and subtle top-to-bottom control bevel gradients. Never draw drop shadows or backdrop blur."
+  },
+  "opacity": {
+    "disabled": 0.4,
+    "scrim": 0.72
+  },
+  "sizeDp": {
+    "sidebar": 240,
+    "compactSidebar": 72,
+    "navRow": 48,
+    "button": 44,
+    "buttonRadius": 14,
+    "tool": 32,
+    "toolRadius": 10,
+    "cardRadius": 16,
+    "inset": 20,
+    "cellGap": 12,
+    "modePadding": 4,
+    "selectedModeRadius": 10,
+    "androidTouch": 48,
+    "androidPadding": 16,
+    "focus": 2,
+    "icon": 20
+  },
+  "motionMs": {
+    "press": 80,
+    "hover": 120,
+    "slider": 200,
+    "dropdown": 160,
+    "route": 260,
+    "drop": 180,
+    "chart": 240,
+    "blink": 120
+  },
+  "easing": {
+    "enter": [0.2, 0, 0, 1],
+    "shift": [0.4, 0, 0.2, 1]
+  },
+  "motion": {
+    "durationMs": {
+      "press": 80,
+      "hover": 120,
+      "dropdown": 160,
+      "drop": 180,
+      "slider": 200,
+      "chart": 240,
+      "route": 260,
+      "blink": 120,
+      "inlineConfirmTimeout": 5000,
+      "toast": 3200
+    },
+    "easing": {
+      "enter": [0.2, 0.0, 0.0, 1.0],
+      "shift": [0.4, 0.0, 0.2, 1.0]
+    },
+    "rules": "No spring overshoot, bounce, or pulsing glow. Reduced motion (OS accessibility or Settings -> Shoroh) sets transitions to instant and pauses autonomous mascot roaming.",
+    "telemetryRefreshMs": 1000
+  },
+  "size": {
+    "window": {
+      "desktopWidth": 1440,
+      "desktopHeight": 900,
+      "compactWidth": 440,
+      "compactHeight": 680,
+      "desktopMinWidth": 400,
+      "desktopMinHeight": 600,
+      "breakpointWide": 1280,
+      "breakpointMedium": 960,
+      "title": "protoM"
+    },
+    "chrome": {
+      "dragStripHeight": 38,
+      "windowButtonWidth": 46,
+      "windowButtonHeight": 38
+    },
+    "sidebar": {
+      "fullWidth": 240,
+      "compactWidth": 72,
+      "inset": 12,
+      "navRowWidth": 216,
+      "navRowHeight": 48,
+      "navRowStep": 56,
+      "contentStartX": 264
+    },
+    "overviewDock": {
+      "workspaceTopY": 234,
+      "chartsWidth": 740,
+      "statsWidth": 400,
+      "topPairHeight": 326,
+      "connectionsWidth": 570,
+      "logsWidth": 570,
+      "bottomPairHeight": 304,
+      "splitterHitMin": 8,
+      "minChartWidth": 340,
+      "minTableWidth": 360,
+      "minStatsWidth": 260,
+      "shorohSize": 183,
+      "topographyWidth": 444,
+      "topographyHeight": 160
+    },
+    "controls": {
+      "buttonHeight": 44,
+      "buttonPrimaryWidth": 176,
+      "buttonRadius": 14,
+      "toolSize": 32,
+      "toolRadius": 10,
+      "fieldHeight": 44,
+      "fieldRadius": 12,
+      "fieldPaddingH": 14,
+      "modeTrackWidth": 365,
+      "modeTrackHeight": 44,
+      "modePadding": 4,
+      "modeIndicatorHeight": 36,
+      "selectedModeRadius": 10,
+      "switchWidth": 42,
+      "switchHeight": 24,
+      "switchThumbSize": 18
+    },
+    "android": {
+      "baseWidth": 412,
+      "baseHeight": 892,
+      "minWidth": 360,
+      "padding": 16,
+      "buttonHeight": 48,
+      "touchTargetMin": 48,
+      "tabletMediumWidth": 600,
+      "tabletExpandedWidth": 840
+    },
+    "icon": {
+      "viewBox": 24,
+      "size": 20,
+      "navSize": 22,
+      "toolSize": 18,
+      "stroke": 1.75,
+      "dotStroke": 3.4
+    },
+    "mascot": {
+      "name": "Shoroh",
+      "character": "pale ghost in a rust-orange scarf",
+      "poses": 30,
+      "scarfHex": "#B94C19",
+      "lightOutlineHex": "#856B52"
+    }
+  }
+}

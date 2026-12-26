@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="216" height="48" viewBox="0 0 216 48">
+<defs><linearGradient id="cream" x2="0" y2="100%"><stop stop-color="#F1EBDD"/><stop offset="1" stop-color="#EAE3D2"/></linearGradient><linearGradient id="active" x2="0" y2="100%"><stop stop-color="#30302F"/><stop offset="1" stop-color="#212120"/></linearGradient><linearGradient id="btn" x2="0" y2="100%"><stop stop-color="#222"/><stop offset="1" stop-color="#151515"/></linearGradient></defs><rect x="0.5" y="0.5" width="215" height="47" rx="14" fill="#1C1C1C" stroke="none" stroke-width="1"/><g transform="translate(16 13) scale(0.9166666666666666)"><path d="M3 10L12 3L21 10V20Q21 21 20 21H15V14H9V21H4Q3 21 3 20Z" stroke="#F2F0EB" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>
+<text x="50" y="30" font-size="16" font-weight="500" font-family="Inter,sans-serif" fill="#F2F0EB" text-anchor="start">Обзор</text>
+
+</svg>

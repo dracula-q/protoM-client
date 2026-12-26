@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="412" height="892" viewBox="0 0 412 892">
+<defs><linearGradient id="cream" x2="0" y2="100%"><stop stop-color="#493B30"/><stop offset="1" stop-color="#392F26"/></linearGradient><linearGradient id="active" x2="0" y2="100%"><stop stop-color="#F1E8D8"/><stop offset="1" stop-color="#E8DDC9"/></linearGradient><linearGradient id="btn" x2="0" y2="100%"><stop stop-color="#FFFEFB"/><stop offset="1" stop-color="#F4EFE5"/></linearGradient></defs><rect x="0" y="0" width="412" height="892" rx="0" fill="#F8F5ED" stroke="none" stroke-width="1"/><text x="20" y="25" font-size="13" font-weight="600" font-family="Inter,sans-serif" fill="#28231D" text-anchor="start">9:41</text>
+<path d="M339 23v-3 M344 23v-6 M349 23v-10 M354 23v-13" stroke="#28231D" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round" fill="none"/><rect x="369" y="13" width="22" height="10" rx="3" fill="none" stroke="#28231D" stroke-width="1"/><rect x="371" y="15" width="16" height="6" rx="1" fill="#28231D" stroke="none" stroke-width="1"/><rect x="392" y="16" width="2" height="4" rx="1" fill="#28231D" stroke="none" stroke-width="1"/><text x="16" y="79" font-size="26" font-weight="600" font-family="Inter,sans-serif" fill="#392F26" text-anchor="start">Ещё</text>
+<g transform="translate(16 118) scale(1)"><path d="M0 0h380" stroke="#DED7C8" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" fill="none"/><g transform="translate(6 21) scale(0.9166666666666666)"><path d="M4 3A17 17 0 0 1 21 20M4 9A11 11 0 0 1 15 20M4 15A5 5 0 0 1 9 20M4 20h.25" stroke="#392F26" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>
+<text x="45" y="39" font-size="17" font-weight="400" font-family="Inter,sans-serif" fill="#28231D" text-anchor="start">Подписки</text>
+<g transform="translate(350 22) scale(0.8333333333333334)"><path d="M9 5L16 12L9 19" stroke="#392F26" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>
+</g>
+<g transform="translate(16 183) scale(1)"><path d="M0 0h380" stroke="#DED7C8" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" fill="none"/><g transform="translate(6 21) scale(0.9166666666666666)"><path d="M2 12H6L10 3L14 21L18 12H22" stroke="#392F26" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>
+<text x="45" y="39" font-size="17" font-weight="400" font-family="Inter,sans-serif" fill="#28231D" text-anchor="start">Диагностика</text>
+<g transform="translate(350 22) scale(0.8333333333333334)"><path d="M9 5L16 12L9 19" stroke="#392F26" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>
+</g>
+<g transform="translate(16 248) scale(1)"><path d="M0 0h380" stroke="#DED7C8" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" fill="none"/><g transform="translate(6 21) scale(0.9166666666666666)"><path d="M9 5L10 2H14L15 5L17 6L20 5L22 9L20 11V13L22 15L20 19L17 18L15 19L14 22H10L9 19L7 18L4 19L2 15L4 13V11L2 9L4 5L7 6ZM8.5 12a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0-7 0" stroke="#392F26" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>
+<text x="45" y="39" font-size="17" font-weight="400" font-family="Inter,sans-serif" fill="#28231D" text-anchor="start">Настройки</text>
+<g transform="translate(350 22) scale(0.8333333333333334)"><path d="M9 5L16 12L9 19" stroke="#392F26" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>
+</g>
+<rect x="0" y="794" width="412" height="98" rx="0" fill="#FFFCF6" stroke="none" stroke-width="1"/><path d="M0 794h412" stroke="#DED7C8" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" fill="none"/><g transform="translate(6 799) scale(1)"><g transform="translate(29 10) scale(0.9166666666666666)"><path d="M3 10L12 3L21 10V20Q21 21 20 21H15V14H9V21H4Q3 21 3 20Z" stroke="#625B51" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>
+<text x="40" y="56" font-size="12" font-weight="500" font-family="Inter,sans-serif" fill="#625B51" text-anchor="middle">Обзор</text>
+</g>
+<g transform="translate(86 799) scale(1)"><g transform="translate(29 10) scale(0.9166666666666666)"><path d="M2 7L12 2L22 7L12 12ZM2 12L12 17L22 12M2 17L12 22L22 17" stroke="#625B51" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>
+<text x="40" y="56" font-size="12" font-weight="500" font-family="Inter,sans-serif" fill="#625B51" text-anchor="middle">Профили</text>
+</g>
+<g transform="translate(166 799) scale(1)"><g transform="translate(29 10) scale(0.9166666666666666)"><path d="M6 3H18A3 3 0 0 1 21 6V7A3 3 0 0 1 18 10H6A3 3 0 0 1 3 7V6A3 3 0 0 1 6 3ZM6 14H18A3 3 0 0 1 21 17V18A3 3 0 0 1 18 21H6A3 3 0 0 1 3 18V17A3 3 0 0 1 6 14ZM7 6.5h.3M7 17.5h.3M15 6.5H17M15 17.5H17" stroke="#625B51" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>
+<text x="40" y="56" font-size="12" font-weight="500" font-family="Inter,sans-serif" fill="#625B51" text-anchor="middle">Серверы</text>
+</g>
+<g transform="translate(246 799) scale(1)"><g transform="translate(29 10) scale(0.9166666666666666)"><path d="M6 7V17M6 15Q6 12 11 12H14Q18 12 18 7M3.5 4.5a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0M3.5 19.5a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0M15.5 4.5a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0" stroke="#625B51" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>
+<text x="40" y="56" font-size="12" font-weight="500" font-family="Inter,sans-serif" fill="#625B51" text-anchor="middle">Правила</text>
+</g>
+<g transform="translate(326 799) scale(1)"><rect x="10" y="4" width="60" height="34" rx="12" fill="#E9DECA" stroke="none" stroke-width="1"/><g transform="translate(29 10) scale(0.9166666666666666)"><path d="M5 12h.2M12 12h.2M19 12h.2" stroke="#392F26" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>
+<text x="40" y="56" font-size="12" font-weight="500" font-family="Inter,sans-serif" fill="#392F26" text-anchor="middle">Ещё</text>
+</g>
+<rect x="149" y="878" width="114" height="4" rx="2" fill="#625B51" stroke="none" stroke-width="1"/>
+</svg>

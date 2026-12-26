@@ -1,0 +1,228 @@
+name: Release
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  GOWORK: "off"
+
+jobs:
+  build:
+    name: Vet, test and build client artifacts
+    if: >-
+      github.repository == 'dracula-q/protoM-client' &&
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      GOPRIVATE: github.com/dracula-q/protoM
+    concurrency:
+      group: protom-client-release-build-${{ github.repository }}-${{ github.ref }}
+      cancel-in-progress: true
+    steps:
+      - name: Checkout client source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27.5"
+          cache: false
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Resolve pinned SDK tag from go.mod
+        id: sdk
+        run: |
+          set -euo pipefail
+          version=$(bash scripts/ci-sdk.sh version)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Pinned protoM SDK: $version"
+
+      - name: Add GitHub SSH host key
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.ssh"
+          chmod 700 "$HOME/.ssh"
+          touch "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/known_hosts"
+          hostkey='github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl'
+          grep -qxF "$hostkey" "$HOME/.ssh/known_hosts" || printf '%s\n' "$hostkey" >> "$HOME/.ssh/known_hosts"
+
+      - name: Checkout pinned private SDK with read-only deploy key
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: dracula-q/protoM
+          ref: refs/tags/${{ steps.sdk.outputs.version }}
+          # Hidden directory is outside Go's ./... package pattern, so SDK
+          # packages are never included in client go test/vet.
+          path: .ci-sdk/protoM
+          ssh-key: ${{ secrets.PROTOM_SDK_DEPLOY_KEY }}
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Configure local SDK source
+        run: bash scripts/ci-sdk.sh configure .ci-sdk/protoM "${{ steps.sdk.outputs.version }}"
+
+      - name: Verify SDK against go.sum
+        run: bash scripts/ci-sdk.sh verify
+
+      - name: Install system and Android build dependencies
+        run: bash scripts/ci-toolchain.sh install
+
+      - name: Vet
+        env:
+          GOFLAGS: -mod=readonly
+        run: go vet ./...
+
+      - name: Test
+        env:
+          GOFLAGS: -mod=readonly
+        run: go test ./...
+
+      - name: Compute client release version
+        run: |
+          set -euo pipefail
+          [[ $GITHUB_RUN_NUMBER =~ ^[0-9]+$ ]]
+          tag="v1.0.${GITHUB_RUN_NUMBER}"
+          name="1.0.${GITHUB_RUN_NUMBER}"
+          code=$((GITHUB_RUN_NUMBER + 1))
+          {
+            echo "PROTOM_VERSION_NAME=$name"
+            echo "PROTOM_VERSION_CODE=$code"
+            echo "PROTOM_RELEASE_TAG=$tag"
+          } >> "$GITHUB_ENV"
+          echo "Release tag=$tag versionName=$name versionCode=$code"
+
+      - name: Build CLI archives
+        run: |
+          set -euo pipefail
+          rm -rf "$RUNNER_TEMP/protom-cli" "$RUNNER_TEMP/protom-client-package" "$RUNNER_TEMP/protom-android"
+          bash scripts/build.sh "$PROTOM_VERSION_NAME" "$RUNNER_TEMP/protom-cli"
+
+      - name: Build desktop packages and Android AAR
+        run: |
+          set -euo pipefail
+          bash scripts/build-clients.sh "$RUNNER_TEMP/protom-client-package"
+          [ -s "$RUNNER_TEMP/protom-client-package/protom-android-arm64.aar" ]
+
+      - name: Build unsigned release APK
+        run: bash scripts/ci-android.sh build-unsigned "$RUNNER_TEMP/protom-android/protom-android-arm64-release-unsigned.apk"
+
+      - name: Re-check cached SDK module
+        run: bash scripts/ci-sdk.sh check
+
+      - name: Clean temporary SDK git configuration
+        if: always()
+        run: bash scripts/ci-sdk.sh cleanup
+
+      - name: Collect release build artifacts
+        run: |
+          set -euo pipefail
+          bash scripts/ci-release.sh collect \
+            "$RUNNER_TEMP/protom-cli" \
+            "$RUNNER_TEMP/protom-client-package" \
+            "$RUNNER_TEMP/protom-android/protom-android-arm64-release-unsigned.apk" \
+            build-artifacts
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: protom-client-build
+          path: build-artifacts/
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    name: Sign and publish client GitHub release
+    needs: build
+    if: >-
+      github.repository == 'dracula-q/protoM-client' &&
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    concurrency:
+      group: protom-client-release-publish-${{ github.repository }}-${{ github.ref }}
+      cancel-in-progress: false
+    steps:
+      - name: Checkout release scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Check build is for current main tip
+        id: fresh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tip=$(bash scripts/ci-release.sh branch-tip main)
+          if [ "$tip" = "$GITHUB_SHA" ]; then
+            echo "fresh=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "fresh=false" >> "$GITHUB_OUTPUT"
+            echo "Stale build $GITHUB_SHA: main is at $tip; skipping publication"
+          fi
+
+      - name: Set up JDK 21 for apksigner
+        if: steps.fresh.outputs.fresh == 'true'
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Ensure Android signing tools
+        if: steps.fresh.outputs.fresh == 'true'
+        run: bash scripts/ci-toolchain.sh sign-tools
+
+      - name: Download build artifacts
+        if: steps.fresh.outputs.fresh == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: protom-client-build
+          path: build-artifacts
+
+      - name: Sign release APK
+        if: steps.fresh.outputs.fresh == 'true'
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          bash scripts/ci-android.sh sign \
+            build-artifacts/protom-android-arm64-release-unsigned.apk \
+            "$RUNNER_TEMP/protom-android-arm64-release.apk"
+
+      - name: Stage release files and unified SHA256SUMS
+        if: steps.fresh.outputs.fresh == 'true'
+        run: |
+          bash scripts/ci-release.sh stage \
+            build-artifacts \
+            "$RUNNER_TEMP/protom-android-arm64-release.apk" \
+            release
+
+      - name: Publish release with GH_TOKEN
+        if: steps.fresh.outputs.fresh == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="v1.0.${GITHUB_RUN_NUMBER}"
+          bash scripts/ci-release.sh publish "$tag" "$GITHUB_SHA" main release

@@ -1,0 +1,170 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1150" viewBox="0 0 1200 1150">
+<defs><linearGradient id="cream" x2="0" y2="100%"><stop stop-color="#F1EBDD"/><stop offset="1" stop-color="#EAE3D2"/></linearGradient><linearGradient id="active" x2="0" y2="100%"><stop stop-color="#30302F"/><stop offset="1" stop-color="#212120"/></linearGradient><linearGradient id="btn" x2="0" y2="100%"><stop stop-color="#222"/><stop offset="1" stop-color="#151515"/></linearGradient></defs><rect x="0" y="0" width="1200" height="1200" rx="0" fill="#0A0A0A" stroke="none" stroke-width="1"/><text x="38" y="60" font-size="28" font-weight="600" font-family="Inter,sans-serif" fill="#EAE3D2" text-anchor="start">protoM   /   Компоненты</text>
+<text x="36" y="96" font-size="12" font-weight="500" font-family="JetBrains Mono,monospace" fill="#A8A49C" text-anchor="start">power-default</text>
+<g transform="translate(36 107) scale(1)"><g transform="translate(4 4) scale(1)"><rect x="0.5" y="0.5" width="175" height="43" rx="14" fill="url(#cream)" stroke="#C2B89F" stroke-width="1"/><g transform="translate(17 12) scale(0.8333333333333334)"><path d="M12 2V11M6.5 5.5A9 9 0 1 0 17.5 5.5" stroke="#0A0A0A" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>
+<text x="101" y="27" font-size="15" font-weight="600" font-family="Inter,sans-serif" fill="#0A0A0A" text-anchor="middle">Отключить</text>
+</g>
+</g>
+<text x="424" y="96" font-size="12" font-weight="500" font-family="JetBrains Mono,monospace" fill="#A8A49C" text-anchor="start">power-hover</text>
+<g transform="translate(424 107) scale(1)"><g transform="translate(4 4) scale(1)"><rect x="0.5" y="0.5" width="175" height="43" rx="14" fill="#F7F3EA" stroke="#C2B89F" stroke-width="1"/><g transform="translate(17 12) scale(0.8333333333333334)"><path d="M12 2V11M6.5 5.5A9 9 0 1 0 17.5 5.5" stroke="#0A0A0A" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>
+<text x="101" y="27" font-size="15" font-weight="600" font-family="Inter,sans-serif" fill="#0A0A0A" text-anchor="middle">Отключить</text>
+</g>
+</g>
+<text x="812" y="96" font-size="12" font-weight="500" font-family="JetBrains Mono,monospace" fill="#A8A49C" text-anchor="start">power-press</text>
+<g transform="translate(812 107) scale(1)"><g transform="translate(4 4) scale(1)"><rect x="0.5" y="0.5" width="175" height="43" rx="14" fill="#DDD3BE" stroke="#C2B89F" stroke-width="1"/><g transform="translate(17 12) scale(0.8333333333333334)"><path d="M12 2V11M6.5 5.5A9 9 0 1 0 17.5 5.5" stroke="#0A0A0A" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>
+<text x="101" y="27" font-size="15" font-weight="600" font-family="Inter,sans-serif" fill="#0A0A0A" text-anchor="middle">Отключить</text>
+</g>
+</g>
+<text x="36" y="190" font-size="12" font-weight="500" font-family="JetBrains Mono,monospace" fill="#A8A49C" text-anchor="start">power-focus</text>
+<g transform="translate(36 201) scale(1)"><g transform="translate(4 4) scale(1)"><rect x="-3" y="-3" width="182" height="50" rx="17" fill="none" stroke="#EAE3D2" stroke-width="2"/><rect x="0.5" y="0.5" width="175" height="43" rx="14" fill="url(#cream)" stroke="#C2B89F" stroke-width="1"/><g transform="translate(17 12) scale(0.8333333333333334)"><path d="M12 2V11M6.5 5.5A9 9 0 1 0 17.5 5.5" stroke="#0A0A0A" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>
+<text x="101" y="27" font-size="15" font-weight="600" font-family="Inter,sans-serif" fill="#0A0A0A" text-anchor="middle">Отключить</text>
+</g>
+</g>
+<text x="424" y="190" font-size="12" font-weight="500" font-family="JetBrains Mono,monospace" fill="#A8A49C" text-anchor="start">power-disabled</text>
+<g transform="translate(424 201) scale(1)"><g transform="translate(4 4) scale(1)"><rect x="0.5" y="0.5" width="175" height="43" rx="14" fill="#161616" stroke="#2A2A2A" stroke-width="1"/><g transform="translate(17 12) scale(0.8333333333333334)"><path d="M12 2V11M6.5 5.5A9 9 0 1 0 17.5 5.5" stroke="#77736C" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>
+<text x="101" y="27" font-size="15" font-weight="600" font-family="Inter,sans-serif" fill="#77736C" text-anchor="middle">Отключить</text>
+</g>
+</g>
+<text x="812" y="190" font-size="12" font-weight="500" font-family="JetBrains Mono,monospace" fill="#A8A49C" text-anchor="start">connect</text>
+<g transform="translate(812 201) scale(1)"><g transform="translate(4 4) scale(1)"><rect x="0.5" y="0.5" width="175" height="43" rx="14" fill="url(#cream)" stroke="#C2B89F" stroke-width="1"/><g transform="translate(17 12) scale(0.8333333333333334)"><path d="M12 2V11M6.5 5.5A9 9 0 1 0 17.5 5.5" stroke="#0A0A0A" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>
+<text x="101" y="27" font-size="15" font-weight="600" font-family="Inter,sans-serif" fill="#0A0A0A" text-anchor="middle">Подключить</text>
+</g>
+</g>
+<text x="36" y="284" font-size="12" font-weight="500" font-family="JetBrains Mono,monospace" fill="#A8A49C" text-anchor="start">file</text>
+<g transform="translate(36 295) scale(1)"><g transform="translate(4 4) scale(1)"><rect x="0.5" y="0.5" width="163" height="43" rx="14" fill="url(#btn)" stroke="#3A3A3A" stroke-width="1"/><g transform="translate(17 12) scale(0.8333333333333334)"><path d="M2 7V5Q2 4 3 4H9L12 7H21Q22 7 22 8V10H6L3 20H2ZM3 20H20L22 10" stroke="#EAE3D2" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>
+<text x="95" y="27" font-size="15" font-weight="600" font-family="Inter,sans-serif" fill="#EAE3D2" text-anchor="middle">Из файла</text>
+</g>
+</g>
+<text x="424" y="284" font-size="12" font-weight="500" font-family="JetBrains Mono,monospace" fill="#A8A49C" text-anchor="start">mode-local</text>
+<g transform="translate(424 295) scale(1)"><rect x="0.5" y="0.5" width="364" height="43" rx="14" fill="#060606" stroke="#3A3A3A" stroke-width="1"/><rect x="4" y="4" width="120" height="36" rx="10" fill="url(#active)" stroke="#4A4A4A" stroke-width="1"/><text x="64" y="27" font-size="14" font-weight="600" font-family="Inter,sans-serif" fill="#F2F0EB" text-anchor="middle">Локальный</text>
+<text x="212.5" y="27" font-size="14" font-weight="500" font-family="Inter,sans-serif" fill="#A8A49C" text-anchor="middle">Системный прокси</text>
+<text x="330.5" y="27" font-size="14" font-weight="500" font-family="Inter,sans-serif" fill="#A8A49C" text-anchor="middle">TUN</text>
+</g>
+<text x="812" y="284" font-size="12" font-weight="500" font-family="JetBrains Mono,monospace" fill="#A8A49C" text-anchor="start">mode-proxy</text>
+<g transform="translate(812 295) scale(1)"><rect x="0.5" y="0.5" width="364" height="43" rx="14" fill="#060606" stroke="#3A3A3A" stroke-width="1"/><rect x="127" y="4" width="171" height="36" rx="10" fill="url(#active)" stroke="#4A4A4A" stroke-width="1"/><text x="64" y="27" font-size="14" font-weight="500" font-family="Inter,sans-serif" fill="#A8A49C" text-anchor="middle">Локальный</text>
+<text x="212.5" y="27" font-size="14" font-weight="600" font-family="Inter,sans-serif" fill="#F2F0EB" text-anchor="middle">Системный прокси</text>
+<text x="330.5" y="27" font-size="14" font-weight="500" font-family="Inter,sans-serif" fill="#A8A49C" text-anchor="middle">TUN</text>
+</g>
+<text x="36" y="378" font-size="12" font-weight="500" font-family="JetBrains Mono,monospace" fill="#A8A49C" text-anchor="start">mode-tun</text>
+<g transform="translate(36 389) scale(1)"><rect x="0.5" y="0.5" width="364" height="43" rx="14" fill="#060606" stroke="#3A3A3A" stroke-width="1"/><rect x="300" y="4" width="61" height="36" rx="10" fill="url(#active)" stroke="#4A4A4A" stroke-width="1"/><text x="64" y="27" font-size="14" font-weight="500" font-family="Inter,sans-serif" fill="#A8A49C" text-anchor="middle">Локальный</text>
+<text x="212.5" y="27" font-size="14" font-weight="500" font-family="Inter,sans-serif" fill="#A8A49C" text-anchor="middle">Системный прокси</text>
+<text x="330.5" y="27" font-size="14" font-weight="600" font-family="Inter,sans-serif" fill="#F2F0EB" text-anchor="middle">TUN</text>
+</g>
+<text x="424" y="378" font-size="12" font-weight="500" font-family="JetBrains Mono,monospace" fill="#A8A49C" text-anchor="start">nav-idle</text>
+<g transform="translate(424 389) scale(1)"><g transform="translate(16 13) scale(0.9166666666666666)"><path d="M3 10L12 3L21 10V20Q21 21 20 21H15V14H9V21H4Q3 21 3 20Z" stroke="#F2F0EB" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>
+<text x="50" y="30" font-size="16" font-weight="500" font-family="Inter,sans-serif" fill="#F2F0EB" text-anchor="start">Обзор</text>
+</g>
+<text x="812" y="378" font-size="12" font-weight="500" font-family="JetBrains Mono,monospace" fill="#A8A49C" text-anchor="start">nav-hover</text>
+<g transform="translate(812 389) scale(1)"><rect x="0.5" y="0.5" width="215" height="47" rx="14" fill="#1C1C1C" stroke="none" stroke-width="1"/><g transform="translate(16 13) scale(0.9166666666666666)"><path d="M3 10L12 3L21 10V20Q21 21 20 21H15V14H9V21H4Q3 21 3 20Z" stroke="#F2F0EB" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>
+<text x="50" y="30" font-size="16" font-weight="500" font-family="Inter,sans-serif" fill="#F2F0EB" text-anchor="start">Обзор</text>
+</g>
+<text x="36" y="472" font-size="12" font-weight="500" font-family="JetBrains Mono,monospace" fill="#A8A49C" text-anchor="start">nav-active</text>
+<g transform="translate(36 483) scale(1)"><rect x="0.5" y="0.5" width="215" height="47" rx="14" fill="url(#active)" stroke="#3A3A3A" stroke-width="1"/><rect x="4" y="10" width="3" height="28" rx="2" fill="#EAE3D2" stroke="none" stroke-width="1"/><g transform="translate(16 13) scale(0.9166666666666666)"><path d="M3 10L12 3L21 10V20Q21 21 20 21H15V14H9V21H4Q3 21 3 20Z" stroke="#EAE3D2" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>
+<text x="50" y="30" font-size="16" font-weight="600" font-family="Inter,sans-serif" fill="#EAE3D2" text-anchor="start">Обзор</text>
+</g>
+<text x="424" y="472" font-size="12" font-weight="500" font-family="JetBrains Mono,monospace" fill="#A8A49C" text-anchor="start">tool-add</text>
+<g transform="translate(424 483) scale(1)"><rect x="0.5" y="0.5" width="31" height="31" rx="10" fill="url(#btn)" stroke="#3A3A3A" stroke-width="1"/><g transform="translate(7 7) scale(0.75)"><path d="M5 12H19M12 5V19" stroke="#EAE3D2" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>
+</g>
+<text x="812" y="472" font-size="12" font-weight="500" font-family="JetBrains Mono,monospace" fill="#A8A49C" text-anchor="start">tool-more</text>
+<g transform="translate(812 483) scale(1)"><rect x="0.5" y="0.5" width="31" height="31" rx="10" fill="url(#btn)" stroke="#3A3A3A" stroke-width="1"/><g transform="translate(7 7) scale(0.75)"><path d="M5 12h.2M12 12h.2M19 12h.2" stroke="#EAE3D2" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>
+</g>
+<text x="36" y="566" font-size="12" font-weight="500" font-family="JetBrains Mono,monospace" fill="#A8A49C" text-anchor="start">tool-filter</text>
+<g transform="translate(36 577) scale(1)"><rect x="0.5" y="0.5" width="31" height="31" rx="10" fill="url(#btn)" stroke="#3A3A3A" stroke-width="1"/><g transform="translate(7 7) scale(0.75)"><path d="M3 4H21L14 12V19L10 21V12Z" stroke="#EAE3D2" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>
+</g>
+<text x="424" y="566" font-size="12" font-weight="500" font-family="JetBrains Mono,monospace" fill="#A8A49C" text-anchor="start">tool-search</text>
+<g transform="translate(424 577) scale(1)"><rect x="0.5" y="0.5" width="31" height="31" rx="10" fill="url(#btn)" stroke="#3A3A3A" stroke-width="1"/><g transform="translate(7 7) scale(0.75)"><path d="M3 10.5a7.5 7.5 0 1 0 15 0a7.5 7.5 0 1 0-15 0M16 16L21 21" stroke="#EAE3D2" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>
+</g>
+<text x="812" y="566" font-size="12" font-weight="500" font-family="JetBrains Mono,monospace" fill="#A8A49C" text-anchor="start">switch-on</text>
+<g transform="translate(812 577) scale(1)"><rect x="0" y="0" width="42" height="24" rx="12" fill="#EAE3D2" stroke="none" stroke-width="1"/><rect x="21" y="3" width="18" height="18" rx="9" fill="#0A0A0A" stroke="none" stroke-width="1"/></g>
+<text x="36" y="660" font-size="12" font-weight="500" font-family="JetBrains Mono,monospace" fill="#A8A49C" text-anchor="start">switch-off</text>
+<g transform="translate(36 671) scale(1)"><rect x="0" y="0" width="42" height="24" rx="12" fill="#3A3A3A" stroke="none" stroke-width="1"/><rect x="3" y="3" width="18" height="18" rx="9" fill="#F2F0EB" stroke="none" stroke-width="1"/></g>
+<text x="424" y="660" font-size="12" font-weight="500" font-family="JetBrains Mono,monospace" fill="#A8A49C" text-anchor="start">select</text>
+<g transform="translate(424 671) scale(1)"><rect x="0.5" y="0.5" width="219" height="43" rx="12" fill="#060606" stroke="#3A3A3A" stroke-width="1"/><text x="14" y="28" font-size="15" font-weight="400" font-family="Inter,sans-serif" fill="#F2F0EB" text-anchor="start">Домашний</text>
+<g transform="translate(188 12) scale(0.8333333333333334)"><path d="M5 9L12 16L19 9" stroke="#EAE3D2" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>
+</g>
+<g transform="translate(42 780) scale(0.9166666666666666)"><path d="M3 10L12 3L21 10V20Q21 21 20 21H15V14H9V21H4Q3 21 3 20Z" stroke="#EAE3D2" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>
+<text x="74" y="796" font-size="12" font-weight="400" font-family="JetBrains Mono,monospace" fill="#F2F0EB" text-anchor="start">overview</text>
+<g transform="translate(204 780) scale(0.9166666666666666)"><path d="M2 7L12 2L22 7L12 12ZM2 12L12 17L22 12M2 17L12 22L22 17" stroke="#EAE3D2" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>
+<text x="236" y="796" font-size="12" font-weight="400" font-family="JetBrains Mono,monospace" fill="#F2F0EB" text-anchor="start">profiles</text>
+<g transform="translate(366 780) scale(0.9166666666666666)"><path d="M6 3H18A3 3 0 0 1 21 6V7A3 3 0 0 1 18 10H6A3 3 0 0 1 3 7V6A3 3 0 0 1 6 3ZM6 14H18A3 3 0 0 1 21 17V18A3 3 0 0 1 18 21H6A3 3 0 0 1 3 18V17A3 3 0 0 1 6 14ZM7 6.5h.3M7 17.5h.3M15 6.5H17M15 17.5H17" stroke="#EAE3D2" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>
+<text x="398" y="796" font-size="12" font-weight="400" font-family="JetBrains Mono,monospace" fill="#F2F0EB" text-anchor="start">servers</text>
+<g transform="translate(528 780) scale(0.9166666666666666)"><path d="M6 7V17M6 15Q6 12 11 12H14Q18 12 18 7M3.5 4.5a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0M3.5 19.5a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0M15.5 4.5a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0" stroke="#EAE3D2" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>
+<text x="560" y="796" font-size="12" font-weight="400" font-family="JetBrains Mono,monospace" fill="#F2F0EB" text-anchor="start">routes</text>
+<g transform="translate(690 780) scale(0.9166666666666666)"><path d="M4 3A17 17 0 0 1 21 20M4 9A11 11 0 0 1 15 20M4 15A5 5 0 0 1 9 20M4 20h.25" stroke="#EAE3D2" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>
+<text x="722" y="796" font-size="12" font-weight="400" font-family="JetBrains Mono,monospace" fill="#F2F0EB" text-anchor="start">subscriptions</text>
+<g transform="translate(852 780) scale(0.9166666666666666)"><path d="M2 12H6L10 3L14 21L18 12H22" stroke="#EAE3D2" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>
+<text x="884" y="796" font-size="12" font-weight="400" font-family="JetBrains Mono,monospace" fill="#F2F0EB" text-anchor="start">diagnostics</text>
+<g transform="translate(1014 780) scale(0.9166666666666666)"><path d="M9 5L10 2H14L15 5L17 6L20 5L22 9L20 11V13L22 15L20 19L17 18L15 19L14 22H10L9 19L7 18L4 19L2 15L4 13V11L2 9L4 5L7 6ZM8.5 12a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0-7 0" stroke="#EAE3D2" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>
+<text x="1046" y="796" font-size="12" font-weight="400" font-family="JetBrains Mono,monospace" fill="#F2F0EB" text-anchor="start">settings</text>
+<g transform="translate(42 836) scale(0.9166666666666666)"><path d="M12 2V11M6.5 5.5A9 9 0 1 0 17.5 5.5" stroke="#EAE3D2" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>
+<text x="74" y="852" font-size="12" font-weight="400" font-family="JetBrains Mono,monospace" fill="#F2F0EB" text-anchor="start">power</text>
+<g transform="translate(204 836) scale(0.9166666666666666)"><path d="M5 12H19M12 5V19" stroke="#EAE3D2" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>
+<text x="236" y="852" font-size="12" font-weight="400" font-family="JetBrains Mono,monospace" fill="#F2F0EB" text-anchor="start">add</text>
+<g transform="translate(366 836) scale(0.9166666666666666)"><path d="M5 9L12 16L19 9" stroke="#EAE3D2" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>
+<text x="398" y="852" font-size="12" font-weight="400" font-family="JetBrains Mono,monospace" fill="#F2F0EB" text-anchor="start">down</text>
+<g transform="translate(528 836) scale(0.9166666666666666)"><path d="M9 5L16 12L9 19" stroke="#EAE3D2" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>
+<text x="560" y="852" font-size="12" font-weight="400" font-family="JetBrains Mono,monospace" fill="#F2F0EB" text-anchor="start">right</text>
+<g transform="translate(690 836) scale(0.9166666666666666)"><path d="M19 12H5M12 5L5 12L12 19" stroke="#EAE3D2" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>
+<text x="722" y="852" font-size="12" font-weight="400" font-family="JetBrains Mono,monospace" fill="#F2F0EB" text-anchor="start">back</text>
+<g transform="translate(852 836) scale(0.9166666666666666)"><path d="M5 12h.2M12 12h.2M19 12h.2" stroke="#EAE3D2" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>
+<text x="884" y="852" font-size="12" font-weight="400" font-family="JetBrains Mono,monospace" fill="#F2F0EB" text-anchor="start">more</text>
+<g transform="translate(1014 836) scale(0.9166666666666666)"><path d="M9 5h.1M15 5h.1M9 12h.1M15 12h.1M9 19h.1M15 19h.1" stroke="#EAE3D2" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>
+<text x="1046" y="852" font-size="12" font-weight="400" font-family="JetBrains Mono,monospace" fill="#F2F0EB" text-anchor="start">grip</text>
+<g transform="translate(42 892) scale(0.9166666666666666)"><path d="M3 10.5a7.5 7.5 0 1 0 15 0a7.5 7.5 0 1 0-15 0M16 16L21 21" stroke="#EAE3D2" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>
+<text x="74" y="908" font-size="12" font-weight="400" font-family="JetBrains Mono,monospace" fill="#F2F0EB" text-anchor="start">search</text>
+<g transform="translate(204 892) scale(0.9166666666666666)"><path d="M3 4H21L14 12V19L10 21V12Z" stroke="#EAE3D2" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>
+<text x="236" y="908" font-size="12" font-weight="400" font-family="JetBrains Mono,monospace" fill="#F2F0EB" text-anchor="start">filter</text>
+<g transform="translate(366 892) scale(0.9166666666666666)"><path d="M12 3V21M5 14L12 21L19 14" stroke="#EAE3D2" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>
+<text x="398" y="908" font-size="12" font-weight="400" font-family="JetBrains Mono,monospace" fill="#F2F0EB" text-anchor="start">rx</text>
+<g transform="translate(528 892) scale(0.9166666666666666)"><path d="M12 21V3M5 10L12 3L19 10" stroke="#EAE3D2" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>
+<text x="560" y="908" font-size="12" font-weight="400" font-family="JetBrains Mono,monospace" fill="#F2F0EB" text-anchor="start">tx</text>
+<g transform="translate(690 892) scale(0.9166666666666666)"><path d="M4 16H20" stroke="#EAE3D2" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>
+<text x="722" y="908" font-size="12" font-weight="400" font-family="JetBrains Mono,monospace" fill="#F2F0EB" text-anchor="start">minimize</text>
+<g transform="translate(852 892) scale(0.9166666666666666)"><path d="M4 4H20V20H4Z" stroke="#EAE3D2" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>
+<text x="884" y="908" font-size="12" font-weight="400" font-family="JetBrains Mono,monospace" fill="#F2F0EB" text-anchor="start">maximize</text>
+<g transform="translate(1014 892) scale(0.9166666666666666)"><path d="M4 8H16V20H4ZM8 8V4H20V16H16" stroke="#EAE3D2" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>
+<text x="1046" y="908" font-size="12" font-weight="400" font-family="JetBrains Mono,monospace" fill="#F2F0EB" text-anchor="start">restore</text>
+<g transform="translate(42 948) scale(0.9166666666666666)"><path d="M5 5L19 19M19 5L5 19" stroke="#EAE3D2" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>
+<text x="74" y="964" font-size="12" font-weight="400" font-family="JetBrains Mono,monospace" fill="#F2F0EB" text-anchor="start">close</text>
+<g transform="translate(204 948) scale(0.9166666666666666)"><path d="M2 7V5Q2 4 3 4H9L12 7H21Q22 7 22 8V10H6L3 20H2ZM3 20H20L22 10" stroke="#EAE3D2" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>
+<text x="236" y="964" font-size="12" font-weight="400" font-family="JetBrains Mono,monospace" fill="#F2F0EB" text-anchor="start">folder</text>
+<g transform="translate(366 948) scale(0.9166666666666666)"><path d="M12 3V15M7 10L12 15L17 10M3 14V20H21V14" stroke="#EAE3D2" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>
+<text x="398" y="964" font-size="12" font-weight="400" font-family="JetBrains Mono,monospace" fill="#F2F0EB" text-anchor="start">import</text>
+<g transform="translate(528 948) scale(0.9166666666666666)"><path d="M8 8H20V21H8ZM4 16V4H15" stroke="#EAE3D2" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>
+<text x="560" y="964" font-size="12" font-weight="400" font-family="JetBrains Mono,monospace" fill="#F2F0EB" text-anchor="start">copy</text>
+<g transform="translate(690 948) scale(0.9166666666666666)"><path d="M4 6H20M9 6V3H15V6M6 6L7 21H17L18 6M10 10V17M14 10V17" stroke="#EAE3D2" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>
+<text x="722" y="964" font-size="12" font-weight="400" font-family="JetBrains Mono,monospace" fill="#F2F0EB" text-anchor="start">delete</text>
+<g transform="translate(852 948) scale(0.9166666666666666)"><path d="M4 16L17 3L21 7L8 20L3 21ZM14 6L18 10" stroke="#EAE3D2" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>
+<text x="884" y="964" font-size="12" font-weight="400" font-family="JetBrains Mono,monospace" fill="#F2F0EB" text-anchor="start">edit</text>
+<g transform="translate(1014 948) scale(0.9166666666666666)"><path d="M4 12L10 18L21 6" stroke="#EAE3D2" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>
+<text x="1046" y="964" font-size="12" font-weight="400" font-family="JetBrains Mono,monospace" fill="#F2F0EB" text-anchor="start">check</text>
+<g transform="translate(42 1004) scale(0.9166666666666666)"><path d="M3 4H21V20H3ZM3 12H21M13 4V12" stroke="#EAE3D2" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>
+<text x="74" y="1020" font-size="12" font-weight="400" font-family="JetBrains Mono,monospace" fill="#F2F0EB" text-anchor="start">split</text>
+<g transform="translate(204 1004) scale(0.9166666666666666)"><path d="M3 6H21M3 12H21M3 18H21" stroke="#EAE3D2" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>
+<text x="236" y="1020" font-size="12" font-weight="400" font-family="JetBrains Mono,monospace" fill="#F2F0EB" text-anchor="start">menu</text>
+<g transform="translate(366 1004) scale(0.9166666666666666)"><path d="M20 9A8 8 0 1 0 19 17M20 4V9H15" stroke="#EAE3D2" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>
+<text x="398" y="1020" font-size="12" font-weight="400" font-family="JetBrains Mono,monospace" fill="#F2F0EB" text-anchor="start">refresh</text>
+<g transform="translate(528 1004) scale(0.9166666666666666)"><path d="M5 10H19V21H5ZM8 10V7A4 4 0 0 1 16 7V10M12 14V17" stroke="#EAE3D2" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>
+<text x="560" y="1020" font-size="12" font-weight="400" font-family="JetBrains Mono,monospace" fill="#F2F0EB" text-anchor="start">lock</text>
+<g transform="translate(690 1004) scale(0.9166666666666666)"><path d="M3 3H10V10H3ZM14 3H21V10H14ZM3 14H10V21H3ZM14 14H21V21H14Z" stroke="#EAE3D2" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>
+<text x="722" y="1020" font-size="12" font-weight="400" font-family="JetBrains Mono,monospace" fill="#F2F0EB" text-anchor="start">apps</text>
+<g transform="translate(852 1004) scale(0.9166666666666666)"><path d="M3 3V21H21M6 15L10 9L14 14L21 5" stroke="#EAE3D2" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>
+<text x="884" y="1020" font-size="12" font-weight="400" font-family="JetBrains Mono,monospace" fill="#F2F0EB" text-anchor="start">chart</text>
+<g transform="translate(1014 1004) scale(0.9166666666666666)"><path d="M5 3H19V21H5ZM9 8H15M9 12H15M9 16H13" stroke="#EAE3D2" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>
+<text x="1046" y="1020" font-size="12" font-weight="400" font-family="JetBrains Mono,monospace" fill="#F2F0EB" text-anchor="start">logs</text>
+<g transform="translate(42 1060) scale(0.9166666666666666)"><path d="M3 7H20L16 3M21 17H4L8 21" stroke="#EAE3D2" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>
+<text x="74" y="1076" font-size="12" font-weight="400" font-family="JetBrains Mono,monospace" fill="#F2F0EB" text-anchor="start">connections</text>
+<g transform="translate(204 1060) scale(0.9166666666666666)"><path d="M12 3L22 21H2ZM12 10V14M12 17v.2" stroke="#EAE3D2" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>
+<text x="236" y="1076" font-size="12" font-weight="400" font-family="JetBrains Mono,monospace" fill="#F2F0EB" text-anchor="start">warning</text>
+<g transform="translate(366 1060) scale(0.9166666666666666)"><path d="M2 12a10 10 0 1 0 20 0a10 10 0 1 0-20 0M12 11V17M12 7v.2" stroke="#EAE3D2" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>
+<text x="398" y="1076" font-size="12" font-weight="400" font-family="JetBrains Mono,monospace" fill="#F2F0EB" text-anchor="start">info</text>
+<g transform="translate(528 1060) scale(0.9166666666666666)"><path d="M10 7L12 5A5 5 0 0 1 19 12L16 15M14 17L12 19A5 5 0 0 1 5 12L8 9M8 16L16 8" stroke="#EAE3D2" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>
+<text x="560" y="1076" font-size="12" font-weight="400" font-family="JetBrains Mono,monospace" fill="#F2F0EB" text-anchor="start">link</text>
+<g transform="translate(690 1060) scale(0.9166666666666666)"><path d="M10 3H19L17 10L21 14H13L5 22L10 14H5L9 10Z" stroke="#EAE3D2" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>
+<text x="722" y="1076" font-size="12" font-weight="400" font-family="JetBrains Mono,monospace" fill="#F2F0EB" text-anchor="start">pin</text>
+<g transform="translate(852 1060) scale(0.9166666666666666)"><path d="M4 9V4H9M15 4H20V9M20 15V20H15M9 20H4V15" stroke="#EAE3D2" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>
+<text x="884" y="1076" font-size="12" font-weight="400" font-family="JetBrains Mono,monospace" fill="#F2F0EB" text-anchor="start">expand</text>
+<g transform="translate(1014 1060) scale(0.9166666666666666)"><path d="M12 2L15 9L22 10L17 15L18 22L12 18L6 22L7 15L2 10L9 9Z" stroke="#EAE3D2" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>
+<text x="1046" y="1076" font-size="12" font-weight="400" font-family="JetBrains Mono,monospace" fill="#F2F0EB" text-anchor="start">star</text>
+
+</svg>

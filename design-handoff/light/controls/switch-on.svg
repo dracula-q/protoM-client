@@ -1,0 +1,3 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="42" height="24" viewBox="0 0 42 24">
+<defs><linearGradient id="cream" x2="0" y2="100%"><stop stop-color="#493B30"/><stop offset="1" stop-color="#392F26"/></linearGradient><linearGradient id="active" x2="0" y2="100%"><stop stop-color="#F1E8D8"/><stop offset="1" stop-color="#E8DDC9"/></linearGradient><linearGradient id="btn" x2="0" y2="100%"><stop stop-color="#FFFEFB"/><stop offset="1" stop-color="#F4EFE5"/></linearGradient></defs><rect x="0" y="0" width="42" height="24" rx="12" fill="#392F26" stroke="none" stroke-width="1"/><rect x="21" y="3" width="18" height="18" rx="9" fill="#FFFBF2" stroke="none" stroke-width="1"/>
+</svg>

@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="512" height="512">
+ <title>protoM · Signal</title>
+ <defs>
+  <linearGradient id="bg" x2=".28" y2="1"><stop stop-color="#302d2d"/><stop offset="1" stop-color="#100f12"/></linearGradient>
+  <linearGradient id="tx" x2=".3" y2="1"><stop stop-color="#ffe394"/><stop offset=".46" stop-color="#ffab49"/><stop offset="1" stop-color="#ff5024"/></linearGradient>
+  <linearGradient id="fold" x2=".95" y2=".35"><stop stop-color="#ff9848"/><stop offset="1" stop-color="#c03116"/></linearGradient>
+  <linearGradient id="rx" x2=".13" y2="1"><stop stop-color="#fffcf4"/><stop offset=".66" stop-color="#ffeaca"/><stop offset="1" stop-color="#ffba73"/></linearGradient>
+ </defs>
+ <rect x="2" y="2" width="124" height="124" rx="31" fill="url(#bg)" stroke="#464144" stroke-width="1.5"/>
+ <path fill="url(#fold)" d="M34 34Q37 31 41 31H46C51 31 53 33 55 38L69 73 59 88Q54 90 52 85L35 45Z"/>
+ <path fill="url(#tx)" d="M15 96 29 40Q31 31 40 31H46Q52 31 54 36C51 32 48 36 47 41L33 96Z"/>
+ <path fill="url(#rx)" d="M52 85C54 89 57 84 60 80L90 37Q94 31 100 31H115L99 96H81L91 56 70 87Q67 91 62 91H60Q54 91 52 85Z"/>
+</svg>

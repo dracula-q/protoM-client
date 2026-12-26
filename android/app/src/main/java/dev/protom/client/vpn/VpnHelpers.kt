@@ -1,0 +1,262 @@
+package dev.protom.client.vpn
+
+import dev.protom.client.state.SplitTunnelMode
+import dev.protom.client.state.SplitTunnelUi
+
+/**
+ * Minimal abstraction over VpnService.Builder per-app filtering methods so
+ * split-tunnel builder rules are 100% JVM unit-testable without Robolectric.
+ */
+interface VpnAppFilterTarget {
+    fun addAllowedApplication(packageName: String)
+    fun addDisallowedApplication(packageName: String)
+}
+
+data class SplitTunnelApplyResult(
+    val mode: SplitTunnelMode,
+    val appliedPackages: List<String>,
+    val skippedPackages: List<String>,
+    val fellBackToDisallowedSelf: Boolean = false,
+)
+
+/**
+ * Applies SplitTunnelUi per-app rules to a VpnService.Builder safely:
+ *  - DISABLED: disallows own package so VPN transport sockets never loop.
+ *  - EXCLUDE: disallows own package + every selected package (ignoring missing packages).
+ *  - INCLUDE: allows every selected package EXCEPT own package (never looping own transport);
+ *    if zero packages could be allowed, safely falls back to disallowing own package.
+ */
+object SplitTunnelBuilderHelper {
+    fun applyPerAppRules(
+        target: VpnAppFilterTarget,
+        ownPackageName: String,
+        splitTunnel: SplitTunnelUi,
+    ): SplitTunnelApplyResult {
+        val own = ownPackageName.trim()
+        val cleaned = splitTunnel.apps
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+
+        return when (splitTunnel.mode) {
+            SplitTunnelMode.DISABLED -> {
+                val applied = ArrayList<String>()
+                if (own.isNotEmpty()) {
+                    runCatching {
+                        target.addDisallowedApplication(own)
+                        applied.add(own)
+                    }
+                }
+                SplitTunnelApplyResult(
+                    mode = SplitTunnelMode.DISABLED,
+                    appliedPackages = applied,
+                    skippedPackages = emptyList(),
+                )
+            }
+
+            SplitTunnelMode.EXCLUDE -> {
+                val applied = ArrayList<String>()
+                val skipped = ArrayList<String>()
+                val toDisallow = buildList {
+                    if (own.isNotEmpty()) add(own)
+                    for (pkg in cleaned) {
+                        if (pkg != own) add(pkg)
+                    }
+                }
+                for (pkg in toDisallow) {
+                    val ok = runCatching { target.addDisallowedApplication(pkg) }.isSuccess
+                    if (ok) applied.add(pkg) else skipped.add(pkg)
+                }
+                SplitTunnelApplyResult(
+                    mode = SplitTunnelMode.EXCLUDE,
+                    appliedPackages = applied,
+                    skippedPackages = skipped,
+                )
+            }
+
+            SplitTunnelMode.INCLUDE -> {
+                val applied = ArrayList<String>()
+                val skipped = ArrayList<String>()
+                for (pkg in cleaned) {
+                    if (pkg == own) {
+                        // Never allow own app inside the VPN tunnel to prevent transport loops.
+                        skipped.add(pkg)
+                        continue
+                    }
+                    val ok = runCatching { target.addAllowedApplication(pkg) }.isSuccess
+                    if (ok) applied.add(pkg) else skipped.add(pkg)
+                }
+                if (applied.isEmpty() && own.isNotEmpty()) {
+                    runCatching { target.addDisallowedApplication(own) }
+                    return SplitTunnelApplyResult(
+                        mode = SplitTunnelMode.INCLUDE,
+                        appliedPackages = emptyList(),
+                        skippedPackages = skipped,
+                        fellBackToDisallowedSelf = true,
+                    )
+                }
+                SplitTunnelApplyResult(
+                    mode = SplitTunnelMode.INCLUDE,
+                    appliedPackages = applied,
+                    skippedPackages = skipped,
+                )
+            }
+        }
+    }
+}
+
+enum class KillSwitchStatus {
+    INACTIVE,
+    ACTIVE,
+    FAILED,
+}
+
+/**
+ * Thread-safe manager holding an Android fail-closed blocking TUN descriptor
+ * whenever Kill Switch engages on unexpected VPN drop, until explicit user
+ * Disconnect, Disengage, or Reconnect.
+ */
+class KillSwitchStateMachine {
+    private val lock = Any()
+    private var blockingTun: TunDescriptor? = null
+    @Volatile
+    private var active: Boolean = false
+    @Volatile
+    private var statusValue: KillSwitchStatus = KillSwitchStatus.INACTIVE
+    @Volatile
+    private var lastErrorValue: String? = null
+
+    val isActive: Boolean
+        get() = active
+
+    val hasBlockingTun: Boolean
+        get() = synchronized(lock) { blockingTun != null }
+
+    val status: KillSwitchStatus
+        get() = statusValue
+
+    val lastError: String?
+        get() = lastErrorValue
+
+    /**
+     * Engages Kill Switch fail-closed mode. If already holding a blocking TUN,
+     * preserves it without establishing a duplicate. Never marks itself active
+     * unless a blocking TUN descriptor was actually established.
+     */
+    fun engage(establishBlocking: () -> TunDescriptor?): Boolean {
+        synchronized(lock) {
+            if (active && blockingTun != null) {
+                return true
+            }
+            val result = runCatching { establishBlocking() }
+            val desc = result.getOrNull()
+            if (desc != null) {
+                blockingTun = desc
+                active = true
+                statusValue = KillSwitchStatus.ACTIVE
+                lastErrorValue = null
+                return true
+            }
+            blockingTun = null
+            active = false
+            statusValue = KillSwitchStatus.FAILED
+            lastErrorValue = result.exceptionOrNull()?.message
+                ?: "Failed to establish blocking VPN interface"
+            return false
+        }
+    }
+
+    /**
+     * Establishes a fresh blocking TUN before closing any previous blocking
+     * descriptor so reconnect failures avoid an unprotected gap.
+     */
+    fun reengage(establishBlocking: () -> TunDescriptor?): Boolean {
+        val oldDesc: TunDescriptor?
+        val engaged: Boolean
+        synchronized(lock) {
+            oldDesc = blockingTun
+            val result = runCatching { establishBlocking() }
+            val desc = result.getOrNull()
+            if (desc != null) {
+                blockingTun = desc
+                active = true
+                statusValue = KillSwitchStatus.ACTIVE
+                lastErrorValue = null
+                engaged = true
+            } else {
+                blockingTun = null
+                active = false
+                statusValue = KillSwitchStatus.FAILED
+                lastErrorValue = result.exceptionOrNull()?.message
+                    ?: "Failed to establish blocking VPN interface"
+                engaged = false
+            }
+        }
+        if (oldDesc != null) {
+            runCatching { oldDesc.close() }
+        }
+        return engaged
+    }
+
+    /**
+     * Releases any held blocking TUN descriptor cleanly (closing it once) and
+     * clears Kill Switch active state. Safe and idempotent.
+     */
+    fun disengage() {
+        val toClose: TunDescriptor?
+        synchronized(lock) {
+            toClose = blockingTun
+            blockingTun = null
+            active = false
+            statusValue = KillSwitchStatus.INACTIVE
+            lastErrorValue = null
+        }
+        if (toClose != null) {
+            runCatching { toClose.close() }
+        }
+    }
+}
+
+/**
+ * Pure decision helpers for BootReceiver autostart and Android Always-on VPN
+ * profile selection.
+ */
+object BootAutoConnectDecider {
+    /**
+     * Returns the profile ID to start on device boot, or null if boot
+     * autostart should not run.
+     */
+    fun shouldAutoStartOnBoot(
+        startOnBoot: Boolean,
+        autoConnect: Boolean,
+        selectedProfileId: String?,
+        vpnPermissionGranted: Boolean,
+    ): String? {
+        if (!startOnBoot || !autoConnect || !vpnPermissionGranted) return null
+        val id = selectedProfileId?.trim().orEmpty()
+        return id.ifEmpty { null }
+    }
+
+    /**
+     * Resolves which profile ID to start for an explicit or system Always-on
+     * VPN start intent (`SERVICE_INTERFACE` / null action).
+     */
+    fun resolveAlwaysOnProfileId(
+        intentProfileId: String?,
+        persistedSelectedProfileId: String?,
+        bootPrefsProfileId: String?,
+        availableProfileIds: List<String>,
+    ): String? {
+        val candidates = listOf(
+            intentProfileId?.trim().orEmpty(),
+            persistedSelectedProfileId?.trim().orEmpty(),
+            bootPrefsProfileId?.trim().orEmpty(),
+        )
+        for (cand in candidates) {
+            if (cand.isNotEmpty() && (availableProfileIds.isEmpty() || cand in availableProfileIds)) {
+                return cand
+            }
+        }
+        return availableProfileIds.firstOrNull()?.takeIf { it.isNotBlank() }
+    }
+}

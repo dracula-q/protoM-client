@@ -1,0 +1,257 @@
+package dev.protom.client.vpn
+
+import dev.protom.client.state.SplitTunnelMode
+import dev.protom.client.state.SplitTunnelUi
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class VpnHelpersTest {
+
+    private class RecordingAppFilter(
+        private val missingPackages: Set<String> = emptySet(),
+    ) : VpnAppFilterTarget {
+        val allowed = mutableListOf<String>()
+        val disallowed = mutableListOf<String>()
+
+        override fun addAllowedApplication(packageName: String) {
+            if (packageName in missingPackages) {
+                throw IllegalArgumentException("NameNotFoundException: $packageName")
+            }
+            allowed.add(packageName)
+        }
+
+        override fun addDisallowedApplication(packageName: String) {
+            if (packageName in missingPackages) {
+                throw IllegalArgumentException("NameNotFoundException: $packageName")
+            }
+            disallowed.add(packageName)
+        }
+    }
+
+    private class CountingTunDescriptor : TunDescriptor {
+        var closeCalls = 0
+        override fun detachFd(): Int = 10
+        override fun close() {
+            closeCalls++
+        }
+    }
+
+    @Test
+    fun splitTunnelDisabledAlwaysDisallowsOwnPackage() {
+        val target = RecordingAppFilter()
+        val res = SplitTunnelBuilderHelper.applyPerAppRules(
+            target = target,
+            ownPackageName = "dev.protom.client",
+            splitTunnel = SplitTunnelUi(mode = SplitTunnelMode.DISABLED, apps = listOf("com.example.app")),
+        )
+        assertEquals(SplitTunnelMode.DISABLED, res.mode)
+        assertTrue(target.allowed.isEmpty())
+        assertEquals(listOf("dev.protom.client"), target.disallowed)
+    }
+
+    @Test
+    fun splitTunnelExcludeDisallowsSelfAndSelectedAppsIgnoringMissing() {
+        val target = RecordingAppFilter(missingPackages = setOf("com.gone.app"))
+        val res = SplitTunnelBuilderHelper.applyPerAppRules(
+            target = target,
+            ownPackageName = "dev.protom.client",
+            splitTunnel = SplitTunnelUi(
+                mode = SplitTunnelMode.EXCLUDE,
+                apps = listOf("com.bank.app", "com.gone.app", "com.bank.app", "dev.protom.client", " "),
+            ),
+        )
+        assertEquals(SplitTunnelMode.EXCLUDE, res.mode)
+        assertTrue(target.allowed.isEmpty())
+        assertEquals(listOf("dev.protom.client", "com.bank.app"), target.disallowed)
+        assertEquals(listOf("com.gone.app"), res.skippedPackages)
+        assertFalse(res.fellBackToDisallowedSelf)
+    }
+
+    @Test
+    fun splitTunnelIncludeAllowsOnlySelectedAppsAndNeverIncludesSelf() {
+        val target = RecordingAppFilter(missingPackages = setOf("com.missing.app"))
+        val res = SplitTunnelBuilderHelper.applyPerAppRules(
+            target = target,
+            ownPackageName = "dev.protom.client",
+            splitTunnel = SplitTunnelUi(
+                mode = SplitTunnelMode.INCLUDE,
+                apps = listOf("com.browser.app", "dev.protom.client", "com.missing.app", "com.chat.app"),
+            ),
+        )
+        assertEquals(SplitTunnelMode.INCLUDE, res.mode)
+        assertEquals(listOf("com.browser.app", "com.chat.app"), target.allowed)
+        assertTrue(target.disallowed.isEmpty())
+        assertEquals(listOf("dev.protom.client", "com.missing.app"), res.skippedPackages)
+        assertFalse(res.fellBackToDisallowedSelf)
+    }
+
+    @Test
+    fun splitTunnelIncludeFallsBackToDisallowingSelfWhenNoAppsApply() {
+        val target = RecordingAppFilter(missingPackages = setOf("com.uninstalled.app"))
+        val res = SplitTunnelBuilderHelper.applyPerAppRules(
+            target = target,
+            ownPackageName = "dev.protom.client",
+            splitTunnel = SplitTunnelUi(
+                mode = SplitTunnelMode.INCLUDE,
+                apps = listOf("dev.protom.client", "com.uninstalled.app"),
+            ),
+        )
+        assertTrue(target.allowed.isEmpty())
+        assertEquals(listOf("dev.protom.client"), target.disallowed)
+        assertTrue(res.fellBackToDisallowedSelf)
+    }
+
+    @Test
+    fun killSwitchStateMachineHoldsSingleBlockingTunAndClosesOnceOnDisengage() {
+        val ks = KillSwitchStateMachine()
+        assertFalse(ks.isActive)
+        assertFalse(ks.hasBlockingTun)
+
+        val firstDesc = CountingTunDescriptor()
+        var establishCalls = 0
+        assertTrue(
+            ks.engage {
+                establishCalls++
+                firstDesc
+            }
+        )
+        assertTrue(ks.isActive)
+        assertTrue(ks.hasBlockingTun)
+        assertEquals(1, establishCalls)
+
+        // Second engage while active must preserve existing descriptor without duplicating.
+        assertTrue(
+            ks.engage {
+                establishCalls++
+                CountingTunDescriptor()
+            }
+        )
+        assertEquals(1, establishCalls)
+        assertEquals(0, firstDesc.closeCalls)
+
+        // Disengage closes once and is idempotent.
+        ks.disengage()
+        assertFalse(ks.isActive)
+        assertFalse(ks.hasBlockingTun)
+        assertEquals(1, firstDesc.closeCalls)
+
+        ks.disengage()
+        assertEquals(1, firstDesc.closeCalls)
+    }
+
+    @Test
+    fun killSwitchStateMachineDoesNotReportActiveWhenEstablishFailsOrThrows() {
+        val ksNull = KillSwitchStateMachine()
+        assertFalse(ksNull.engage { null })
+        assertFalse(ksNull.isActive)
+        assertFalse(ksNull.hasBlockingTun)
+        assertEquals(KillSwitchStatus.FAILED, ksNull.status)
+        assertTrue(!ksNull.lastError.isNullOrBlank())
+
+        val ksErr = KillSwitchStateMachine()
+        assertFalse(ksErr.engage { throw IllegalStateException("revoked") })
+        assertFalse(ksErr.isActive)
+        assertFalse(ksErr.hasBlockingTun)
+        assertEquals(KillSwitchStatus.FAILED, ksErr.status)
+        assertEquals("revoked", ksErr.lastError)
+
+        // Reengage replaces old blocking TUN only after establishing the new one.
+        val first = CountingTunDescriptor()
+        val second = CountingTunDescriptor()
+        assertTrue(ksNull.engage { first })
+        assertTrue(ksNull.reengage { second })
+        assertEquals(1, first.closeCalls)
+        assertEquals(0, second.closeCalls)
+        assertTrue(ksNull.isActive)
+        assertTrue(ksNull.hasBlockingTun)
+        ksNull.disengage()
+        assertEquals(1, second.closeCalls)
+    }
+
+    @Test
+    fun bootAutoConnectDeciderEnforcesAllPreconditions() {
+        assertEquals(
+            "prof-1",
+            BootAutoConnectDecider.shouldAutoStartOnBoot(
+                startOnBoot = true,
+                autoConnect = true,
+                selectedProfileId = " prof-1 ",
+                vpnPermissionGranted = true,
+            ),
+        )
+        assertNull(
+            BootAutoConnectDecider.shouldAutoStartOnBoot(
+                startOnBoot = false,
+                autoConnect = true,
+                selectedProfileId = "prof-1",
+                vpnPermissionGranted = true,
+            ),
+        )
+        assertNull(
+            BootAutoConnectDecider.shouldAutoStartOnBoot(
+                startOnBoot = true,
+                autoConnect = false,
+                selectedProfileId = "prof-1",
+                vpnPermissionGranted = true,
+            ),
+        )
+        assertNull(
+            BootAutoConnectDecider.shouldAutoStartOnBoot(
+                startOnBoot = true,
+                autoConnect = true,
+                selectedProfileId = "   ",
+                vpnPermissionGranted = true,
+            ),
+        )
+        assertNull(
+            BootAutoConnectDecider.shouldAutoStartOnBoot(
+                startOnBoot = true,
+                autoConnect = true,
+                selectedProfileId = "prof-1",
+                vpnPermissionGranted = false,
+            ),
+        )
+    }
+
+    @Test
+    fun alwaysOnResolverFollowsPriorityAndSkipsDeletedProfiles() {
+        assertEquals(
+            "p2",
+            BootAutoConnectDecider.resolveAlwaysOnProfileId(
+                intentProfileId = "deleted-id",
+                persistedSelectedProfileId = "p2",
+                bootPrefsProfileId = "p1",
+                availableProfileIds = listOf("p1", "p2"),
+            ),
+        )
+        assertEquals(
+            "p1",
+            BootAutoConnectDecider.resolveAlwaysOnProfileId(
+                intentProfileId = null,
+                persistedSelectedProfileId = "deleted-id",
+                bootPrefsProfileId = "p1",
+                availableProfileIds = listOf("p1", "p2"),
+            ),
+        )
+        assertEquals(
+            "p1",
+            BootAutoConnectDecider.resolveAlwaysOnProfileId(
+                intentProfileId = null,
+                persistedSelectedProfileId = null,
+                bootPrefsProfileId = null,
+                availableProfileIds = listOf("p1", "p2"),
+            ),
+        )
+        assertNull(
+            BootAutoConnectDecider.resolveAlwaysOnProfileId(
+                intentProfileId = null,
+                persistedSelectedProfileId = null,
+                bootPrefsProfileId = null,
+                availableProfileIds = emptyList(),
+            ),
+        )
+    }
+}

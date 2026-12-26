@@ -1,0 +1,46 @@
+# binaries and release archives
+/bin/
+/dist/
+/local-artifacts/
+/protom
+/protom-client
+/protom-server
+/protom-server.previous
+/protom-relay
+/protom-client.exe
+/protom-desktop
+/protom-desktop.exe
+/protom-gui
+/protom-gui.exe
+*.test
+*.out
+
+# Android build outputs and local SDK pointers
+android/.gradle/
+android/local.properties
+android/app/build/
+android/app/libs/protom.aar
+android/app/libs/protom-sources.jar
+*.keystore
+*.jks
+
+# coverage and fuzz artifacts
+*.prof
+testdata/fuzz/
+__pycache__/
+*.pcap
+*.pcapng
+
+# Local source exports; the runtime atlas and rig are tracked.
+/maskot/protoM_mascot_assets-v2.zip
+/maskot/protoM_mascot_assets-v3.zip
+
+# secrets and state: never commit these
+dialect.secret
+users.json
+.protom-users-*
+server.json
+client.json
+clients/client-*.json
+.install.lock
+*.cache

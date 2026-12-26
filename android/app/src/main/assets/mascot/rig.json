@@ -1,0 +1,2030 @@
+{
+  "version": 1,
+  "atlas": "atlas.png",
+  "atlas_width": 2048,
+  "atlas_height": 1344,
+  "canvas_width": 512,
+  "canvas_height": 512,
+  "canonical_facing": "right",
+  "bounds": [
+    130,
+    43,
+    251,
+    436
+  ],
+  "light_outline_color": "#856B52",
+  "face_mask": {
+    "center_x": 0.0,
+    "center_y": -48.0,
+    "width": 96.0,
+    "height": 100.0,
+    "gaze_rx": 9.5,
+    "gaze_ry": 7.0,
+    "eye_l_rest": [
+      -22.0,
+      -48.0
+    ],
+    "eye_r_rest": [
+      22.0,
+      -48.0
+    ]
+  },
+  "bones": [
+    {
+      "id": "root",
+      "parent": "",
+      "x": 256.0,
+      "y": 314.0,
+      "rotation": 0.0,
+      "length": 0.0,
+      "min_angle": -180.0,
+      "max_angle": 180.0
+    },
+    {
+      "id": "pelvis",
+      "parent": "root",
+      "x": 0.0,
+      "y": 0.0,
+      "rotation": 0.0,
+      "length": 28.0,
+      "min_angle": -35.0,
+      "max_angle": 35.0
+    },
+    {
+      "id": "torso",
+      "parent": "pelvis",
+      "x": 0.0,
+      "y": -94.0,
+      "rotation": 0.0,
+      "length": 94.0,
+      "min_angle": -28.0,
+      "max_angle": 28.0
+    },
+    {
+      "id": "neck",
+      "parent": "torso",
+      "x": 0.0,
+      "y": -18.0,
+      "rotation": 0.0,
+      "length": 14.0,
+      "min_angle": -18.0,
+      "max_angle": 18.0
+    },
+    {
+      "id": "head",
+      "parent": "neck",
+      "x": 0.0,
+      "y": -8.0,
+      "rotation": 0.0,
+      "length": 110.0,
+      "min_angle": -26.0,
+      "max_angle": 26.0
+    },
+    {
+      "id": "hood",
+      "parent": "head",
+      "x": 0.0,
+      "y": 4.0,
+      "rotation": 0.0,
+      "length": 120.0,
+      "min_angle": -12.0,
+      "max_angle": 12.0
+    },
+    {
+      "id": "face",
+      "parent": "head",
+      "x": 0.0,
+      "y": -44.0,
+      "rotation": 0.0,
+      "length": 88.0,
+      "min_angle": -8.0,
+      "max_angle": 8.0
+    },
+    {
+      "id": "eye_l",
+      "parent": "head",
+      "x": -22.0,
+      "y": -48.0,
+      "rotation": 0.0,
+      "length": 18.0,
+      "min_angle": -15.0,
+      "max_angle": 15.0
+    },
+    {
+      "id": "eye_r",
+      "parent": "head",
+      "x": 22.0,
+      "y": -48.0,
+      "rotation": 0.0,
+      "length": 18.0,
+      "min_angle": -15.0,
+      "max_angle": 15.0
+    },
+    {
+      "id": "eyelid_l",
+      "parent": "head",
+      "x": -22.0,
+      "y": -66.0,
+      "rotation": 0.0,
+      "length": 16.0,
+      "min_angle": -20.0,
+      "max_angle": 20.0
+    },
+    {
+      "id": "eyelid_r",
+      "parent": "head",
+      "x": 22.0,
+      "y": -66.0,
+      "rotation": 0.0,
+      "length": 16.0,
+      "min_angle": -20.0,
+      "max_angle": 20.0
+    },
+    {
+      "id": "bangs",
+      "parent": "head",
+      "x": 0.0,
+      "y": -98.0,
+      "rotation": 0.0,
+      "length": 60.0,
+      "min_angle": -14.0,
+      "max_angle": 14.0
+    },
+    {
+      "id": "hair_l",
+      "parent": "head",
+      "x": -48.0,
+      "y": -66.0,
+      "rotation": 6.0,
+      "length": 50.0,
+      "min_angle": -35.0,
+      "max_angle": 35.0
+    },
+    {
+      "id": "hair_r",
+      "parent": "head",
+      "x": 48.0,
+      "y": -66.0,
+      "rotation": -6.0,
+      "length": 50.0,
+      "min_angle": -35.0,
+      "max_angle": 35.0
+    },
+    {
+      "id": "collar",
+      "parent": "torso",
+      "x": 0.0,
+      "y": -24.0,
+      "rotation": 0.0,
+      "length": 40.0,
+      "min_angle": -15.0,
+      "max_angle": 15.0
+    },
+    {
+      "id": "cloak_body",
+      "parent": "torso",
+      "x": 0.0,
+      "y": -16.0,
+      "rotation": 0.0,
+      "length": 80.0,
+      "min_angle": -12.0,
+      "max_angle": 12.0
+    },
+    {
+      "id": "cloak_hem",
+      "parent": "torso",
+      "x": 0.0,
+      "y": -8.0,
+      "rotation": 0.0,
+      "length": 118.0,
+      "min_angle": -22.0,
+      "max_angle": 22.0
+    },
+    {
+      "id": "cloak_back",
+      "parent": "torso",
+      "x": 0.0,
+      "y": -10.0,
+      "rotation": 0.0,
+      "length": 110.0,
+      "min_angle": -25.0,
+      "max_angle": 25.0
+    },
+    {
+      "id": "shoulder_l",
+      "parent": "torso",
+      "x": -34.0,
+      "y": -10.0,
+      "rotation": 22.0,
+      "length": 38.0,
+      "min_angle": -140.0,
+      "max_angle": 165.0
+    },
+    {
+      "id": "elbow_l",
+      "parent": "shoulder_l",
+      "x": 0.0,
+      "y": 38.0,
+      "rotation": 8.0,
+      "length": 46.0,
+      "min_angle": -140.0,
+      "max_angle": 140.0
+    },
+    {
+      "id": "hand_l",
+      "parent": "elbow_l",
+      "x": 0.0,
+      "y": 46.0,
+      "rotation": 4.0,
+      "length": 32.0,
+      "min_angle": -75.0,
+      "max_angle": 75.0
+    },
+    {
+      "id": "shoulder_r",
+      "parent": "torso",
+      "x": 34.0,
+      "y": -10.0,
+      "rotation": -22.0,
+      "length": 38.0,
+      "min_angle": -165.0,
+      "max_angle": 140.0
+    },
+    {
+      "id": "elbow_r",
+      "parent": "shoulder_r",
+      "x": 0.0,
+      "y": 38.0,
+      "rotation": -8.0,
+      "length": 46.0,
+      "min_angle": -140.0,
+      "max_angle": 140.0
+    },
+    {
+      "id": "hand_r",
+      "parent": "elbow_r",
+      "x": 0.0,
+      "y": 46.0,
+      "rotation": -4.0,
+      "length": 32.0,
+      "min_angle": -75.0,
+      "max_angle": 75.0
+    },
+    {
+      "id": "hip_l",
+      "parent": "pelvis",
+      "x": -21.0,
+      "y": -6.0,
+      "rotation": 0.0,
+      "length": 64.0,
+      "min_angle": -105.0,
+      "max_angle": 85.0
+    },
+    {
+      "id": "knee_l",
+      "parent": "hip_l",
+      "x": 0.0,
+      "y": 64.0,
+      "rotation": 0.0,
+      "length": 54.0,
+      "min_angle": -15.0,
+      "max_angle": 135.0
+    },
+    {
+      "id": "foot_l",
+      "parent": "knee_l",
+      "x": 0.0,
+      "y": 54.0,
+      "rotation": 0.0,
+      "length": 46.0,
+      "min_angle": -55.0,
+      "max_angle": 55.0
+    },
+    {
+      "id": "hip_r",
+      "parent": "pelvis",
+      "x": 21.0,
+      "y": -6.0,
+      "rotation": 0.0,
+      "length": 64.0,
+      "min_angle": -85.0,
+      "max_angle": 105.0
+    },
+    {
+      "id": "knee_r",
+      "parent": "hip_r",
+      "x": 0.0,
+      "y": 64.0,
+      "rotation": 0.0,
+      "length": 54.0,
+      "min_angle": -135.0,
+      "max_angle": 15.0
+    },
+    {
+      "id": "foot_r",
+      "parent": "knee_r",
+      "x": 0.0,
+      "y": 54.0,
+      "rotation": 0.0,
+      "length": 46.0,
+      "min_angle": -55.0,
+      "max_angle": 55.0
+    },
+    {
+      "id": "scarf_l_0",
+      "parent": "collar",
+      "x": -34.0,
+      "y": 4.0,
+      "rotation": 54.0,
+      "length": 34.0,
+      "min_angle": -95.0,
+      "max_angle": 95.0
+    },
+    {
+      "id": "scarf_l_1",
+      "parent": "scarf_l_0",
+      "x": 0.0,
+      "y": 34.0,
+      "rotation": -8.0,
+      "length": 34.0,
+      "min_angle": -95.0,
+      "max_angle": 95.0
+    },
+    {
+      "id": "scarf_l_2",
+      "parent": "scarf_l_1",
+      "x": 0.0,
+      "y": 34.0,
+      "rotation": -14.0,
+      "length": 34.0,
+      "min_angle": -95.0,
+      "max_angle": 95.0
+    },
+    {
+      "id": "scarf_l_3",
+      "parent": "scarf_l_2",
+      "x": 0.0,
+      "y": 34.0,
+      "rotation": -16.0,
+      "length": 34.0,
+      "min_angle": -95.0,
+      "max_angle": 95.0
+    },
+    {
+      "id": "scarf_l_4",
+      "parent": "scarf_l_3",
+      "x": 0.0,
+      "y": 34.0,
+      "rotation": -14.0,
+      "length": 34.0,
+      "min_angle": -95.0,
+      "max_angle": 95.0
+    },
+    {
+      "id": "scarf_l_5",
+      "parent": "scarf_l_4",
+      "x": 0.0,
+      "y": 34.0,
+      "rotation": -4.0,
+      "length": 34.0,
+      "min_angle": -95.0,
+      "max_angle": 95.0
+    },
+    {
+      "id": "scarf_l_6",
+      "parent": "scarf_l_5",
+      "x": 0.0,
+      "y": 34.0,
+      "rotation": 10.0,
+      "length": 0.0,
+      "min_angle": -95.0,
+      "max_angle": 95.0
+    },
+    {
+      "id": "scarf_r_0",
+      "parent": "collar",
+      "x": 34.0,
+      "y": 4.0,
+      "rotation": -54.0,
+      "length": 34.0,
+      "min_angle": -95.0,
+      "max_angle": 95.0
+    },
+    {
+      "id": "scarf_r_1",
+      "parent": "scarf_r_0",
+      "x": 0.0,
+      "y": 34.0,
+      "rotation": 8.0,
+      "length": 34.0,
+      "min_angle": -95.0,
+      "max_angle": 95.0
+    },
+    {
+      "id": "scarf_r_2",
+      "parent": "scarf_r_1",
+      "x": 0.0,
+      "y": 34.0,
+      "rotation": 14.0,
+      "length": 34.0,
+      "min_angle": -95.0,
+      "max_angle": 95.0
+    },
+    {
+      "id": "scarf_r_3",
+      "parent": "scarf_r_2",
+      "x": 0.0,
+      "y": 34.0,
+      "rotation": 16.0,
+      "length": 34.0,
+      "min_angle": -95.0,
+      "max_angle": 95.0
+    },
+    {
+      "id": "scarf_r_4",
+      "parent": "scarf_r_3",
+      "x": 0.0,
+      "y": 34.0,
+      "rotation": 14.0,
+      "length": 34.0,
+      "min_angle": -95.0,
+      "max_angle": 95.0
+    },
+    {
+      "id": "scarf_r_5",
+      "parent": "scarf_r_4",
+      "x": 0.0,
+      "y": 34.0,
+      "rotation": 4.0,
+      "length": 34.0,
+      "min_angle": -95.0,
+      "max_angle": 95.0
+    },
+    {
+      "id": "scarf_r_6",
+      "parent": "scarf_r_5",
+      "x": 0.0,
+      "y": 34.0,
+      "rotation": -10.0,
+      "length": 0.0,
+      "min_angle": -95.0,
+      "max_angle": 95.0
+    },
+    {
+      "id": "globe",
+      "parent": "root",
+      "x": 102.0,
+      "y": -64.0,
+      "rotation": 0.0,
+      "length": 42.0,
+      "min_angle": -180.0,
+      "max_angle": 180.0
+    },
+    {
+      "id": "globe_ring_1",
+      "parent": "globe",
+      "x": 0.0,
+      "y": 0.0,
+      "rotation": -14.0,
+      "length": 52.0,
+      "min_angle": -180.0,
+      "max_angle": 180.0
+    },
+    {
+      "id": "globe_ring_2",
+      "parent": "globe",
+      "x": 0.0,
+      "y": 0.0,
+      "rotation": 12.0,
+      "length": 44.0,
+      "min_angle": -180.0,
+      "max_angle": 180.0
+    }
+  ],
+  "parts": [
+    {
+      "id": "cloak_back",
+      "bone": "cloak_back",
+      "rect": [
+        1362,
+        530,
+        300,
+        244
+      ],
+      "pivot": [
+        0.5,
+        0.08
+      ],
+      "scale": [
+        0.5,
+        0.5
+      ],
+      "offset": [
+        0.0,
+        -2.0
+      ],
+      "z_order": 10,
+      "outline": true,
+      "hit_solid": true
+    },
+    {
+      "id": "scarf_tail_l",
+      "bone": "scarf_l_0",
+      "rect": [
+        6,
+        6,
+        128,
+        512
+      ],
+      "pivot": [
+        0.5,
+        0.04
+      ],
+      "scale": [
+        0.5,
+        0.5
+      ],
+      "offset": [
+        0.0,
+        0.0
+      ],
+      "z_order": 15,
+      "outline": true,
+      "hit_solid": true,
+      "ribbon": {
+        "chain": [
+          "scarf_l_0",
+          "scarf_l_1",
+          "scarf_l_2",
+          "scarf_l_3",
+          "scarf_l_4",
+          "scarf_l_5",
+          "scarf_l_6"
+        ],
+        "segments": 6,
+        "width_start": 22.0,
+        "width_end": 32.0,
+        "uv_axis": "y"
+      }
+    },
+    {
+      "id": "scarf_tail_r",
+      "bone": "scarf_r_0",
+      "rect": [
+        146,
+        6,
+        128,
+        512
+      ],
+      "pivot": [
+        0.5,
+        0.04
+      ],
+      "scale": [
+        0.5,
+        0.5
+      ],
+      "offset": [
+        0.0,
+        0.0
+      ],
+      "z_order": 16,
+      "outline": true,
+      "hit_solid": true,
+      "ribbon": {
+        "chain": [
+          "scarf_r_0",
+          "scarf_r_1",
+          "scarf_r_2",
+          "scarf_r_3",
+          "scarf_r_4",
+          "scarf_r_5",
+          "scarf_r_6"
+        ],
+        "segments": 6,
+        "width_start": 22.0,
+        "width_end": 32.0,
+        "uv_axis": "y"
+      }
+    },
+    {
+      "id": "shin_l",
+      "bone": "knee_l",
+      "rect": [
+        902,
+        898,
+        56,
+        156
+      ],
+      "pivot": [
+        0.5,
+        0.14
+      ],
+      "scale": [
+        0.5,
+        0.5
+      ],
+      "offset": [
+        0.0,
+        0.0
+      ],
+      "z_order": 22,
+      "outline": true,
+      "hit_solid": true
+    },
+    {
+      "id": "shin_r",
+      "bone": "knee_r",
+      "rect": [
+        970,
+        898,
+        56,
+        156
+      ],
+      "pivot": [
+        0.5,
+        0.14
+      ],
+      "scale": [
+        0.5,
+        0.5
+      ],
+      "offset": [
+        0.0,
+        0.0
+      ],
+      "z_order": 23,
+      "outline": true,
+      "hit_solid": true
+    },
+    {
+      "id": "boot_l",
+      "bone": "foot_l",
+      "rect": [
+        1882,
+        898,
+        64,
+        120
+      ],
+      "pivot": [
+        0.5,
+        0.1
+      ],
+      "scale": [
+        0.5,
+        0.5
+      ],
+      "offset": [
+        0.0,
+        0.0
+      ],
+      "z_order": 24,
+      "outline": true,
+      "hit_solid": true,
+      "variant_group": "boot_l",
+      "variant": "front"
+    },
+    {
+      "id": "boot_l_side",
+      "bone": "foot_l",
+      "rect": [
+        222,
+        1102,
+        88,
+        112
+      ],
+      "pivot": [
+        0.58,
+        0.12
+      ],
+      "scale": [
+        0.5,
+        0.5
+      ],
+      "offset": [
+        0.0,
+        0.0
+      ],
+      "z_order": 24,
+      "outline": true,
+      "hit_solid": true,
+      "variant_group": "boot_l",
+      "variant": "side"
+    },
+    {
+      "id": "boot_r",
+      "bone": "foot_r",
+      "rect": [
+        1958,
+        898,
+        64,
+        120
+      ],
+      "pivot": [
+        0.5,
+        0.1
+      ],
+      "scale": [
+        0.5,
+        0.5
+      ],
+      "offset": [
+        0.0,
+        0.0
+      ],
+      "z_order": 25,
+      "outline": true,
+      "hit_solid": true,
+      "variant_group": "boot_r",
+      "variant": "front"
+    },
+    {
+      "id": "boot_r_side",
+      "bone": "foot_r",
+      "rect": [
+        322,
+        1102,
+        88,
+        112
+      ],
+      "pivot": [
+        0.42,
+        0.12
+      ],
+      "scale": [
+        0.5,
+        0.5
+      ],
+      "offset": [
+        0.0,
+        0.0
+      ],
+      "z_order": 25,
+      "outline": true,
+      "hit_solid": true,
+      "variant_group": "boot_r",
+      "variant": "side"
+    },
+    {
+      "id": "thigh_l",
+      "bone": "hip_l",
+      "rect": [
+        174,
+        898,
+        76,
+        176
+      ],
+      "pivot": [
+        0.5,
+        0.14
+      ],
+      "scale": [
+        0.5,
+        0.5
+      ],
+      "offset": [
+        0.0,
+        0.0
+      ],
+      "z_order": 26,
+      "outline": true,
+      "hit_solid": true
+    },
+    {
+      "id": "thigh_r",
+      "bone": "hip_r",
+      "rect": [
+        262,
+        898,
+        76,
+        176
+      ],
+      "pivot": [
+        0.5,
+        0.14
+      ],
+      "scale": [
+        0.5,
+        0.5
+      ],
+      "offset": [
+        0.0,
+        0.0
+      ],
+      "z_order": 27,
+      "outline": true,
+      "hit_solid": true
+    },
+    {
+      "id": "cloak_body",
+      "bone": "cloak_body",
+      "rect": [
+        6,
+        898,
+        156,
+        192
+      ],
+      "pivot": [
+        0.5,
+        0.12
+      ],
+      "scale": [
+        0.5,
+        0.5
+      ],
+      "offset": [
+        0.0,
+        -8.0
+      ],
+      "z_order": 32,
+      "outline": true,
+      "hit_solid": true
+    },
+    {
+      "id": "cloak_hem",
+      "bone": "cloak_hem",
+      "rect": [
+        806,
+        530,
+        324,
+        276
+      ],
+      "pivot": [
+        0.5,
+        0.1
+      ],
+      "scale": [
+        0.5,
+        0.5
+      ],
+      "offset": [
+        0.0,
+        0.0
+      ],
+      "z_order": 35,
+      "outline": true,
+      "hit_solid": true
+    },
+    {
+      "id": "sleeve_upper_l",
+      "bone": "shoulder_l",
+      "rect": [
+        6,
+        1102,
+        96,
+        112
+      ],
+      "pivot": [
+        0.5,
+        0.18
+      ],
+      "scale": [
+        0.5,
+        0.5
+      ],
+      "offset": [
+        0.0,
+        0.0
+      ],
+      "z_order": 40,
+      "outline": true,
+      "hit_solid": true
+    },
+    {
+      "id": "sleeve_upper_r",
+      "bone": "shoulder_r",
+      "rect": [
+        114,
+        1102,
+        96,
+        112
+      ],
+      "pivot": [
+        0.5,
+        0.18
+      ],
+      "scale": [
+        0.5,
+        0.5
+      ],
+      "offset": [
+        0.0,
+        0.0
+      ],
+      "z_order": 41,
+      "outline": true,
+      "hit_solid": true
+    },
+    {
+      "id": "hand_l",
+      "bone": "hand_l",
+      "rect": [
+        1174,
+        1102,
+        64,
+        84
+      ],
+      "pivot": [
+        0.5,
+        0.14
+      ],
+      "scale": [
+        0.5,
+        0.5
+      ],
+      "offset": [
+        0.0,
+        -4.0
+      ],
+      "z_order": 42,
+      "outline": true,
+      "hit_solid": true,
+      "variant_group": "hand_l",
+      "variant": "open"
+    },
+    {
+      "id": "hand_l_grip",
+      "bone": "hand_l",
+      "rect": [
+        1926,
+        1102,
+        56,
+        76
+      ],
+      "pivot": [
+        0.5,
+        0.16
+      ],
+      "scale": [
+        0.5,
+        0.5
+      ],
+      "offset": [
+        0.0,
+        -4.0
+      ],
+      "z_order": 42,
+      "outline": true,
+      "hit_solid": true,
+      "variant_group": "hand_l",
+      "variant": "grip"
+    },
+    {
+      "id": "hand_l_point",
+      "bone": "hand_l",
+      "rect": [
+        1006,
+        1102,
+        72,
+        84
+      ],
+      "pivot": [
+        0.5,
+        0.16
+      ],
+      "scale": [
+        0.5,
+        0.5
+      ],
+      "offset": [
+        0.0,
+        -4.0
+      ],
+      "z_order": 42,
+      "outline": true,
+      "hit_solid": true,
+      "variant_group": "hand_l",
+      "variant": "point"
+    },
+    {
+      "id": "hand_l_relaxed",
+      "bone": "hand_l",
+      "rect": [
+        1326,
+        1102,
+        60,
+        84
+      ],
+      "pivot": [
+        0.5,
+        0.14
+      ],
+      "scale": [
+        0.5,
+        0.5
+      ],
+      "offset": [
+        0.0,
+        -4.0
+      ],
+      "z_order": 42,
+      "outline": true,
+      "hit_solid": true,
+      "variant_group": "hand_l",
+      "variant": "relaxed"
+    },
+    {
+      "id": "hand_r",
+      "bone": "hand_r",
+      "rect": [
+        1250,
+        1102,
+        64,
+        84
+      ],
+      "pivot": [
+        0.5,
+        0.14
+      ],
+      "scale": [
+        0.5,
+        0.5
+      ],
+      "offset": [
+        0.0,
+        -4.0
+      ],
+      "z_order": 43,
+      "outline": true,
+      "hit_solid": true,
+      "variant_group": "hand_r",
+      "variant": "open"
+    },
+    {
+      "id": "hand_r_grip",
+      "bone": "hand_r",
+      "rect": [
+        6,
+        1226,
+        56,
+        76
+      ],
+      "pivot": [
+        0.5,
+        0.16
+      ],
+      "scale": [
+        0.5,
+        0.5
+      ],
+      "offset": [
+        0.0,
+        -4.0
+      ],
+      "z_order": 43,
+      "outline": true,
+      "hit_solid": true,
+      "variant_group": "hand_r",
+      "variant": "grip"
+    },
+    {
+      "id": "hand_r_point",
+      "bone": "hand_r",
+      "rect": [
+        1090,
+        1102,
+        72,
+        84
+      ],
+      "pivot": [
+        0.5,
+        0.16
+      ],
+      "scale": [
+        0.5,
+        0.5
+      ],
+      "offset": [
+        0.0,
+        -4.0
+      ],
+      "z_order": 43,
+      "outline": true,
+      "hit_solid": true,
+      "variant_group": "hand_r",
+      "variant": "point"
+    },
+    {
+      "id": "hand_r_relaxed",
+      "bone": "hand_r",
+      "rect": [
+        1398,
+        1102,
+        60,
+        84
+      ],
+      "pivot": [
+        0.5,
+        0.14
+      ],
+      "scale": [
+        0.5,
+        0.5
+      ],
+      "offset": [
+        0.0,
+        -4.0
+      ],
+      "z_order": 43,
+      "outline": true,
+      "hit_solid": true,
+      "variant_group": "hand_r",
+      "variant": "relaxed"
+    },
+    {
+      "id": "sleeve_lower_l",
+      "bone": "elbow_l",
+      "rect": [
+        1366,
+        898,
+        120,
+        140
+      ],
+      "pivot": [
+        0.5,
+        0.22
+      ],
+      "scale": [
+        0.5,
+        0.5
+      ],
+      "offset": [
+        0.0,
+        0.0
+      ],
+      "z_order": 44,
+      "outline": true,
+      "hit_solid": true
+    },
+    {
+      "id": "sleeve_lower_r",
+      "bone": "elbow_r",
+      "rect": [
+        1498,
+        898,
+        120,
+        140
+      ],
+      "pivot": [
+        0.5,
+        0.22
+      ],
+      "scale": [
+        0.5,
+        0.5
+      ],
+      "offset": [
+        0.0,
+        0.0
+      ],
+      "z_order": 45,
+      "outline": true,
+      "hit_solid": true
+    },
+    {
+      "id": "hood_back",
+      "bone": "hood",
+      "rect": [
+        1374,
+        6,
+        352,
+        356
+      ],
+      "pivot": [
+        0.5,
+        0.88
+      ],
+      "scale": [
+        0.5,
+        0.5
+      ],
+      "offset": [
+        0.0,
+        0.0
+      ],
+      "z_order": 50,
+      "outline": true,
+      "hit_solid": true
+    },
+    {
+      "id": "face",
+      "bone": "face",
+      "rect": [
+        1142,
+        530,
+        208,
+        248
+      ],
+      "pivot": [
+        0.5,
+        0.52
+      ],
+      "scale": [
+        0.5,
+        0.5
+      ],
+      "offset": [
+        0.0,
+        0.0
+      ],
+      "z_order": 55,
+      "outline": false,
+      "hit_solid": true
+    },
+    {
+      "id": "eye_l",
+      "bone": "eye_l",
+      "rect": [
+        1662,
+        1102,
+        80,
+        76
+      ],
+      "pivot": [
+        0.5,
+        0.5
+      ],
+      "scale": [
+        0.5,
+        0.5
+      ],
+      "offset": [
+        0.0,
+        0.0
+      ],
+      "z_order": 60,
+      "outline": false,
+      "hit_solid": false,
+      "variant_group": "eye_l",
+      "variant": "normal"
+    },
+    {
+      "id": "eye_l_happy",
+      "bone": "eye_l",
+      "rect": [
+        526,
+        1226,
+        76,
+        48
+      ],
+      "pivot": [
+        0.5,
+        0.5
+      ],
+      "scale": [
+        0.5,
+        0.5
+      ],
+      "offset": [
+        0.0,
+        0.0
+      ],
+      "z_order": 60,
+      "outline": false,
+      "hit_solid": false,
+      "variant_group": "eye_l",
+      "variant": "happy"
+    },
+    {
+      "id": "eye_l_squint",
+      "bone": "eye_l",
+      "rect": [
+        342,
+        1226,
+        80,
+        56
+      ],
+      "pivot": [
+        0.5,
+        0.5
+      ],
+      "scale": [
+        0.5,
+        0.5
+      ],
+      "offset": [
+        0.0,
+        0.0
+      ],
+      "z_order": 60,
+      "outline": false,
+      "hit_solid": false,
+      "variant_group": "eye_l",
+      "variant": "squint"
+    },
+    {
+      "id": "eye_l_wide",
+      "bone": "eye_l",
+      "rect": [
+        1470,
+        1102,
+        84,
+        80
+      ],
+      "pivot": [
+        0.5,
+        0.5
+      ],
+      "scale": [
+        0.5,
+        0.5
+      ],
+      "offset": [
+        0.0,
+        0.0
+      ],
+      "z_order": 60,
+      "outline": false,
+      "hit_solid": false,
+      "variant_group": "eye_l",
+      "variant": "wide"
+    },
+    {
+      "id": "eye_l_sleep",
+      "bone": "eye_l",
+      "rect": [
+        614,
+        1226,
+        76,
+        48
+      ],
+      "pivot": [
+        0.5,
+        0.5
+      ],
+      "scale": [
+        0.5,
+        0.5
+      ],
+      "offset": [
+        0.0,
+        0.0
+      ],
+      "z_order": 60,
+      "outline": false,
+      "hit_solid": false,
+      "variant_group": "eye_l",
+      "variant": "sleep"
+    },
+    {
+      "id": "eye_r",
+      "bone": "eye_r",
+      "rect": [
+        1754,
+        1102,
+        80,
+        76
+      ],
+      "pivot": [
+        0.5,
+        0.5
+      ],
+      "scale": [
+        0.5,
+        0.5
+      ],
+      "offset": [
+        0.0,
+        0.0
+      ],
+      "z_order": 61,
+      "outline": false,
+      "hit_solid": false,
+      "variant_group": "eye_r",
+      "variant": "normal"
+    },
+    {
+      "id": "eye_r_happy",
+      "bone": "eye_r",
+      "rect": [
+        702,
+        1226,
+        76,
+        48
+      ],
+      "pivot": [
+        0.5,
+        0.5
+      ],
+      "scale": [
+        0.5,
+        0.5
+      ],
+      "offset": [
+        0.0,
+        0.0
+      ],
+      "z_order": 61,
+      "outline": false,
+      "hit_solid": false,
+      "variant_group": "eye_r",
+      "variant": "happy"
+    },
+    {
+      "id": "eye_r_squint",
+      "bone": "eye_r",
+      "rect": [
+        434,
+        1226,
+        80,
+        56
+      ],
+      "pivot": [
+        0.5,
+        0.5
+      ],
+      "scale": [
+        0.5,
+        0.5
+      ],
+      "offset": [
+        0.0,
+        0.0
+      ],
+      "z_order": 61,
+      "outline": false,
+      "hit_solid": false,
+      "variant_group": "eye_r",
+      "variant": "squint"
+    },
+    {
+      "id": "eye_r_wide",
+      "bone": "eye_r",
+      "rect": [
+        1566,
+        1102,
+        84,
+        80
+      ],
+      "pivot": [
+        0.5,
+        0.5
+      ],
+      "scale": [
+        0.5,
+        0.5
+      ],
+      "offset": [
+        0.0,
+        0.0
+      ],
+      "z_order": 61,
+      "outline": false,
+      "hit_solid": false,
+      "variant_group": "eye_r",
+      "variant": "wide"
+    },
+    {
+      "id": "eye_r_sleep",
+      "bone": "eye_r",
+      "rect": [
+        790,
+        1226,
+        76,
+        48
+      ],
+      "pivot": [
+        0.5,
+        0.5
+      ],
+      "scale": [
+        0.5,
+        0.5
+      ],
+      "offset": [
+        0.0,
+        0.0
+      ],
+      "z_order": 61,
+      "outline": false,
+      "hit_solid": false,
+      "variant_group": "eye_r",
+      "variant": "sleep"
+    },
+    {
+      "id": "eyelid_l",
+      "bone": "eyelid_l",
+      "rect": [
+        150,
+        1226,
+        84,
+        60
+      ],
+      "pivot": [
+        0.5,
+        0.5
+      ],
+      "scale": [
+        0.5,
+        0.5
+      ],
+      "offset": [
+        0.0,
+        0.0
+      ],
+      "z_order": 65,
+      "outline": false,
+      "hit_solid": false
+    },
+    {
+      "id": "eyelid_r",
+      "bone": "eyelid_r",
+      "rect": [
+        246,
+        1226,
+        84,
+        60
+      ],
+      "pivot": [
+        0.5,
+        0.5
+      ],
+      "scale": [
+        0.5,
+        0.5
+      ],
+      "offset": [
+        0.0,
+        0.0
+      ],
+      "z_order": 66,
+      "outline": false,
+      "hit_solid": false
+    },
+    {
+      "id": "hair_l",
+      "bone": "hair_l",
+      "rect": [
+        422,
+        1102,
+        52,
+        108
+      ],
+      "pivot": [
+        0.65,
+        0.1
+      ],
+      "scale": [
+        0.5,
+        0.5
+      ],
+      "offset": [
+        0.0,
+        0.0
+      ],
+      "z_order": 70,
+      "outline": false,
+      "hit_solid": true
+    },
+    {
+      "id": "hair_r",
+      "bone": "hair_r",
+      "rect": [
+        486,
+        1102,
+        52,
+        108
+      ],
+      "pivot": [
+        0.35,
+        0.1
+      ],
+      "scale": [
+        0.5,
+        0.5
+      ],
+      "offset": [
+        0.0,
+        0.0
+      ],
+      "z_order": 71,
+      "outline": false,
+      "hit_solid": true
+    },
+    {
+      "id": "bangs",
+      "bone": "bangs",
+      "rect": [
+        1674,
+        530,
+        300,
+        220
+      ],
+      "pivot": [
+        0.5,
+        0.24
+      ],
+      "scale": [
+        0.5,
+        0.5
+      ],
+      "offset": [
+        0.0,
+        0.0
+      ],
+      "z_order": 74,
+      "outline": false,
+      "hit_solid": true
+    },
+    {
+      "id": "hood_front",
+      "bone": "hood",
+      "rect": [
+        6,
+        530,
+        352,
+        356
+      ],
+      "pivot": [
+        0.5,
+        0.88
+      ],
+      "scale": [
+        0.5,
+        0.5
+      ],
+      "offset": [
+        0.0,
+        0.0
+      ],
+      "z_order": 78,
+      "outline": true,
+      "hit_solid": true
+    },
+    {
+      "id": "collar",
+      "bone": "collar",
+      "rect": [
+        1630,
+        898,
+        240,
+        124
+      ],
+      "pivot": [
+        0.5,
+        0.48
+      ],
+      "scale": [
+        0.5,
+        0.5
+      ],
+      "offset": [
+        0.0,
+        0.0
+      ],
+      "z_order": 82,
+      "outline": true,
+      "hit_solid": true
+    },
+    {
+      "id": "pouf",
+      "bone": "root",
+      "rect": [
+        370,
+        530,
+        424,
+        280
+      ],
+      "pivot": [
+        0.5,
+        0.88
+      ],
+      "scale": [
+        0.5,
+        0.5
+      ],
+      "offset": [
+        0.0,
+        160.0
+      ],
+      "z_order": 5,
+      "outline": true,
+      "hit_solid": true
+    },
+    {
+      "id": "pose_curled_sleep",
+      "bone": "root",
+      "rect": [
+        846,
+        6,
+        516,
+        424
+      ],
+      "pivot": [
+        0.5,
+        0.88
+      ],
+      "scale": [
+        0.5,
+        0.5
+      ],
+      "offset": [
+        0.0,
+        160.0
+      ],
+      "z_order": 85,
+      "outline": true,
+      "hit_solid": true
+    },
+    {
+      "id": "pose_plop",
+      "bone": "root",
+      "rect": [
+        286,
+        6,
+        548,
+        452
+      ],
+      "pivot": [
+        0.5,
+        0.88
+      ],
+      "scale": [
+        0.5,
+        0.5
+      ],
+      "offset": [
+        0.0,
+        160.0
+      ],
+      "z_order": 85,
+      "outline": true,
+      "hit_solid": true
+    },
+    {
+      "id": "mug",
+      "bone": "torso",
+      "rect": [
+        550,
+        1102,
+        108,
+        104
+      ],
+      "pivot": [
+        0.5,
+        0.5
+      ],
+      "scale": [
+        0.5,
+        0.5
+      ],
+      "offset": [
+        0.0,
+        18.0
+      ],
+      "z_order": 86,
+      "outline": true,
+      "hit_solid": false
+    },
+    {
+      "id": "loupe",
+      "bone": "hand_r",
+      "rect": [
+        758,
+        898,
+        132,
+        172
+      ],
+      "pivot": [
+        0.3,
+        0.8
+      ],
+      "scale": [
+        0.5,
+        0.5
+      ],
+      "offset": [
+        0.0,
+        0.0
+      ],
+      "z_order": 87,
+      "outline": true,
+      "hit_solid": false
+    },
+    {
+      "id": "binoculars",
+      "bone": "head",
+      "rect": [
+        670,
+        1102,
+        156,
+        100
+      ],
+      "pivot": [
+        0.5,
+        0.5
+      ],
+      "scale": [
+        0.5,
+        0.5
+      ],
+      "offset": [
+        0.0,
+        -46.0
+      ],
+      "z_order": 87,
+      "outline": true,
+      "hit_solid": false
+    },
+    {
+      "id": "wipe_cloth",
+      "bone": "hand_r",
+      "rect": [
+        1038,
+        898,
+        128,
+        152
+      ],
+      "pivot": [
+        0.72,
+        0.45
+      ],
+      "scale": [
+        0.5,
+        0.5
+      ],
+      "offset": [
+        0.0,
+        0.0
+      ],
+      "z_order": 87,
+      "outline": true,
+      "hit_solid": false
+    },
+    {
+      "id": "steam_1",
+      "bone": "torso",
+      "rect": [
+        838,
+        1102,
+        72,
+        100
+      ],
+      "pivot": [
+        0.5,
+        0.9
+      ],
+      "scale": [
+        0.5,
+        0.5
+      ],
+      "offset": [
+        -4.0,
+        -4.0
+      ],
+      "z_order": 88,
+      "outline": false,
+      "hit_solid": false
+    },
+    {
+      "id": "steam_2",
+      "bone": "torso",
+      "rect": [
+        922,
+        1102,
+        72,
+        100
+      ],
+      "pivot": [
+        0.5,
+        0.9
+      ],
+      "scale": [
+        0.5,
+        0.5
+      ],
+      "offset": [
+        6.0,
+        -8.0
+      ],
+      "z_order": 88,
+      "outline": false,
+      "hit_solid": false
+    },
+    {
+      "id": "sparkle",
+      "bone": "head",
+      "rect": [
+        1846,
+        1102,
+        68,
+        76
+      ],
+      "pivot": [
+        0.5,
+        0.5
+      ],
+      "scale": [
+        0.5,
+        0.5
+      ],
+      "offset": [
+        0.0,
+        0.0
+      ],
+      "z_order": 90,
+      "outline": false,
+      "hit_solid": false
+    },
+    {
+      "id": "zzz",
+      "bone": "head",
+      "rect": [
+        74,
+        1226,
+        64,
+        64
+      ],
+      "pivot": [
+        0.5,
+        0.5
+      ],
+      "scale": [
+        0.5,
+        0.5
+      ],
+      "offset": [
+        0.0,
+        0.0
+      ],
+      "z_order": 90,
+      "outline": false,
+      "hit_solid": false
+    },
+    {
+      "id": "globe",
+      "bone": "globe",
+      "rect": [
+        574,
+        898,
+        172,
+        172
+      ],
+      "pivot": [
+        0.5,
+        0.5
+      ],
+      "scale": [
+        0.5,
+        0.5
+      ],
+      "offset": [
+        0.0,
+        0.0
+      ],
+      "z_order": 92,
+      "outline": false,
+      "hit_solid": false
+    },
+    {
+      "id": "globe_ring_1",
+      "bone": "globe_ring_1",
+      "rect": [
+        350,
+        898,
+        212,
+        172
+      ],
+      "pivot": [
+        0.5,
+        0.5
+      ],
+      "scale": [
+        0.5,
+        0.5
+      ],
+      "offset": [
+        0.0,
+        0.0
+      ],
+      "z_order": 94,
+      "outline": false,
+      "hit_solid": false
+    },
+    {
+      "id": "globe_ring_2",
+      "bone": "globe_ring_2",
+      "rect": [
+        1178,
+        898,
+        176,
+        140
+      ],
+      "pivot": [
+        0.5,
+        0.5
+      ],
+      "scale": [
+        0.5,
+        0.5
+      ],
+      "offset": [
+        0.0,
+        0.0
+      ],
+      "z_order": 96,
+      "outline": false,
+      "hit_solid": false
+    }
+  ]
+}

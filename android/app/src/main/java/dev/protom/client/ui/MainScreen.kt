@@ -1,0 +1,372 @@
+package dev.protom.client.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.annotation.DrawableRes
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.displayCutoutPadding
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
+import dev.protom.client.R
+import dev.protom.client.state.AppSection
+import dev.protom.client.state.ClientUiState
+import dev.protom.client.state.DiagnosticsActions
+import dev.protom.client.state.MorePage
+import dev.protom.client.state.SettingsActions
+
+private data class NavTabSpec(
+    val section: AppSection,
+    @DrawableRes val iconRes: Int,
+    val labelRes: Int,
+)
+
+private val APP_NAV_TABS = listOf(
+    NavTabSpec(AppSection.OVERVIEW, R.drawable.ic_pm_overview, R.string.nav_overview),
+    NavTabSpec(AppSection.PROFILES, R.drawable.ic_pm_profiles, R.string.nav_profiles),
+    NavTabSpec(AppSection.SERVERS, R.drawable.ic_pm_servers, R.string.nav_servers),
+    NavTabSpec(AppSection.RULES, R.drawable.ic_pm_routes, R.string.nav_rules),
+    NavTabSpec(AppSection.MORE, R.drawable.ic_pm_more, R.string.nav_more),
+)
+
+/**
+ * Responsive root shell for protoM Android:
+ * - Phone (<600dp): 5-tab bottom navigation bar matching design-handoff/layout/android-*.png
+ * - Medium tablet (600-839dp): Left navigation rail + 2-pane content
+ * - Expanded (>=840dp): Left navigation rail + 2-column & dockable split monitoring panels
+ */
+@Composable
+fun ProtomAppShell(
+    uiState: ClientUiState,
+    overviewCallbacks: OverviewCallbacks,
+    profilesCallbacks: ProfilesScreenCallbacks,
+    serversCallbacks: ServersScreenCallbacks,
+    routesCallbacks: RoutesScreenCallbacks,
+    settingsActions: SettingsActions,
+    diagnosticsActions: DiagnosticsActions,
+    onSelectSection: (AppSection) -> Unit,
+    onSelectMorePage: (MorePage) -> Unit,
+    onHandleBack: () -> Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val canHandleBack = uiState.fullscreenMonitorTab != null ||
+        uiState.pendingSwitchProfileId != null ||
+        (uiState.activeSection == AppSection.MORE && uiState.activeMorePage != MorePage.MENU) ||
+        uiState.activeSection != AppSection.OVERVIEW
+
+    BackHandler(enabled = canHandleBack) {
+        onHandleBack()
+    }
+
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxSize()
+            .background(PmColor.BgBase),
+    ) {
+        val isMedium = maxWidth >= 600.dp && maxWidth < 840.dp
+        val isExpanded = maxWidth >= 840.dp
+        val isWide = isMedium || isExpanded
+        val gutter = PmSpace.s5
+
+        if (isWide) {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .displayCutoutPadding(),
+            ) {
+                PmNavigationRail(
+                    activeSection = uiState.activeSection,
+                    onSelectSection = onSelectSection,
+                )
+                Box(
+                    modifier = Modifier
+                        .width(1.dp)
+                        .fillMaxHeight()
+                        .background(PmColor.LineDefault),
+                )
+                Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                    ActiveSectionContent(
+                        uiState = uiState,
+                        overviewCallbacks = overviewCallbacks,
+                        profilesCallbacks = profilesCallbacks,
+                        serversCallbacks = serversCallbacks,
+                        routesCallbacks = routesCallbacks,
+                        settingsActions = settingsActions,
+                        diagnosticsActions = diagnosticsActions,
+                        onSelectMorePage = onSelectMorePage,
+                        isMediumWidth = isMedium,
+                        isExpandedWidth = isExpanded,
+                        gutter = gutter,
+                    )
+                    if (!uiState.toastMessage.isNullOrEmpty()) {
+                        PmToast(
+                            message = uiState.toastMessage,
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(horizontal = gutter, vertical = PmSpace.s5),
+                        )
+                    }
+                }
+            }
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .displayCutoutPadding(),
+            ) {
+                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    ActiveSectionContent(
+                        uiState = uiState,
+                        overviewCallbacks = overviewCallbacks,
+                        profilesCallbacks = profilesCallbacks,
+                        serversCallbacks = serversCallbacks,
+                        routesCallbacks = routesCallbacks,
+                        settingsActions = settingsActions,
+                        diagnosticsActions = diagnosticsActions,
+                        onSelectMorePage = onSelectMorePage,
+                        isMediumWidth = false,
+                        isExpandedWidth = false,
+                        gutter = gutter,
+                    )
+                    if (!uiState.toastMessage.isNullOrEmpty()) {
+                        PmToast(
+                            message = uiState.toastMessage,
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(horizontal = gutter, vertical = PmSpace.s4),
+                        )
+                    }
+                }
+
+                if (uiState.fullscreenMonitorTab == null) {
+                    PmBottomNavigationBar(
+                        activeSection = uiState.activeSection,
+                        onSelectSection = onSelectSection,
+                    )
+                }
+            }
+        }
+
+        UpdateNoticeHost(
+            notice = uiState.updateNotice,
+            downloading = uiState.updateState.downloading,
+            reducedMotion = rememberReducedMotion() || uiState.settings.shoroh.reducedMotion,
+            onInstall = settingsActions.onInstallUpdateNotice,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .zIndex(2f),
+        )
+    }
+}
+
+@Composable
+private fun ActiveSectionContent(
+    uiState: ClientUiState,
+    overviewCallbacks: OverviewCallbacks,
+    profilesCallbacks: ProfilesScreenCallbacks,
+    serversCallbacks: ServersScreenCallbacks,
+    routesCallbacks: RoutesScreenCallbacks,
+    settingsActions: SettingsActions,
+    diagnosticsActions: DiagnosticsActions,
+    onSelectMorePage: (MorePage) -> Unit,
+    isMediumWidth: Boolean,
+    isExpandedWidth: Boolean,
+    gutter: androidx.compose.ui.unit.Dp,
+) {
+    when (uiState.activeSection) {
+        AppSection.OVERVIEW -> OverviewScreen(
+            uiState = uiState,
+            callbacks = overviewCallbacks,
+            isMediumWidth = isMediumWidth,
+            isExpandedWidth = isExpandedWidth,
+            gutter = gutter,
+        )
+        AppSection.PROFILES -> ProfilesScreen(
+            uiState = uiState,
+            callbacks = profilesCallbacks,
+            isWide = isMediumWidth || isExpandedWidth,
+            gutter = gutter,
+        )
+        AppSection.SERVERS -> ServersScreen(
+            uiState = uiState,
+            callbacks = serversCallbacks,
+            gutter = gutter,
+        )
+        AppSection.RULES -> RoutesScreen(
+            uiState = uiState,
+            callbacks = routesCallbacks,
+            gutter = gutter,
+        )
+        AppSection.MORE -> MoreScreen(
+            uiState = uiState,
+            settingsActions = settingsActions,
+            diagnosticsActions = diagnosticsActions,
+            onSelectPage = onSelectMorePage,
+            isWide = isMediumWidth || isExpandedWidth,
+            gutter = gutter,
+        )
+    }
+}
+
+/**
+ * 5-tab bottom navigation bar matching design-handoff/layout/android-home.svg:
+ * #111111 fill, 1dp #2A2A2A top border, 60x34dp #232323 rounded-12dp active indicator pill,
+ * 22dp icon, 12sp Medium label, minimum 48dp touch height, OS gesture bar insets handled natively.
+ */
+@Composable
+private fun PmBottomNavigationBar(
+    activeSection: AppSection,
+    onSelectSection: (AppSection) -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(PmColor.SurfaceS1)
+            .navigationBarsPadding(),
+    ) {
+        PmHairlineDivider(color = PmColor.LineDefault)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = PmSize.BottomBarHeight)
+                .padding(horizontal = 6.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            APP_NAV_TABS.forEach { tab ->
+                val isSelected = tab.section == activeSection
+                val tint = if (isSelected) PmColor.AccentBase else PmColor.TextSecondary
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .defaultMinSize(minHeight = PmSize.TouchTargetMin)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            role = Role.Tab,
+                            onClick = { onSelectSection(tab.section) },
+                        )
+                        .semantics { selected = isSelected },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(width = 60.dp, height = 34.dp)
+                            .clip(RoundedCornerShape(PmRadius.Md))
+                            .background(if (isSelected) PmColor.SurfaceS4 else PmColor.SurfaceS1),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        PmIcon(
+                            resId = tab.iconRes,
+                            contentDescription = null,
+                            tint = tint,
+                            size = PmSize.NavIconSize,
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text(
+                        text = stringResource(tab.labelRes),
+                        style = PmType.NavLabel.copy(color = tint),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Left Navigation Rail for medium & expanded tablets (>= 600dp).
+ */
+@Composable
+private fun PmNavigationRail(
+    activeSection: AppSection,
+    onSelectSection: (AppSection) -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .width(PmSize.NavRailWidth)
+            .fillMaxHeight()
+            .background(PmColor.SurfaceS1)
+            .verticalScroll(rememberScrollState())
+            .padding(vertical = PmSpace.s5),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(PmSpace.s3),
+    ) {
+        APP_NAV_TABS.forEach { tab ->
+            val isSelected = tab.section == activeSection
+            val tint = if (isSelected) PmColor.AccentBase else PmColor.TextSecondary
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = PmSize.TouchTargetMin)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        role = Role.Tab,
+                        onClick = { onSelectSection(tab.section) },
+                    )
+                    .semantics { selected = isSelected }
+                    .padding(vertical = PmSpace.s2),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(width = 56.dp, height = 34.dp)
+                        .clip(RoundedCornerShape(PmRadius.Md))
+                        .background(if (isSelected) PmColor.SurfaceS4 else PmColor.SurfaceS1),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    PmIcon(
+                        resId = tab.iconRes,
+                        contentDescription = null,
+                        tint = tint,
+                        size = PmSize.NavIconSize,
+                    )
+                }
+                Spacer(modifier = Modifier.height(3.dp))
+                Text(
+                    text = stringResource(tab.labelRes),
+                    style = PmType.NavLabel.copy(color = tint),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}

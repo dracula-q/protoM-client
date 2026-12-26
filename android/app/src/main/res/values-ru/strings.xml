@@ -1,0 +1,563 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  protoM Android strings (RU). Keys mirror values/strings.xml exactly
+  (scripts/check-android-strings.sh). Terminology matches the desktop client.
+-->
+<resources>
+    <!-- Notification channel -->
+    <string name="vpn_channel_name">VPN-подключение</string>
+    <string name="vpn_channel_description">Показывает состояние туннеля protoM и объём переданных данных</string>
+
+    <!-- Foreground notification -->
+    <string name="notif_title_connected">protoM · Подключено</string>
+    <string name="notif_title_connecting">protoM · Подключение…</string>
+    <string name="notif_title_disconnecting">protoM · Отключение…</string>
+    <string name="notif_title_kill_switch">protoM · Kill Switch активен</string>
+    <string name="notif_text_traffic">TX %1$s · RX %2$s</string>
+    <string name="notif_text_kill_switch">Туннель потерян. Трафик заблокирован до переподключения или снятия блокировки.</string>
+    <string name="notif_text_starting">Открытие туннеля</string>
+    <string name="notif_action_disconnect">Отключить</string>
+    <string name="notif_action_reconnect">Переподключить</string>
+    <string name="notif_action_disengage">Снять блокировку</string>
+
+    <!-- Boot / Always-on -->
+    <string name="notif_text_always_on_no_profile">Откройте protoM и выберите профиль для подключения.</string>
+
+    <!-- Update / APK install -->
+    <string name="update_install_permission_needed">Разрешите установку из protoM, чтобы завершить обновление</string>
+    <string name="update_download_failed">Не удалось скачать · %1$s</string>
+    <string name="update_check_failed">Не удалось проверить обновления · %1$s</string>
+    <string name="update_no_apk_asset">В этом выпуске нет пакета для Android</string>
+
+    <!-- Toasts -->
+    <string name="toast_already_starting">Уже запускается</string>
+    <string name="toast_imported">Импортирован «%1$s»</string>
+    <string name="toast_imported_clipboard_cleared">Импортирован «%1$s» · буфер обмена очищен</string>
+    <string name="toast_rename_failed">Не удалось переименовать</string>
+    <string name="toast_disconnect_to_delete">Отключитесь, чтобы удалить</string>
+    <string name="toast_profile_deleted">Профиль удалён</string>
+    <string name="toast_delete_failed">Не удалось удалить</string>
+    <string name="toast_storage_active">Защищённое хранилище активно</string>
+    <string name="toast_storage_still_unavailable">Защищённое хранилище по-прежнему недоступно</string>
+    <string name="toast_clipboard_empty">Буфер обмена пуст</string>
+    <string name="toast_profile_file_unreadable">Не удалось прочитать файл профиля</string>
+    <string name="toast_report_copied">Отчёт скопирован</string>
+    <string name="toast_subscription_added">Подписка добавлена</string>
+    <string name="toast_subscription_updated">Подписка обновлена</string>
+    <string name="toast_subscription_removed">Подписка удалена</string>
+    <string name="toast_subscription_update_failed">Не удалось обновить подписку</string>
+    <string name="toast_kill_switch_disengaged">Kill Switch снят · трафик разблокирован</string>
+    <string name="toast_settings_saved">Настройки сохранены</string>
+    <string name="toast_up_to_date">Установлена последняя версия</string>
+    <string name="toast_update_downloaded">Обновление загружено и проверено</string>
+    <string name="toast_vpn_settings_unavailable">Системные настройки VPN недоступны на этом устройстве</string>
+    <string name="toast_split_tunnel_saved">Раздельное туннелирование сохранено · применится при следующем подключении</string>
+
+    <!-- Common actions -->
+    <string name="action_close">Закрыть</string>
+    <string name="action_cancel">Отмена</string>
+    <string name="action_delete">Удалить</string>
+    <string name="action_save">Сохранить</string>
+    <string name="action_rename">Переименовать</string>
+    <string name="action_set_active">Сделать активным</string>
+    <string name="action_retry">Повторить</string>
+    <string name="action_copy">Копировать</string>
+    <string name="action_paste">Вставить</string>
+    <string name="action_importing">Импорт…</string>
+    <string name="action_clear">Очистить</string>
+    <string name="action_add">Добавить</string>
+    <string name="action_remove">Убрать</string>
+    <string name="action_open">Открыть</string>
+    <string name="action_disengage">Снять блокировку</string>
+    <string name="action_refresh">Обновить</string>
+
+    <!-- Top bar -->
+    <string name="top_diagnostics">Диагностика</string>
+    <string name="top_settings">Настройки</string>
+    <string name="health_memory_only">Защищённое хранилище недоступно · только в памяти</string>
+    <string name="health_secure">Защищённое хранилище активно</string>
+
+    <!-- Banners -->
+    <string name="banner_storage_unavailable">Защищённое хранилище недоступно · профили хранятся в памяти и пропадут после выхода.</string>
+    <string name="banner_kill_switch_active">Kill Switch активен · трафик заблокирован до переподключения или снятия блокировки.</string>
+    <string name="update_chip">Обновление %1$s</string>
+    <string name="a11y_update_chip">Доступно обновление, версия %1$s. Открывает раздел «Обновления».</string>
+    <string name="update_notice_title">Доступно обновление · %1$s</string>
+    <string name="update_notice_install">Установить</string>
+
+    <!-- Hero -->
+    <string name="hero_no_profile">Нет профиля</string>
+
+    <!-- Connect key -->
+    <string name="connect_import_profile">Импортировать профиль</string>
+    <string name="connect_connect">Подключить</string>
+    <string name="connect_cancel">Отмена</string>
+    <string name="connect_disconnect">Отключить</string>
+    <string name="connect_disconnecting">Отключение…</string>
+    <string name="a11y_connect_key">%1$s, %2$s</string>
+
+    <!-- Session state -->
+    <string name="state_no_profile">Профиль не импортирован</string>
+    <string name="state_idle">Не подключено</string>
+    <string name="state_connecting">Подключение…</string>
+    <string name="state_connected">Подключено</string>
+    <string name="state_disconnecting">Отключение…</string>
+    <string name="state_failed">Ошибка</string>
+    <string name="state_failed_fallback">не удалось подключиться</string>
+    <string name="state_kill_switch">Заблокировано · Kill Switch</string>
+
+    <!-- Sanitized session errors -->
+    <string name="error_vpn_denied">Нет разрешения на VPN</string>
+    <string name="error_vpn_establish">VPN-интерфейс недоступен</string>
+    <string name="error_domain_pin">Строгая привязка к домену не поддерживается в режиме VPN</string>
+    <string name="error_busy">Уже запускается</string>
+    <string name="error_not_found">Профиль не найден</string>
+    <string name="error_protect_failed">Защита сокета отклонена</string>
+    <string name="error_unknown">Неизвестная ошибка</string>
+
+    <!-- Counters and telemetry -->
+    <string name="tel_ipv6_tunnelled">IPv6 через туннель</string>
+    <string name="tel_ipv6_blocked">IPv6 заблокирован</string>
+
+    <!-- Profiles sheet -->
+    <string name="profiles_title">Профили</string>
+    <string name="profiles_empty">Профилей пока нет</string>
+    <string name="profile_delete_confirm">Удалить «%1$s»?</string>
+    <string name="profile_from_subscription">подписка</string>
+    <string name="import_valid">Корректно · %1$s · %2$s</string>
+    <string name="import_needs_ack">Внешний адрес прослушивания нужно подтвердить</string>
+    <string name="import_invalid">Некорректный профиль</string>
+    <string name="import_allow_external">Разрешить прослушивание на %1$s (доступно из вашей сети)</string>
+    <string name="import_external_fallback">внешнем адресе</string>
+    <string name="import_no_auth_warning">Прокси без авторизации: им может воспользоваться любой в этой сети.</string>
+    <string name="import_memory_only_warning">Защищённое хранилище недоступно. Импортированные сейчас профили хранятся только в памяти и пропадут после выхода.</string>
+    <string name="import_keep_in_memory">Хранить только в памяти</string>
+
+    <!-- Diagnostics sheet -->
+    <string name="diag_title">Диагностика</string>
+    <string name="diag_servers">СЕРВЕРЫ</string>
+    <string name="diag_no_profile">Импортируйте профиль, чтобы проверить серверы.</string>
+    <string name="diag_server_fallback">сервер-%1$d</string>
+    <string name="diag_cooling">пауза</string>
+    <string name="diag_fail">сбой</string>
+    <string name="diag_probe">Проверить</string>
+    <string name="diag_full">ПОЛНАЯ ДИАГНОСТИКА</string>
+    <string name="diag_full_caption">Отправляет тестовые данные через выбранный сервер. Занимает до 30 с.</string>
+    <string name="diag_run">Запустить диагностику</string>
+    <string name="diag_privacy">Без адресов, ключей и ссылок.</string>
+    <string name="diag_report_ready">ready</string>
+
+    <!-- Settings sheet -->
+    <string name="settings_title">Настройки</string>
+    <string name="settings_tab_general">Общие</string>
+    <string name="settings_tab_network">Сеть</string>
+    <string name="settings_tab_subscriptions">Подписки</string>
+    <string name="settings_tab_updates">Обновления</string>
+
+    <!-- Settings · General -->
+    <string name="settings_language">ЯЗЫК</string>
+    <string name="language_auto">Авто</string>
+    <string name="language_english">English</string>
+    <string name="language_russian">Русский</string>
+    <string name="language_caption">«Авто» использует язык системы.</string>
+    <string name="setting_start_on_boot">Запускать при загрузке</string>
+    <string name="setting_start_on_boot_caption">Подключаться к выбранному профилю после перезагрузки устройства. Нужно один раз выдать разрешение на VPN.</string>
+    <string name="setting_auto_connect">Подключаться при запуске</string>
+    <string name="setting_auto_connect_caption">Подключаться сразу после открытия protoM.</string>
+
+    <!-- Settings · Network & security -->
+    <string name="setting_kill_switch">Kill Switch</string>
+    <string name="setting_kill_switch_caption">Если туннель неожиданно оборвётся, трафик блокируется, а не уходит в обход VPN.</string>
+    <string name="kill_switch_engaged">Сработал · трафик заблокирован</string>
+    <string name="setting_system_vpn">Открыть системные настройки VPN</string>
+    <string name="setting_system_vpn_caption">Включите «Постоянная VPN» и «Блокировать соединения без VPN» для защиты на уровне системы.</string>
+    <string name="split_caption_off">Весь трафик идёт через VPN.</string>
+    <string name="split_domain_placeholder">example.com</string>
+    <string name="split_apps_search">Поиск приложений</string>
+    <string name="split_apps_loading">Загрузка приложений…</string>
+    <string name="split_apps_empty">Приложения не найдены</string>
+    <string name="split_apps_none_selected">Приложения не выбраны</string>
+    <string name="a11y_remove_item">Убрать %1$s</string>
+
+    <!-- Settings · Subscriptions -->
+    <string name="sub_add_section">ДОБАВИТЬ ПОДПИСКУ</string>
+    <string name="sub_url_placeholder">URL подписки (https://)</string>
+    <string name="sub_url_caption">Ссылка хранится приватно и после добавления не показывается.</string>
+    <string name="sub_url_invalid">Введите URL, начинающийся с https://</string>
+    <string name="sub_name_placeholder">Название (необязательно)</string>
+    <string name="sub_auto_update">Автообновление</string>
+    <string name="sub_interval_hours">%1$d ч</string>
+    <string name="sub_adding">Добавление…</string>
+    <string name="sub_list_section">ПОДПИСКИ</string>
+    <string name="sub_update_all">Обновить все</string>
+    <string name="sub_empty">Подписок пока нет</string>
+    <string name="sub_upload">Отправлено %1$s</string>
+    <string name="sub_download">Получено %1$s</string>
+    <string name="sub_updated">Обновлено %1$s</string>
+    <string name="sub_never_updated">Ещё не обновлялась</string>
+    <string name="sub_error_badge">Ошибка</string>
+    <string name="sub_update_now">Обновить</string>
+    <string name="sub_updating">Обновление…</string>
+    <string name="sub_delete_confirm">Удалить «%1$s»?</string>
+    <string name="sub_every_hours">каждые %1$d ч</string>
+    <string name="sub_manual">вручную</string>
+
+    <!-- Settings · Updates -->
+    <string name="update_current">Текущая версия</string>
+    <string name="update_auto_check">Проверять обновления автоматически</string>
+    <string name="update_auto_check_caption">Раз в день. Перед установкой пакет проверяется по SHA-256.</string>
+    <string name="update_check">Проверить обновления</string>
+    <string name="update_checking">Проверка…</string>
+    <string name="update_up_to_date">Установлена последняя версия</string>
+    <string name="update_available_title">Доступна версия %1$s</string>
+    <string name="update_download_install">Скачать и установить APK</string>
+    <string name="update_downloading">Загрузка…</string>
+    <string name="update_install">Установить APK</string>
+    <string name="update_skip">Пропустить версию</string>
+
+    <!-- Plurals -->
+    <plurals name="servers_count">
+        <item quantity="one">%d сервер</item>
+        <item quantity="few">%d сервера</item>
+        <item quantity="many">%d серверов</item>
+        <item quantity="other">%d сервера</item>
+    </plurals>
+    <plurals name="links_count">
+        <item quantity="one">%d ссылка</item>
+        <item quantity="few">%d ссылки</item>
+        <item quantity="many">%d ссылок</item>
+        <item quantity="other">%d ссылки</item>
+    </plurals>
+    <plurals name="profiles_count">
+        <item quantity="one">%d профиль</item>
+        <item quantity="few">%d профиля</item>
+        <item quantity="many">%d профилей</item>
+        <item quantity="other">%d профиля</item>
+    </plurals>
+    <plurals name="apps_selected">
+        <item quantity="one">Выбрано %d приложение</item>
+        <item quantity="few">Выбрано %d приложения</item>
+        <item quantity="many">Выбрано %d приложений</item>
+        <item quantity="other">Выбрано %d приложения</item>
+    </plurals>
+    <plurals name="sub_delete_profiles_count">
+        <item quantity="one">Удалить и её %d профиль</item>
+        <item quantity="few">Удалить и её %d профиля</item>
+        <item quantity="many">Удалить и её %d профилей</item>
+        <item quantity="other">Удалить и её %d профиля</item>
+    </plurals>
+
+    <!-- Плитка быстрых настроек (vpn/ProtomTileService.kt) -->
+    <string name="qs_tile_connected">Подключено</string>
+    <string name="qs_tile_connecting">Подключение…</string>
+    <string name="qs_tile_disconnected">Отключено</string>
+    <string name="qs_tile_kill_switch">Kill Switch включён</string>
+    <string name="qs_tile_no_profile">Нет профиля</string>
+
+    <!-- Живой график скорости + локализованные единицы -->
+    <string name="rate_per_second">%1$s/с</string>
+    <string name="spark_a11y">Скорость за 60 с: приём %1$s, отправка %2$s</string>
+    <string name="unit_b">Б</string>
+    <string name="unit_kb">КБ</string>
+    <string name="unit_mb">МБ</string>
+    <string name="unit_gb">ГБ</string>
+    <string name="unit_tb">ТБ</string>
+
+    <!-- Вкладки диагностики, журнал, диагностический бандл -->
+    <string name="diag_export_chooser">Поделиться диагностическим бандлом</string>
+    <string name="action_export_bundle">Сохранить отчёт…</string>
+    <string name="action_exporting_bundle">Сохранение…</string>
+    <string name="action_share_bundle">Поделиться</string>
+    <string name="log_filter_all">Все</string>
+    <string name="log_filter_info">Инфо</string>
+    <string name="log_filter_warn">Предупр.</string>
+    <string name="log_filter_error">Ошибки</string>
+    <string name="log_filter_hint">Фильтр журнала…</string>
+    <string name="log_empty">Журнал пока пуст.</string>
+    <string name="log_no_match">Нет записей по фильтру.</string>
+    <string name="toast_logs_copied">Журнал скопирован</string>
+    <string name="toast_logs_cleared">Журнал очищен</string>
+    <string name="toast_bundle_export_saved">Отчёт сохранён</string>
+    <string name="toast_bundle_export_failed">Не удалось экспортировать бандл</string>
+    <plurals name="log_entries_count">
+        <item quantity="one">%d запись</item>
+        <item quantity="few">%d записи</item>
+        <item quantity="many">%d записей</item>
+        <item quantity="other">%d записи</item>
+    </plurals>
+
+    <!-- Новая навигация, обзор, профили, серверы, маршруты, приложения, настройки -->
+    <string name="nav_overview">Обзор</string>
+    <string name="nav_profiles">Профили</string>
+    <string name="nav_servers">Серверы</string>
+    <string name="nav_rules">Правила</string>
+    <string name="nav_more">Ещё</string>
+
+    <string name="android_vpn_badge">Android VPN</string>
+    <string name="a11y_select_profile">Выбрать профиль</string>
+    <string name="a11y_shoroh_mascot">Маскот</string>
+    <string name="badge_running">активен</string>
+    <string name="state_enabled">Включено</string>
+    <string name="state_disabled">Выключено</string>
+
+    <string name="action_back">Назад</string>
+    <string name="action_duplicate">Дублировать</string>
+    <string name="action_edit">Изменить</string>
+    <string name="action_filter">Фильтр</string>
+    <string name="action_fullscreen">На весь экран</string>
+    <string name="action_more">Ещё</string>
+    <string name="action_move_up">Выше</string>
+    <string name="action_move_down">Ниже</string>
+    <string name="action_pause">Пауза</string>
+    <string name="action_resume">Продолжить</string>
+    <string name="action_search">Поиск</string>
+
+    <string name="stats_for_session">За сеанс</string>
+    <string name="stats_received">Получено</string>
+    <string name="stats_sent">Отправлено</string>
+    <string name="stats_streams">Потоки</string>
+    <string name="stats_transport">Транспорт</string>
+
+    <string name="overview_tab_charts">Графики</string>
+    <string name="overview_tab_connections">Соединения</string>
+    <string name="overview_tab_logs">Логи</string>
+
+    <string name="chart_traffic_title">Трафик</string>
+    <string name="chart_streams_title">Активные потоки</string>
+    <string name="chart_now">Сейчас</string>
+    <string name="chart_period_1m">1 мин</string>
+    <string name="chart_period_5m">5 мин</string>
+    <string name="chart_period_15m">15 мин</string>
+    <string name="chart_period_1h">1 ч</string>
+    <string name="chart_mode_traffic">Трафик</string>
+    <string name="chart_mode_streams">Потоки</string>
+    <string name="chart_all_servers">Все серверы</string>
+    <string name="chart_no_data">Нет данных</string>
+    <string name="chart_no_data_hint">Подключитесь для отображения трафика.</string>
+    <string name="rate_mbps">%1$s Мбит/с</string>
+
+    <string name="connections_active_title">Активные потоки</string>
+    <string name="connections_search_hint">Поиск по хосту, серверу, правилу…</string>
+    <string name="connections_empty_active">Соединений пока нет.</string>
+    <string name="connections_empty_idle">Подключитесь, чтобы видеть живые потоки.</string>
+    <string name="conn_filter_active">Активные</string>
+    <string name="conn_filter_closed">Закрытые</string>
+    <string name="conn_filter_proxy">Прокси</string>
+    <string name="conn_create_rule_draft">Создать черновик правила</string>
+
+    <string name="logs_all_levels">Все уровни</string>
+    <string name="log_filter_debug">Отладка</string>
+    <string name="diag_open_logs">Открыть логи</string>
+
+    <string name="balance_mode_single">Один сервер + правила</string>
+    <string name="balance_mode_site">По сайтам</string>
+    <string name="balance_mode_random">Случайно</string>
+    <string name="profile_create">Новый профиль</string>
+    <string name="profile_editing_label">Редактирование</string>
+    <string name="profile_name_label">Название профиля</string>
+    <string name="profile_new_name">Название нового профиля</string>
+    <string name="profile_name_placeholder">Домашний</string>
+    <string name="profile_distribution">Распределение</string>
+    <string name="profile_active_count">Активных серверов</string>
+    <string name="profile_active_all">Все</string>
+    <string name="profile_failover">Резервирование</string>
+    <string name="profile_failover_caption">Переключаться на резервные серверы при отказе основного.</string>
+    <string name="profile_servers_heading">Серверы профиля</string>
+    <string name="profile_add_server">Добавить сервер</string>
+    <string name="profile_no_servers">Серверы ещё не выбраны.</string>
+    <string name="profile_routing_label">Маршрутизация</string>
+    <string name="profile_personal_rules">Личные правила</string>
+    <string name="profile_open_editor">Редактировать профиль</string>
+    <string name="profile_open_routes_editor">Открыть правила маршрутизации</string>
+    <string name="profile_after_reconnect">После переподключения</string>
+    <string name="profile_switch_prompt">Переключиться на «%1$s» и переподключить активный VPN?</string>
+
+    <string name="servers_tab_library">Библиотека</string>
+    <string name="servers_tab_add">Добавить</string>
+    <string name="servers_search_hint">Поиск серверов…</string>
+    <string name="servers_sort_name">По имени</string>
+    <string name="servers_sort_latency">По задержке</string>
+    <string name="servers_empty">В библиотеке пока нет серверов.</string>
+    <string name="servers_used_in_profiles">Используется в профилях</string>
+    <string name="server_delete_blocked_active">Нельзя удалить последний сервер активного VPN-профиля. Сначала отключитесь.</string>
+    <string name="server_delete_impact_warning">Используется в профилях: %1$s. Выберите замену или отвяжите.</string>
+    <string name="server_delete_replace_with">Заменить в затронутых профилях</string>
+    <string name="server_delete_unlink">Отвязать от профилей</string>
+
+    <string name="import_heading">Ссылка или JSON</string>
+    <string name="import_multiline_hint">Несколько ссылок вводите с новой строки.</string>
+    <string name="import_from_file">Из файла</string>
+    <string name="import_create_profile_for_server">Создать профиль для сервера</string>
+    <string name="import_mode_label">Режим импорта</string>
+    <string name="import_mode_combined">Один общий профиль</string>
+    <string name="import_mode_per_server">По профилю на сервер</string>
+    <string name="import_mode_library_only">Только в библиотеку</string>
+    <string name="import_json_preserves_hint">Полный клиентский JSON сохраняет режим, порядок серверов и правила.</string>
+    <string name="import_preview_placeholder">После проверки вы увидите список серверов и ошибки по номерам строк.</string>
+    <string name="import_checking_preview">Проверка ссылок и поиск дубликатов…</string>
+    <string name="import_duplicate_badge">дубликат</string>
+    <string name="import_line_error">Строка %1$d: %2$s</string>
+
+    <string name="routes_title">Маршрутизация</string>
+    <string name="routes_tab_rules">Правила</string>
+    <string name="routes_tab_sets">Наборы</string>
+    <string name="routes_tab_apps">Приложения</string>
+    <string name="routes_profile_label">Профиль</string>
+    <string name="routes_add_rule_title">Новое правило маршрута</string>
+    <string name="routes_matcher_placeholder">example.com или 10.0.0.0/8</string>
+    <string name="routes_target_label">Выход</string>
+    <string name="routes_import_set">Импорт набора</string>
+    <string name="routes_test_label">Укажите домен для проверки маршрута</string>
+    <string name="route_direct">Напрямую</string>
+    <string name="route_block">Блокировать</string>
+    <string name="route_default_proxy">По профилю</string>
+    <string name="route_catch_all">Остальное</string>
+
+    <string name="rulesets_empty">Наборов правил пока нет.</string>
+    <string name="ruleset_builtin_badge">встроенный</string>
+    <string name="ruleset_create_title">Новый набор правил</string>
+    <string name="ruleset_name_placeholder">Название набора</string>
+    <string name="ruleset_entries_placeholder">По одному домену или CIDR в строке</string>
+    <string name="ruleset_impact_warning">Изменения затронут профили: %1$s</string>
+
+    <string name="apps_for_apps_label">Для приложений</string>
+    <string name="apps_mode_off">Выкл.</string>
+    <string name="apps_mode_exclude">Исключить из VPN</string>
+    <string name="apps_mode_include">Только выбранные</string>
+    <string name="apps_caption_exclude">Выбранные приложения выходят в сеть напрямую.</string>
+    <string name="apps_caption_include">Через VPN идут только выбранные приложения.</string>
+    <string name="apps_selected_first">Сначала выбранные</string>
+
+    <string name="sub_sync_diff_summary">Обновление: +%1$d доб. · ~%2$d изм. · -%3$d уд.</string>
+
+    <string name="settings_appearance">Вид и раскладка</string>
+    <string name="setting_wide_split_panels">Делить панели на широких экранах</string>
+    <string name="setting_wide_split_panels_caption">Показывать графики рядом с соединениями и логами на планшетах.</string>
+    <string name="settings_shoroh">Маскот</string>
+    <string name="setting_shoroh_enabled">Показывать маскота</string>
+    <string name="setting_shoroh_enabled_caption">Отображать маскота над контурными линиями на главном экране.</string>
+    <string name="setting_shoroh_reduced_motion">Сокращённое движение</string>
+    <string name="setting_shoroh_reduced_motion_caption">Отключить самопроизвольные перелёты и раскачку, оставив понятные статичные реакции.</string>
+    <string name="setting_shoroh_interactive">Реакция на указатель и касания</string>
+    <string name="setting_shoroh_interactive_caption">Следить взглядом за касанием и наведением, откликаться на нажатия и перенос.</string>
+    <string name="settings_about">О программе</string>
+    <string name="about_storage_title">Хранилище секретов</string>
+
+    <string name="toast_profile_saved">Профиль сохранён</string>
+    <string name="toast_server_deleted">Сервер удалён</string>
+    <string name="toast_ruleset_saved">Набор правил сохранён</string>
+    <string name="toast_routes_saved">Правила маршрутизации сохранены</string>
+    <string name="toast_copied">Скопировано</string>
+    <string name="toast_profile_conflict">Профиль изменён в другом месте; загружена актуальная версия</string>
+    <string name="toast_theme_save_failed">Не удалось сохранить тему</string>
+    <string name="toast_shoroh_reset">Маскот возвращён в шапку</string>
+    <string name="toast_ruleset_updated">Набор правил обновлён</string>
+    <string name="action_move_left">Сдвинуть вкладку влево</string>
+    <string name="action_move_right">Сдвинуть вкладку вправо</string>
+
+    <!-- Светлая тема «Лён» и внешний вид -->
+    <string name="settings_theme">Тема</string>
+    <string name="theme_dark">Тёмная</string>
+    <string name="theme_light">Светлая</string>
+    <string name="settings_theme_caption">Применяется сразу, без переподключения VPN.</string>
+
+    <!-- F06 Прогулки и сброс позиции Шороха -->
+    <string name="setting_shoroh_roam">Прогулки за пределами шапки</string>
+    <string name="setting_shoroh_roam_caption">Разрешить маскоту гулять по границам панелей и возвращаться.</string>
+    <string name="setting_shoroh_freq">Частота самостоятельных действий</string>
+    <string name="shoroh_freq_never">Никогда</string>
+    <string name="shoroh_freq_rarely">Редко</string>
+    <string name="shoroh_freq_sometimes">Иногда</string>
+    <string name="shoroh_freq_often">Часто</string>
+    <string name="action_shoroh_reset">Вернуть на место</string>
+
+    <!-- F03 Маршруты и наборы правил -->
+    <string name="routes_match_type_label">Тип совпадения</string>
+    <string name="route_match_exact">Точный домен</string>
+    <string name="route_match_suffix">Суффикс домена</string>
+    <string name="route_match_keyword">Ключевое слово</string>
+    <string name="route_match_cidr">IP / CIDR</string>
+    <string name="route_match_ruleset">Набор правил</string>
+    <string name="routes_search_target_placeholder">Поиск выхода…</string>
+    <string name="routes_search_match_placeholder">Поиск типа…</string>
+    <string name="routes_priority_badge">#%1$d</string>
+    <string name="routes_disabled_badge">выкл.</string>
+    <string name="routes_strict_badge">строго</string>
+    <string name="routes_unreachable_hint">Недостижимо: перекрыто правилом #%1$d</string>
+    <string name="routes_unsaved_changes">Есть несохранённые изменения</string>
+    <string name="routes_discard_changes">Отменить</string>
+    <string name="routes_catch_all_edit_hint">Действие по умолчанию для остального трафика</string>
+    <string name="routes_open_profile_settings">Настройки профиля</string>
+    <string name="routes_eval_reason">Причина: %1$s</string>
+    <string name="routes_strict_label">Строгая привязка (ошибка при недоступности сервера)</string>
+    <string name="routes_enabled_label">Правило включено</string>
+    <string name="routes_comment_placeholder">Комментарий (необязательно)</string>
+    <string name="ruleset_import_file">Импорт файла</string>
+    <string name="ruleset_remote_url_placeholder">https://example.com/rules.txt</string>
+    <string name="ruleset_remote_check">Проверить HTTPS</string>
+    <string name="ruleset_remote_apply">Применить обновление</string>
+    <string name="ruleset_remote_preview">Предпросмотр: +%1$d доб. · -%2$d уд. · всего %3$d</string>
+    <string name="ruleset_remote_meta">Источник %1$s · %2$s</string>
+    <string name="ruleset_duplicates_warning">Пропущено дублей: %1$d</string>
+    <string name="ruleset_invalid_lines_warning">Ошибочные строки: %1$s</string>
+
+    <!-- Пресеты маршрутизации, доменные зоны и синхронизация наборов -->
+    <string name="toast_routing_preset_applied">Пресет маршрутизации применён</string>
+    <string name="toast_ruleset_mirror_saved">Зеркало обновлений сохранено</string>
+    <string name="routes_presets_title">Пресеты маршрутизации</string>
+    <string name="routes_presets_caption">Региональные шаблоны в 1 клик. Личные правила сохраняются.</string>
+    <string name="routes_zone_chips_label">Быстрые доменные зоны</string>
+    <string name="routes_catch_all_vpn">VPN</string>
+    <string name="ruleset_status_active">Активен</string>
+    <string name="ruleset_status_attached_disabled">Подключён (выкл)</string>
+    <string name="ruleset_status_not_attached">Не подключён</string>
+    <string name="ruleset_action_attach">Подключить</string>
+    <string name="ruleset_action_detach">Отключить</string>
+    <string name="ruleset_action_update_now">Обновить</string>
+    <string name="ruleset_mirror_title">Зеркало удалённых баз</string>
+    <string name="ruleset_mirror_caption">Используется для обновлений GeoIP, GeoSite и AntiZapret по HTTPS.</string>
+    <string name="ruleset_mirror_github">GitHub</string>
+    <string name="ruleset_mirror_fastly">jsDelivr Fastly</string>
+    <string name="ruleset_mirror_cf">jsDelivr CF</string>
+
+    <!-- F05 Пояснения раздельного туннелирования приложений -->
+    <string name="apps_vpn_filter_note">Управляет допуском приложений в Android VPN. Правила доменов и IP действуют отдельно внутри туннеля. Android не передаёт имя приложения для отдельных потоков в TUN.</string>
+    <string name="apps_uninstalled_section">Сохранённые, но удалённые приложения</string>
+    <string name="apps_uninstalled_badge">удалено</string>
+    <string name="apps_empty_include_warning">Приложения не выбраны: VPN продолжит работать для всех приложений кроме protoM, пока не выбран хотя бы один пакет.</string>
+    <string name="apps_clear_selection">Очистить выбор</string>
+
+    <!-- R1-R3 Разделение профилей, слои маршрутов, статусы, конфликты, каталог Throne и двухуровневое обновление -->
+    <string name="toast_routing_reloaded_live">Политика маршрутизации активна для новых соединений</string>
+    <string name="toast_routing_pending_reconnect">Сохранено · переподключитесь для применения</string>
+    <string name="toast_throne_index_updated">Индекс маршрутов обновлён (%1$s)</string>
+    <string name="toast_ruleset_duplicated">Копия набора создана для редактирования</string>
+    <string name="routes_editing_profile_title">Редактируемый профиль</string>
+    <string name="routes_active_session_label">Активный VPN: %1$s</string>
+    <string name="routes_editing_differs_from_active">Редактируется другой профиль, отличный от активной сессии VPN. Сохранение не затронет работающий профиль.</string>
+    <string name="routes_status_saved">Сохранено</string>
+    <string name="routes_status_pending">Ожидает применения</string>
+    <string name="routes_status_active">Действует</string>
+    <string name="routes_apply_live_now">Применить сейчас</string>
+    <string name="routes_layers_title">Подключаемые слои маршрутов</string>
+    <string name="routes_layers_empty">Дополнительные слои не подключены. Личные правила и действие по умолчанию сохраняются.</string>
+    <string name="routes_layer_matches_only">Только совпадения (остальное без изменений)</string>
+    <string name="routes_layer_override_catch_all">Меняет «Остальное»: %1$s</string>
+    <string name="routes_preset_matches_only_toggle">Только совпадения (не менять «Остальное»)</string>
+    <string name="routes_conflicts_title">Обнаружены конфликты маршрутизации</string>
+    <string name="routes_conflict_os_excluded">Приложения исключены на уровне Android VPN; привязка к серверу не сможет перехватить трафик исключённых приложений.</string>
+    <string name="routes_conflict_kill_switch_direct">Включён Kill Switch: прямые правила не обойдут блокировку при обрыве туннеля.</string>
+    <string name="routes_eval_draft_badge">Черновик</string>
+    <string name="routes_eval_active_badge">Активный VPN</string>
+    <string name="routes_eval_insufficient_data">Недостаточно данных (неоднозначный IP без домена)</string>
+    <string name="ruleset_search_placeholder">Поиск по имени, стране, зоне, сервису, тегу…</string>
+    <string name="ruleset_throne_index_title">Индекс профилей маршрутов (уровень 1)</string>
+    <string name="ruleset_throne_index_caption">Обновление индексов стран отдельно от содержимого наборов правил.</string>
+    <string name="ruleset_throne_syncing">Обновление индекса…</string>
+    <string name="ruleset_catalog_title">Каталог и группы GeoSite/GeoIP</string>
+    <string name="ruleset_catalog_deps">Загрузки: %1$s</string>
+    <string name="ruleset_migration_antizapret">Устаревший набор AntiZapret всё ещё указывает на Re:filter. Оставьте его или переключите явно:</string>
+    <string name="ruleset_migrate_to_antizapret">Перейти на AntiZapret</string>
+    <string name="ruleset_migrate_to_refilter">Перейти на Re:filter</string>
+    <string name="ruleset_copy_for_edit">Копия для правки</string>
+</resources>

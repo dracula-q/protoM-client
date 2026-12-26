@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="184" height="52" viewBox="0 0 184 52">
+<defs><linearGradient id="cream" x2="0" y2="100%"><stop stop-color="#F1EBDD"/><stop offset="1" stop-color="#EAE3D2"/></linearGradient><linearGradient id="active" x2="0" y2="100%"><stop stop-color="#30302F"/><stop offset="1" stop-color="#212120"/></linearGradient><linearGradient id="btn" x2="0" y2="100%"><stop stop-color="#222"/><stop offset="1" stop-color="#151515"/></linearGradient></defs><g transform="translate(4 4) scale(1)"><rect x="-3" y="-3" width="182" height="50" rx="17" fill="none" stroke="#EAE3D2" stroke-width="2"/><rect x="0.5" y="0.5" width="175" height="43" rx="14" fill="url(#cream)" stroke="#C2B89F" stroke-width="1"/><g transform="translate(17 12) scale(0.8333333333333334)"><path d="M12 2V11M6.5 5.5A9 9 0 1 0 17.5 5.5" stroke="#0A0A0A" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>
+<text x="101" y="27" font-size="15" font-weight="600" font-family="Inter,sans-serif" fill="#0A0A0A" text-anchor="middle">Отключить</text>
+</g>
+
+</svg>

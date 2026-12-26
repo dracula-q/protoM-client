@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=protoM
+Comment=Secure proxy and VPN client
+Comment[ru]=Защищённый прокси и VPN-клиент
+Exec=protom-gui
+TryExec=protom-gui
+Icon=dev.protom.client
+Terminal=false
+Categories=Network;
+Keywords=VPN;proxy;SOCKS5;HTTP;
+StartupNotify=true
+StartupWMClass=dev.protom.client
