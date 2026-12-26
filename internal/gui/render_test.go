@@ -22,7 +22,6 @@ import (
 	"gioui.org/op"
 	"gioui.org/unit"
 
-	config "github.com/dracula-q/protoM/apis/profile"
 	"github.com/dracula-q/protoM-client/core"
 	"github.com/dracula-q/protoM-client/internal/gui/fonts"
 	"github.com/dracula-q/protoM-client/internal/gui/theme"
@@ -32,6 +31,7 @@ import (
 	"github.com/dracula-q/protoM-client/internal/settings"
 	"github.com/dracula-q/protoM-client/internal/subscriptions"
 	"github.com/dracula-q/protoM-client/internal/updater"
+	config "github.com/dracula-q/protoM/apis/profile"
 )
 
 type mockBackend struct {
@@ -1507,21 +1507,25 @@ func TestSettingsActionsSplitKillSubscriptionsUpdates(t *testing.T) {
 		t.Fatalf("skipped version must hide the update chip")
 	}
 
-	// Install triggers the restart hook.
+	// Install triggers the restart hook. The worker hands its result to the
+	// next frame, so keep rendering frames until the hook fires.
 	restarted := make(chan struct{}, 1)
 	ui.SetOnRestart(func() { restarted <- struct{}{} })
 	ui.installUpdateAsync(sampleRelease())
-	waitFor(t, func() bool {
-		ui.asyncMu.Lock()
-		defer ui.asyncMu.Unlock()
-		return !ui.set.async.downloading
-	})
-	_ = layoutFrame(ui, 440, 680, 1.0)
-	select {
-	case <-restarted:
-	case <-time.After(2 * time.Second):
-		t.Fatal("restart hook not invoked after install")
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		_ = layoutFrame(ui, 440, 680, 1.0)
+		select {
+		case <-restarted:
+			goto restartDone
+		default:
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("restart hook not invoked after install")
+		}
+		time.Sleep(5 * time.Millisecond)
 	}
+restartDone:
 
 	// Subscription URLs (which may embed tokens) never reach rendered text.
 	if name := subscriptions.RedactURL("https://user:pw@sub.example.net/u/tok"); strings.Contains(name, "pw") {

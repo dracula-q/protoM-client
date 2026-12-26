@@ -177,6 +177,29 @@ func noticeWaitFor(t *testing.T, cond func() bool) {
 	}
 }
 
+// noticeWaitFrames renders frames until cond observes the applied UI state or
+// the deadline expires. Async download completion is handed to the next frame
+// via pendingResult, so waiting only on the worker flag is racy.
+func noticeWaitFrames(t *testing.T, frame func(), cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		frame()
+		if cond() {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("condition not met in time")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+func (h *noticeHarness) waitFor(cond func() bool) {
+	h.t.Helper()
+	noticeWaitFrames(h.t, h.frame, cond)
+}
+
 func TestUpdateNotice_NoUpdateOffline404AndDisabledAutoCheck(t *testing.T) {
 	// No update available -> notice never appears and no timers/rects are stored.
 	t.Run("no update", func(t *testing.T) {
@@ -493,14 +516,14 @@ func TestSettingsUpdatesCardManualCheckSkipAndInstall(t *testing.T) {
 	h.ui.SetOnRestart(func() { restarted <- struct{}{} })
 	h.ui.set.installBtn.Click()
 	h.at(3 * time.Second)
-	noticeWaitFor(t, func() bool { return !h.ui.updateDownloading() })
-	h.at(4 * time.Second)
-	h.at(5 * time.Second)
-	select {
-	case <-restarted:
-	case <-time.After(2 * time.Second):
-		t.Fatal("manual Settings Updates install flow did not invoke restart hook")
-	}
+	noticeWaitFrames(t, h.frame, func() bool {
+		select {
+		case <-restarted:
+			return true
+		default:
+			return false
+		}
+	})
 }
 
 func TestUpdateNotice_InstallOnlyOnClickRestartOfferAndErrors(t *testing.T) {
@@ -524,9 +547,18 @@ func TestUpdateNotice_InstallOnlyOnClickRestartOfferAndErrors(t *testing.T) {
 		if n.installRect.Dx() <= 0 || n.installRect.Max.X > 1440 || n.installRect.Max.Y > 900 {
 			t.Fatalf("install rect out of bounds: %v", n.installRect)
 		}
-		// Programmatic click models the user clicking Install.
+		// Programmatic click models the user clicking Install. The worker runs
+		// asynchronously and reports progress from its goroutine, so observe
+		// both the mock invocation and the progress callback before asserting.
 		n.installBtn.Click()
 		h.at(100 * time.Millisecond)
+		noticeWaitFor(t, func() bool {
+			if nm.callCount() != 1 {
+				return false
+			}
+			done, total := h.ui.updateDownloadProgress()
+			return total > 0 && done*100 >= 50*total
+		})
 		if nm.callCount() != 1 || !n.installing || n.installed {
 			t.Fatalf("click did not start one download: calls=%d installing=%v installed=%v", nm.callCount(), n.installing, n.installed)
 		}
@@ -550,7 +582,7 @@ func TestUpdateNotice_InstallOnlyOnClickRestartOfferAndErrors(t *testing.T) {
 		}
 		// Complete download (verified path invoked) -> installed state offering Restart.
 		close(nm.gate)
-		noticeWaitFor(t, func() bool { return !h.ui.updateDownloading() })
+		h.waitFor(func() bool { return !h.ui.updateDownloading() && n.installed && !n.installing })
 		h.at(10 * time.Second)
 		if !n.installed || n.installing {
 			t.Fatalf("installed state not applied: installed=%v installing=%v", n.installed, n.installing)
@@ -592,7 +624,9 @@ func TestUpdateNotice_InstallOnlyOnClickRestartOfferAndErrors(t *testing.T) {
 		h.at(0)
 		h.ui.updateNotice.installBtn.Click()
 		h.at(time.Second)
-		noticeWaitFor(t, func() bool { return !h.ui.updateDownloading() })
+		h.waitFor(func() bool {
+			return !h.ui.updateDownloading() && h.ui.updateNotice.installed && !h.ui.updateNotice.installing
+		})
 		h.at(2 * time.Second)
 		if !h.ui.updateNotice.installed {
 			t.Fatal("install did not complete")
@@ -627,7 +661,9 @@ func TestUpdateNotice_InstallOnlyOnClickRestartOfferAndErrors(t *testing.T) {
 		n := &h.ui.updateNotice
 		n.installBtn.Click()
 		h.at(time.Second)
-		noticeWaitFor(t, func() bool { return !h.ui.updateDownloading() })
+		h.waitFor(func() bool {
+			return !h.ui.updateDownloading() && !n.installing && h.ui.toastText == h.ui.t("toast.updateFailed")
+		})
 		h.at(2 * time.Second)
 		if n.installed || n.installing || n.phase != updateNoticeVisible {
 			t.Fatalf("failed install state wrong: installed=%v installing=%v phase=%v", n.installed, n.installing, n.phase)
@@ -655,7 +691,7 @@ func TestUpdateNotice_InstallOnlyOnClickRestartOfferAndErrors(t *testing.T) {
 		nm.setErr(nil)
 		n.installBtn.Click()
 		h.at(3 * time.Second)
-		noticeWaitFor(t, func() bool { return !h.ui.updateDownloading() })
+		h.waitFor(func() bool { return !h.ui.updateDownloading() && n.installed && !n.installing })
 		h.at(4 * time.Second)
 		if !n.installed || n.installing || nm.callCount() != 2 {
 			t.Fatalf("retry did not complete: installed=%v installing=%v calls=%d", n.installed, n.installing, nm.callCount())
@@ -755,7 +791,7 @@ func TestUpdateNotice_PointerClicksInstallButton(t *testing.T) {
 	}
 	h.clickRect(n.installRect)
 	noticeWaitFor(t, func() bool { return nm.callCount() == 1 })
-	noticeWaitFor(t, func() bool { return !h.ui.updateDownloading() })
+	h.waitFor(func() bool { return !h.ui.updateDownloading() && n.installed && !n.installing })
 	h.at(time.Second)
 	if !n.installed {
 		t.Fatalf("pointer install click did not reach verified download flow: installed=%v calls=%d", n.installed, nm.callCount())
@@ -973,7 +1009,9 @@ func TestUpdateNotice_LoopbackBackgroundCheckAndVerifiedInstall(t *testing.T) {
 		}
 		n.installBtn.Click()
 		frame()
-		noticeWaitFor(t, func() bool { return !ui.updateDownloading() })
+		noticeWaitFrames(t, frame, func() bool {
+			return !ui.updateDownloading() && n.installed && !n.installing
+		})
 		now = now.Add(time.Second)
 		frame()
 		frame()
@@ -1042,7 +1080,9 @@ func TestUpdateNotice_LoopbackBackgroundCheckAndVerifiedInstall(t *testing.T) {
 		}
 		n.installBtn.Click()
 		frame()
-		noticeWaitFor(t, func() bool { return !ui.updateDownloading() })
+		noticeWaitFrames(t, frame, func() bool {
+			return !ui.updateDownloading() && !n.installing && ui.toastText == ui.t("toast.updateFailed")
+		})
 		now = now.Add(time.Second)
 		frame()
 		frame()

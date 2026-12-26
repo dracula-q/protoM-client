@@ -25,10 +25,10 @@ import (
 	"testing"
 	"time"
 
-	config "github.com/dracula-q/protoM/apis/profile"
-	"github.com/dracula-q/protoM/apis/testkit"
 	"github.com/dracula-q/protoM-client/core"
 	"github.com/dracula-q/protoM-client/internal/profiles"
+	config "github.com/dracula-q/protoM/apis/profile"
+	"github.com/dracula-q/protoM/apis/testkit"
 )
 
 func makeTestLink(name, server string, uid [8]byte, psk, sec [32]byte) config.Link {
@@ -646,7 +646,18 @@ func TestEndToEndRealServerSOCKS5HTTPProbeDiagnoseCountersAndRedaction(t *testin
 		t.Fatalf("SOCKS5 echo mismatch: got %d bytes, want %d", len(got1), len(payload1))
 	}
 
+	// Transport TX/RX accounting is updated by the mux I/O goroutines when the
+	// frames leave/arrive, so the final TX frame can still be in flight when
+	// the echo returns. Observe the converged snapshot with a finite deadline.
 	snap1 := eng.Snapshot()
+	waitForCondition(3*time.Second, func() bool {
+		snap1 = eng.Snapshot()
+		c := snap1.Counters
+		return c.PayloadTxBytes >= int64(len(payload1)) &&
+			c.PayloadRxBytes >= int64(len(payload1)) &&
+			c.TransportTxBytes >= c.PayloadTxBytes &&
+			c.TransportRxBytes >= c.PayloadRxBytes
+	})
 	if snap1.Counters.PayloadTxBytes < int64(len(payload1)) || snap1.Counters.PayloadRxBytes < int64(len(payload1)) {
 		t.Fatalf("SOCKS5 payload counters too low: tx=%d rx=%d want>=%d", snap1.Counters.PayloadTxBytes, snap1.Counters.PayloadRxBytes, len(payload1))
 	}
@@ -684,6 +695,13 @@ func TestEndToEndRealServerSOCKS5HTTPProbeDiagnoseCountersAndRedaction(t *testin
 	}
 
 	snap2 := eng.Snapshot()
+	waitForCondition(3*time.Second, func() bool {
+		snap2 = eng.Snapshot()
+		return snap2.Counters.PayloadTxBytes > snap1.Counters.PayloadTxBytes &&
+			snap2.Counters.PayloadRxBytes > snap1.Counters.PayloadRxBytes &&
+			snap2.Counters.TransportTxBytes > snap1.Counters.TransportTxBytes &&
+			snap2.Counters.TransportRxBytes > snap1.Counters.TransportRxBytes
+	})
 	if snap2.Counters.PayloadTxBytes <= snap1.Counters.PayloadTxBytes || snap2.Counters.PayloadRxBytes <= snap1.Counters.PayloadRxBytes {
 		t.Fatalf("payload counters did not increase monotonically: snap1=(%d,%d) snap2=(%d,%d)",
 			snap1.Counters.PayloadTxBytes, snap1.Counters.PayloadRxBytes,
@@ -705,6 +723,10 @@ func TestEndToEndRealServerSOCKS5HTTPProbeDiagnoseCountersAndRedaction(t *testin
 		t.Fatalf("UDP echo mismatch: got %q, want %q", udpGot, udpMsg)
 	}
 	snap3 := eng.Snapshot()
+	waitForCondition(3*time.Second, func() bool {
+		snap3 = eng.Snapshot()
+		return snap3.Counters.DirectUDPTxBytes > 0 && snap3.Counters.DirectUDPRxBytes > 0
+	})
 	if snap3.Counters.DirectUDPTxBytes <= 0 || snap3.Counters.DirectUDPRxBytes <= 0 {
 		t.Fatalf("expected direct UDP counters > 0, got tx=%d rx=%d", snap3.Counters.DirectUDPTxBytes, snap3.Counters.DirectUDPRxBytes)
 	}

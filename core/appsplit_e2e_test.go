@@ -19,9 +19,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dracula-q/protoM-client/core"
 	config "github.com/dracula-q/protoM/apis/profile"
 	"github.com/dracula-q/protoM/apis/testkit"
-	"github.com/dracula-q/protoM-client/core"
 )
 
 func startEchoTCPServer(t *testing.T) (*net.TCPAddr, *atomic.Int64) {
@@ -301,23 +301,33 @@ func TestEngine_AppSplit_ExcludeAndInclude_SOCKS5AndHTTPProxy(t *testing.T) {
 	}
 
 	// Verify ConnectionRecord.App & Outbound attribution in Engine.Connections().
-	var sawFFDirectTCP, sawFFDirectUDP, sawCurlProxyTCP, sawCurlProxyUDP bool
-	for _, rec := range eng.Connections() {
-		if rec.App == "/usr/lib/firefox/firefox" && rec.Outbound == "direct" && rec.Rule == "App Split Exclude" {
-			if rec.Network == "tcp" {
-				sawFFDirectTCP = true
-			} else if rec.Network == "udp" {
-				sawFFDirectUDP = true
+	// Balanced UDP records get their confirmed exit just after the datagram is
+	// sent, so observe the attribution with a finite deadline instead of
+	// assuming the echo reply implies the post-Send update already ran.
+	readExcludeAttribution := func() (ffTCP, ffUDP, curlTCP, curlUDP bool) {
+		for _, rec := range eng.Connections() {
+			if rec.App == "/usr/lib/firefox/firefox" && rec.Outbound == "direct" && rec.Rule == "App Split Exclude" {
+				if rec.Network == "tcp" {
+					ffTCP = true
+				} else if rec.Network == "udp" {
+					ffUDP = true
+				}
+			}
+			if rec.App == "/usr/bin/curl" && rec.Outbound == "ExitA" {
+				if rec.Network == "tcp" {
+					curlTCP = true
+				} else if rec.Network == "udp" {
+					curlUDP = true
+				}
 			}
 		}
-		if rec.App == "/usr/bin/curl" && rec.Outbound == "ExitA" {
-			if rec.Network == "tcp" {
-				sawCurlProxyTCP = true
-			} else if rec.Network == "udp" {
-				sawCurlProxyUDP = true
-			}
-		}
+		return
 	}
+	var sawFFDirectTCP, sawFFDirectUDP, sawCurlProxyTCP, sawCurlProxyUDP bool
+	waitForCondition(3*time.Second, func() bool {
+		sawFFDirectTCP, sawFFDirectUDP, sawCurlProxyTCP, sawCurlProxyUDP = readExcludeAttribution()
+		return sawFFDirectTCP && sawFFDirectUDP && sawCurlProxyTCP && sawCurlProxyUDP
+	})
 	if !sawFFDirectTCP || !sawFFDirectUDP || !sawCurlProxyTCP || !sawCurlProxyUDP {
 		t.Fatalf("missing App attribution in Exclude connections (ffTCP=%t ffUDP=%t curlTCP=%t curlUDP=%t): %+v",
 			sawFFDirectTCP, sawFFDirectUDP, sawCurlProxyTCP, sawCurlProxyUDP, eng.Connections())
@@ -384,15 +394,22 @@ func TestEngine_AppSplit_ExcludeAndInclude_SOCKS5AndHTTPProxy(t *testing.T) {
 		t.Fatalf("non-included notepad.exe must go Direct, got direct dials=%d", directDialCount.Load())
 	}
 
-	var sawTGProxy, sawNoteDirect bool
-	for _, rec := range engInc.Connections() {
-		if strings.Contains(strings.ToLower(rec.App), "telegram.exe") && rec.Outbound == "ExitA" {
-			sawTGProxy = true
+	readIncludeAttribution := func() (tgProxy, noteDirect bool) {
+		for _, rec := range engInc.Connections() {
+			if strings.Contains(strings.ToLower(rec.App), "telegram.exe") && rec.Outbound == "ExitA" {
+				tgProxy = true
+			}
+			if strings.Contains(strings.ToLower(rec.App), "notepad.exe") && rec.Outbound == "direct" {
+				noteDirect = true
+			}
 		}
-		if strings.Contains(strings.ToLower(rec.App), "notepad.exe") && rec.Outbound == "direct" {
-			sawNoteDirect = true
-		}
+		return
 	}
+	var sawTGProxy, sawNoteDirect bool
+	waitForCondition(3*time.Second, func() bool {
+		sawTGProxy, sawNoteDirect = readIncludeAttribution()
+		return sawTGProxy && sawNoteDirect
+	})
 	if !sawTGProxy || !sawNoteDirect {
 		t.Fatalf("missing App attribution in Include connections (tg=%t note=%t): %+v", sawTGProxy, sawNoteDirect, engInc.Connections())
 	}
@@ -464,13 +481,30 @@ func TestEngine_DesktopDefaultProcessResolver_RealLinuxProcess(t *testing.T) {
 	}
 
 	sawSelf := false
-	for _, rec := range eng.Connections() {
-		if rec.Outbound == "direct" && rec.Rule == "Exclude Test Binary" && strings.HasSuffix(rec.App, exeBase) {
-			sawSelf = true
-			break
+	waitForCondition(3*time.Second, func() bool {
+		sawSelf = false
+		for _, rec := range eng.Connections() {
+			if rec.Outbound == "direct" && rec.Rule == "Exclude Test Binary" && strings.HasSuffix(rec.App, exeBase) {
+				sawSelf = true
+				break
+			}
 		}
-	}
+		return sawSelf
+	})
 	if !sawSelf {
 		t.Fatalf("expected live ConnectionRecord.App ending with %q, got %+v", exeBase, eng.Connections())
+	}
+}
+
+func waitForCondition(timeout time.Duration, cond func() bool) bool {
+	deadline := time.Now().Add(timeout)
+	for {
+		if cond() {
+			return true
+		}
+		if time.Now().After(deadline) {
+			return false
+		}
+		time.Sleep(5 * time.Millisecond)
 	}
 }

@@ -1040,11 +1040,37 @@ func (s *Server) serveAssociate(conn net.Conn, requestedPort uint16) {
 		return sock, nil
 	}
 
+	// On control-connection close, let an in-flight balanced Send finish its
+	// route attribution before the deferred teardown closes the UDP trackers.
+	// The wait is bounded so a stalled socket write cannot hang teardown.
+	var (
+		udpSendMu  sync.Mutex
+		udpClosing atomic.Bool
+	)
+	defer func() {
+		udpClosing.Store(true)
+		done := make(chan struct{})
+		go func() {
+			udpSendMu.Lock()
+			udpSendMu.Unlock()
+			close(done)
+		}()
+		timer := time.NewTimer(time.Second)
+		defer timer.Stop()
+		select {
+		case <-done:
+		case <-timer.C:
+		}
+	}()
+
 	go func() {
 		buf := make([]byte, 65535)
 		for {
 			n, from, err := relay.ReadFromUDP(buf)
 			if err != nil {
+				return
+			}
+			if udpClosing.Load() {
 				return
 			}
 			if !from.IP.Equal(clientIP) || (requestedPort != 0 && from.Port != int(requestedPort)) {
@@ -1126,6 +1152,11 @@ func (s *Server) serveAssociate(conn net.Conn, requestedPort uint16) {
 				}
 				continue
 			}
+			udpSendMu.Lock()
+			if udpClosing.Load() {
+				udpSendMu.Unlock()
+				return
+			}
 			outbound := ""
 			if attrAssoc != nil {
 				outbound = attrAssoc.ServerForDest(dst)
@@ -1145,6 +1176,7 @@ func (s *Server) serveAssociate(conn net.Conn, requestedPort uint16) {
 					tr.AddBytes(int64(len(body)), 0)
 				}
 			}
+			udpSendMu.Unlock()
 		}
 	}()
 
