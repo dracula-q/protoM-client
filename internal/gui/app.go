@@ -149,16 +149,21 @@ type UI struct {
 
 	// Async state protected by asyncMu (mutated from background goroutines,
 	// copied during Frame layout).
-	asyncMu      sync.Mutex
-	serverProbes map[string]map[int]serverProbeObs // profileID -> serverIndex -> obs
-	diagRunning  bool
-	diagCancel   context.CancelFunc
-	diagStep     int
-	diagTotal    int
-	diagStepName string
-	diagLines    []diagLine
-	diagRawCopy  string
-	pendingToast string
+	asyncMu        sync.Mutex
+	serverProbes   map[string]map[int]serverProbeObs // profileID -> serverIndex -> obs
+	diagRunning    bool
+	diagCancel     context.CancelFunc
+	diagStep       int
+	diagTotal      int
+	diagStepName   string
+	diagLines      []diagLine
+	diagRawCopy    string
+	diagStages     []diagStageEntry
+	diagOutcome    diagOutcome
+	diagStartedAt  time.Time
+	diagFinishedAt time.Time
+	diagElapsedMs  int64
+	pendingToast   string
 
 	// Sheet state & animation.
 	activeSheet   SheetID
@@ -919,12 +924,13 @@ func (u *UI) processGlobalInput(gtx layout.Context) {
 						u.serversPage.importLastText = txt
 						u.serversPage.importFromClip = true
 						u.evaluateImportEditorText(data, true)
-					} else if u.nav.active == PageRoutes && u.routesPage.tab == routesTabSets {
+					} else if u.nav.active == PageRoutes && u.routesPage.tab == routesTabLists {
 						cur := u.routesPage.setLinesEd.Text()
 						if cur != "" && !strings.HasSuffix(cur, "\n") {
 							cur += "\n"
 						}
 						u.routesPage.setLinesEd.SetText(cur + string(bytes.TrimSpace(data)))
+						u.routesPage.setDetailsOpen = true
 					} else {
 						u.LoadImportBuffer(data, true)
 					}
@@ -1014,10 +1020,6 @@ func (u *UI) handleKeyPress(gtx layout.Context, e key.Event) {
 		}
 		if u.routesPage.openMatchRowID != "" || u.routesPage.openTargetRowID != "" || u.routesPage.openCatchAllMenu {
 			u.closeRoutesDropdowns()
-			return
-		}
-		if u.profilesPage.ruleSetMenuOpen {
-			u.profilesPage.ruleSetMenuOpen = false
 			return
 		}
 		if u.dock != nil && u.dock.Dragging {
@@ -2455,12 +2457,26 @@ func (u *UI) SeedProbeResult(profileID string, serverIndex int, reachable, cooli
 // deterministic visual rendering tests.
 func (u *UI) SeedDiagnoseReport(step, total int, stepName string, res core.DiagnoseResult) {
 	lines, raw := u.loc.formatDiagnoseLines(res, false)
+	stages := stagesFromResult(res, false, u.loc)
+	var elapsed int64
+	if len(stages) > 0 {
+		elapsed = stages[len(stages)-1].DurationMs
+	}
+	now := time.Now()
 	u.asyncMu.Lock()
 	u.diagStep = step
 	u.diagTotal = total
 	u.diagStepName = stepName
 	u.diagLines = lines
 	u.diagRawCopy = raw
+	u.diagStages = stages
+	u.diagOutcome = diagOutcomeOK
+	if !res.Connected || res.Cut {
+		u.diagOutcome = diagOutcomeFailed
+	}
+	u.diagStartedAt = now.Add(-time.Duration(elapsed) * time.Millisecond)
+	u.diagFinishedAt = now
+	u.diagElapsedMs = elapsed
 	u.asyncMu.Unlock()
 }
 

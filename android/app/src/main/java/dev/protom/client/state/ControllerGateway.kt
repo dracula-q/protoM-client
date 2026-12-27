@@ -1075,15 +1075,24 @@ object MobileJsonParser {
             ?: return DiagnoseResultUi(0, "", false, 0L, 0.0, "", "Invalid diagnose response")
         val err = Formatters.sanitizeText(obj.optString("error"))
         val cancelled = err.lowercase().contains("cancel")
+        val throughput = obj.optDouble("throughput_mib_s", 0.0)
+            .takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
         return DiagnoseResultUi(
             serverIndex = obj.optInt("server_index", 0),
             serverName = Formatters.sanitizeText(obj.optString("server_name")),
             connected = obj.optBoolean("connected", false),
-            handshakeMs = obj.optLong("handshake_ms", 0L),
-            throughputMibS = obj.optDouble("throughput_mib_s", 0.0),
+            handshakeMs = obj.optLong("handshake_ms", 0L).coerceAtLeast(0L),
+            throughputMibS = throughput,
             report = Formatters.sanitizeText(obj.optString("report")),
             error = err,
             cancelled = cancelled,
+            cut = obj.optBoolean("cut", false),
+            cutDownload = obj.optLong("cut_download", 0L).coerceAtLeast(0L),
+            cutUpload = obj.optLong("cut_upload", 0L).coerceAtLeast(0L),
+            udpDirect = obj.optBoolean("udp_direct", false),
+            udpAnswered = obj.optInt("udp_answered", 0).coerceAtLeast(0),
+            udpSent = obj.optInt("udp_sent", 0).coerceAtLeast(0),
+            udpRttMs = (obj.optLong("udp_rtt_ns", 0L) / 1_000_000L).coerceAtLeast(0L),
         )
     }
 
@@ -1111,6 +1120,7 @@ object MobileJsonParser {
             startOnBoot = obj.optBoolean("autostart", false),
             autoConnect = obj.optBoolean("auto_connect", false),
             killSwitch = obj.optBoolean("kill_switch", false),
+            mtu = MtuRules.sanitize(obj.optInt("mtu", MtuRules.DEFAULT)),
             language = BootPreferences.normalizeLanguageCode(obj.optString("language", "auto")),
             theme = BootPreferences.normalizeTheme(obj.optString("theme", "dark")),
             splitTunnel = split,

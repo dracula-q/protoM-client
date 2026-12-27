@@ -242,7 +242,7 @@ func (c *Controller) ProbeServerJSON(serverID string) string {
 	ctx, cancel := context.WithTimeout(context.Background(), defaultProbeTimeout)
 	defer cancel()
 
-	hooks := buildSocketHooks(c.bridge, nil)
+	hooks := buildSocketHooksWithPolicy(c.bridge, nil, c.vpnProtectionRequired)
 	res, _ := c.engine.Probe(ctx, cfg, 0, hooks)
 	res.ServerName = profiles.SanitizeText(loaded.Meta.Name)
 	res.Error = profiles.SanitizeText(res.Error)
@@ -1302,16 +1302,34 @@ func (c *Controller) ApplyRemoteRuleSetUpdateJSON(ruleSetID, remoteURL string) s
 	if containsRedactedMarker(overrideURL) {
 		overrideURL = ""
 	}
-	prev, _, err := ps.PreviewRemoteRuleSetWithOptions(ctx, cleanID, overrideURL, profiles.RemoteRuleSetFetchOptions{
-		HTTPClient: hc,
-		Mirror:     c.GetRuleSetMirror(),
-	})
-	if err != nil {
-		return mustMarshalJSON(mobileRuleSetOpResult{OK: false, Error: profiles.RedactError(err)})
-	}
-	saved, err := ps.ApplyRemoteRuleSetUpdate(prev)
-	if err != nil {
-		return mustMarshalJSON(mobileRuleSetOpResult{OK: false, Error: profiles.RedactError(err)})
+	var saved profiles.RuleSet
+	if cleanID != "" && overrideURL == "" {
+		// The normal Update action uses the shared update path, which records
+		// LastError while preserving the last known-good rule data on failure.
+		var err error
+		saved, _, err = ps.UpdateRemoteRuleSetWithOptions(ctx, cleanID, profiles.RemoteRuleSetFetchOptions{
+			HTTPClient: hc,
+			Mirror:     c.GetRuleSetMirror(),
+		})
+		if err != nil {
+			return mustMarshalJSON(mobileRuleSetOpResult{OK: false, Error: profiles.RedactError(err)})
+		}
+	} else {
+		prev, _, err := ps.PreviewRemoteRuleSetWithOptions(ctx, cleanID, overrideURL, profiles.RemoteRuleSetFetchOptions{
+			HTTPClient: hc,
+			Mirror:     c.GetRuleSetMirror(),
+		})
+		if err != nil {
+			errText := profiles.RedactError(err)
+			recordRemoteRuleSetFailure(ps, cleanID, errText)
+			return mustMarshalJSON(mobileRuleSetOpResult{OK: false, Error: errText})
+		}
+		saved, err = ps.ApplyRemoteRuleSetUpdate(prev)
+		if err != nil {
+			errText := profiles.RedactError(err)
+			recordRemoteRuleSetFailure(ps, cleanID, errText)
+			return mustMarshalJSON(mobileRuleSetOpResult{OK: false, Error: errText})
+		}
 	}
 	impact := ps.InspectRuleSetImpact(saved.ID)
 	names := make([]string, 0, len(impact.Profiles))
@@ -1324,6 +1342,22 @@ func (c *Controller) ApplyRemoteRuleSetUpdateJSON(ruleSetID, remoteURL string) s
 		RuleSet:          &item,
 		AffectedProfiles: names,
 	})
+}
+
+// recordRemoteRuleSetFailure stores the sanitized failure reason on an existing
+// RuleSet without touching its last known-good entries. Used for custom-URL
+// update failures that do not flow through Store.UpdateRemoteRuleSetWithOptions.
+func recordRemoteRuleSetFailure(ps *profiles.Store, ruleSetID, sanitizedErr string) {
+	id := strings.TrimSpace(ruleSetID)
+	if ps == nil || id == "" {
+		return
+	}
+	existing, err := ps.GetRuleSet(id)
+	if err != nil {
+		return
+	}
+	existing.LastError = profiles.SanitizeText(strings.TrimSpace(sanitizedErr))
+	_, _ = ps.UpsertRuleSet(existing)
 }
 
 // SetProfileRoutingJSON atomically updates ONLY the ordered routing rules for profileID,

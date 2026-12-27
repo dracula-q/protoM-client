@@ -10,4 +10,8 @@
     <string name="action_allow_vpn">Разрешить</string>
     <string name="update_skipped">Пропущено</string>
     <string name="update_error">Ошибка: %1$s</string>
+    <string name="setting_mtu_title">MTU туннеля</string>
+    <string name="setting_mtu_caption">По умолчанию 1500, диапазон %1$d–%2$d байт. Применяется к VPN-интерфейсу и сетевому стеку при следующем подключении.</string>
+    <string name="setting_mtu_active_caption">По умолчанию 1500, диапазон %1$d–%2$d байт. Текущий сеанс сохраняет прежний MTU до переподключения.</string>
+    <string name="setting_mtu_invalid">Введите целое число от %1$d до %2$d.</string>
 </resources>

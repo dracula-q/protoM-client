@@ -137,6 +137,9 @@ class MainActivityViewModel : ViewModel() {
         override fun routingPendingReconnect(): String = cur().routingPendingReconnect()
         override fun throneIndexUpdated(country: String): String = cur().throneIndexUpdated(country)
         override fun ruleSetDuplicated(): String = cur().ruleSetDuplicated()
+        override fun mtuSaved(): String = cur().mtuSaved()
+        override fun mtuInvalid(): String = cur().mtuInvalid()
+        override fun mtuSaveFailed(): String = cur().mtuSaveFailed()
     }
 
     private val gateway = MobileControllerGateway(
@@ -368,6 +371,9 @@ class MainActivity : ComponentActivity() {
             override fun routingPendingReconnect(): String = getString(R.string.toast_routing_pending_reconnect)
             override fun throneIndexUpdated(country: String): String = getString(R.string.toast_throne_index_updated, country)
             override fun ruleSetDuplicated(): String = getString(R.string.toast_ruleset_duplicated)
+            override fun mtuSaved(): String = getString(R.string.toast_mtu_saved)
+            override fun mtuInvalid(): String = getString(R.string.toast_mtu_invalid)
+            override fun mtuSaveFailed(): String = getString(R.string.toast_mtu_save_failed)
         }
 
         hostBridge = object : MainActivityViewModel.HostBridge {

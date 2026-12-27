@@ -12,6 +12,7 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -357,6 +358,12 @@ class OverviewHomeRegressionTest {
         assertEquals(AppSection.MORE, state.activeSection)
         composeRule.waitForIdle()
 
+        // More is a compact list of all remaining sections, including Profiles and Servers.
+        composeRule.onNodeWithText(context.getString(R.string.nav_profiles)).assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.nav_servers)).assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.settings_tab_subscriptions)).assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.diag_title)).assertIsDisplayed()
+
         composeRule.onNodeWithText(context.getString(R.string.settings_title)).performClick()
         assertEquals(MorePage.SETTINGS, state.activeMorePage)
         composeRule.waitForIdle()
@@ -405,8 +412,6 @@ class OverviewHomeRegressionTest {
         val rootBounds = composeRule.onRoot().fetchSemanticsNode().boundsInRoot
         val labels = listOf(
             R.string.nav_overview,
-            R.string.nav_profiles,
-            R.string.nav_servers,
             R.string.nav_rules,
             R.string.nav_more,
         ).map { context.getString(it) }
@@ -448,5 +453,63 @@ class OverviewHomeRegressionTest {
         composeRule.onNodeWithText(logsLabel).performScrollTo().performClick()
         composeRule.onNodeWithText(logsLabel).assertIsSelected()
         assertEquals(OverviewMonitorTab.LOGS, state.activeOverviewTab)
+    }
+
+    @Test
+    fun narrowPhoneBottomNavShowsThreeTabsAndTwoLineRoutingRulesLabel() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        var state by mutableStateOf(sampleState(section = AppSection.OVERVIEW))
+
+        composeRule.setContent {
+            ProtomTheme(theme = state.settings.theme) {
+                Box(modifier = Modifier.size(width = 320.dp, height = 640.dp)) {
+                    ProtomAppShell(
+                        uiState = state,
+                        overviewCallbacks = overviewCallbacks(),
+                        profilesCallbacks = profilesCallbacks(),
+                        serversCallbacks = serversCallbacks(),
+                        routesCallbacks = routesCallbacks(),
+                        settingsActions = settingsActions(),
+                        diagnosticsActions = diagnosticsActions(),
+                        onSelectSection = { section -> state = state.copy(activeSection = section) },
+                        onSelectMorePage = { page -> state = state.copy(activeMorePage = page) },
+                        onHandleBack = { false },
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        val rootBounds = composeRule.onRoot().fetchSemanticsNode().boundsInRoot
+        val overviewLabel = context.getString(R.string.nav_overview)
+        val rulesLabel = context.getString(R.string.nav_rules)
+        val moreLabel = context.getString(R.string.nav_more)
+        listOf(overviewLabel, rulesLabel, moreLabel).forEach { label ->
+            val node = composeRule.onNodeWithText(label)
+            node.assertIsDisplayed()
+            val bounds = node.fetchSemanticsNode().boundsInRoot
+            assertTrue("$label clipped: $bounds", bounds.left >= 0f && bounds.right <= rootBounds.right + 0.5f)
+            assertTrue("$label clipped: $bounds", bounds.top >= 0f && bounds.bottom <= rootBounds.bottom + 0.5f)
+        }
+        // Only three tabs; Profiles/Servers are not duplicated in the bottom bar.
+        composeRule.onAllNodesWithText(context.getString(R.string.nav_profiles)).assertCountEquals(0)
+        composeRule.onAllNodesWithText(context.getString(R.string.nav_servers)).assertCountEquals(0)
+
+        // More contains Profiles/Servers; opening one keeps the More indicator active,
+        // and the on-screen Back arrow returns to the More list.
+        composeRule.onNodeWithText(moreLabel).performClick()
+        composeRule.onNodeWithText(context.getString(R.string.nav_profiles)).assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.nav_profiles)).performClick()
+        assertEquals(AppSection.PROFILES, state.activeSection)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("nav_tab_more").assertIsSelected()
+        composeRule.onNodeWithTag("profile_list_back").performClick()
+        assertEquals(AppSection.MORE, state.activeSection)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("nav_tab_more").assertIsSelected()
+        composeRule.onNodeWithText(context.getString(R.string.nav_rules)).performClick()
+        assertEquals(AppSection.RULES, state.activeSection)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("nav_tab_rules").assertIsSelected()
     }
 }

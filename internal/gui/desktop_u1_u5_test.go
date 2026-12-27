@@ -25,12 +25,12 @@ import (
 	"gioui.org/unit"
 	"gioui.org/widget"
 
-	config "github.com/dracula-q/protoM/apis/profile"
 	"github.com/dracula-q/protoM-client/core"
 	"github.com/dracula-q/protoM-client/internal/desktopshared"
 	"github.com/dracula-q/protoM-client/internal/gui/theme"
 	"github.com/dracula-q/protoM-client/internal/platform"
 	"github.com/dracula-q/protoM-client/internal/profiles"
+	config "github.com/dracula-q/protoM/apis/profile"
 )
 
 // =============================================================================
@@ -104,15 +104,16 @@ func TestU1_SubscriptionsAndIconLabelMeasurement(t *testing.T) {
 		}
 	}
 
-	// Verify clicking Subscriptions button on Servers -> Sources navigates cleanly to PageSubscriptions.
+	// Verify clicking Subscriptions button on Servers navigates cleanly to PageSubscriptions
+	// (subscription sources were moved out of Servers into the Subscriptions page).
 	ui.SetLanguageSetting(LangSettingRU)
 	ui.Navigate(PageServers)
-	ui.serversPage.tab = serversTabSources
+	ui.serversPage.tab = serversTabLibrary
 	_ = layoutFrame(ui, 1280, 800, 1.0)
 	ui.serversPage.openSubsBtn.Click()
 	_ = layoutFrame(ui, 1280, 800, 1.0)
 	if ui.ActivePage() != PageSubscriptions {
-		t.Fatalf("clicking Subscriptions button on Sources tab: ActivePage=%v, want PageSubscriptions", ui.ActivePage())
+		t.Fatalf("clicking Subscriptions button on Servers tab: ActivePage=%v, want PageSubscriptions", ui.ActivePage())
 	}
 }
 
@@ -188,10 +189,10 @@ func (s *slowImportMockBackend) ImportBundleContext(ctx context.Context, raw []b
 	}, nil
 }
 
-func (s *slowImportMockBackend) Connections() []core.ConnectionRecord      { return nil }
-func (s *slowImportMockBackend) ListServers() []profiles.ServerMeta        { return nil }
-func (s *slowImportMockBackend) UpdateServerName(string, string) error     { return nil }
-func (s *slowImportMockBackend) DuplicateServer(string, string) error      { return nil }
+func (s *slowImportMockBackend) Connections() []core.ConnectionRecord                    { return nil }
+func (s *slowImportMockBackend) ListServers() []profiles.ServerMeta                      { return nil }
+func (s *slowImportMockBackend) UpdateServerName(string, string) error                   { return nil }
+func (s *slowImportMockBackend) DuplicateServer(string, string) error                    { return nil }
 func (s *slowImportMockBackend) DeleteServer(string, profiles.DeleteServerOptions) error { return nil }
 func (s *slowImportMockBackend) InspectServerImpact(id string) profiles.ServerImpact {
 	return profiles.ServerImpact{ServerID: id}
@@ -455,13 +456,13 @@ func TestU3_FirstFrameTabSelectionZeroLag(t *testing.T) {
 	}
 
 	// 2. Full-page single-click first-frame test across Routes, Servers, Settings, and Dock tabs!
-	// Routes: Server selection -> Rule sets (contextual "+ Create set" button & tab switch on Frame #1).
+	// Routes: Personal rules -> Domains & sets (contextual "+ Create set" button & tab switch on Frame #1).
 	ui.Navigate(PageRoutes)
-	ui.routesPage.tab = routesTabServer
+	ui.routesPage.tab = routesTabRules
 	_ = layoutFrame(ui, 1280, 800, 1.0)
-	ui.routesPage.tabBtns[routesTabSets].Click()
+	ui.routesPage.tabBtns[routesTabLists].Click()
 	_ = layoutFrame(ui, 1280, 800, 1.0)
-	if ui.routesPage.tab != routesTabSets {
+	if ui.routesPage.tab != routesTabLists {
 		t.Fatalf("Routes tab did not switch on frame #1: got %v", ui.routesPage.tab)
 	}
 	// Rapid back-and-forth without waiting for telemetry.
@@ -471,14 +472,17 @@ func TestU3_FirstFrameTabSelectionZeroLag(t *testing.T) {
 		t.Fatalf("Routes tab did not switch to Apps on frame #1: got %v", ui.routesPage.tab)
 	}
 
-	// Servers: Library -> Sources on Frame #1.
+	// Servers: Library -> Add on Frame #1 (Sources sub-tab removed; subscriptions live on their own page).
+	if serversTabCount != 2 {
+		t.Fatalf("expected exactly Library and Add server tabs, got count %d", serversTabCount)
+	}
 	ui.Navigate(PageServers)
 	ui.serversPage.tab = serversTabLibrary
 	_ = layoutFrame(ui, 1280, 800, 1.0)
-	ui.serversPage.tabBtns[serversTabSources].Click()
+	ui.serversPage.tabBtns[serversTabAdd].Click()
 	_ = layoutFrame(ui, 1280, 800, 1.0)
-	if ui.serversPage.tab != serversTabSources {
-		t.Fatalf("Servers tab did not switch to Sources on frame #1: got %v", ui.serversPage.tab)
+	if ui.serversPage.tab != serversTabAdd {
+		t.Fatalf("Servers tab did not switch to Add on frame #1: got %v", ui.serversPage.tab)
 	}
 
 	// Settings: General -> About on Frame #1.
@@ -887,11 +891,11 @@ func TestDesktop_R1R4_RoutesAndConnectionsUI(t *testing.T) {
 		t.Fatalf("Profile A was mutated when editing Profile B: %+v", gotA)
 	}
 
-	// Render Routes page across all 4 tabs (including Catalog search) & Overview Connections with ProcessName.
+	// Render Routes page across all 3 tabs (including Catalog search) & Overview Connections with ProcessName.
 	ui.Navigate(PageRoutes)
-	for tab := routesTabServer; tab < routesTabCount; tab++ {
+	for tab := routesTabRules; tab < routesTabCount; tab++ {
 		ui.routesPage.tab = tab
-		if tab == routesTabSets {
+		if tab == routesTabLists {
 			ui.routesPage.catalogSearchEd.SetText("youtube")
 		}
 		_ = layoutFrame(ui, 1280, 800, 1.0)
@@ -1142,31 +1146,32 @@ func TestProfiles_FirstFrameCheckboxUnclippedAndServerDrag(t *testing.T) {
 		}
 	}
 
-	// 2. Stationary-mouse first-frame rule-set checkbox toggle in Profiles editor.
-	p := &ui.profilesPage
-	p.ruleSetMenuOpen = true
-	p.dirty = false
+	// 2. Stationary-mouse first-frame ready-set checkbox toggle on Routes -> Domains & sets.
+	// Profiles no longer duplicate routing checkboxes; one control lives in the combined page.
+	ui.Navigate(PageRoutes)
+	ui.routesPage.tab = routesTabLists
 	_ = layoutFrame(ui, 1440, 900, 1.0)
 	sets := ui.backendListRuleSets()
 	if len(sets) == 0 {
 		t.Fatal("expected demo rule sets")
 	}
 	targetRS := sets[0].ID
-	wasChecked := slices.Contains(p.ruleSetIDs, targetRS)
-	cb := ensureClickMap(p.ruleSetClicks, targetRS)
+	profBefore, _ := ui.activeRoutesProfile()
+	wasChecked := readyRuleStateForProfile(profBefore, targetRS).checked
+	cb := ensureClickMap(ui.routesPage.setCheckClicks, targetRS)
 	cb.Click()
 	// Single frame with NO mouse movement or telemetry wait must flip state immediately!
 	_ = layoutFrame(ui, 1440, 900, 1.0)
-	nowChecked := slices.Contains(p.ruleSetIDs, targetRS)
+	profAfter, _ := ui.activeRoutesProfile()
+	nowChecked := readyRuleStateForProfile(profAfter, targetRS).checked
 	if nowChecked == wasChecked {
 		t.Fatalf("first-frame stationary-mouse checkbox click did not flip ruleSet %q (still %v)", targetRS, nowChecked)
 	}
-	if !p.dirty {
-		t.Fatal("expected p.dirty=true immediately after rule-set checkbox toggle")
+	if ui.routesPage.setDetailsOpen {
+		t.Fatal("checkbox toggle must not expand details")
 	}
-
-	// 3. Smooth 6-dot drag-and-drop reordering of profile servers (and Escape cancel).
-	p.ruleSetMenuOpen = false
+	ui.Navigate(PageProfiles)
+	p := &ui.profilesPage
 	p.serverIDs = []string{"srv-ams", "srv-hel", "srv-fra"}
 	p.dirty = false
 	frame := mouseFrames(func(g layout.Context) {
@@ -1401,7 +1406,7 @@ func TestUXPolish_ClearAppsModesCleanProfilesEmptyRoutesAndElevationCancel(t *te
 	}
 
 	// 2. Verify empty Personal Rules guide + clean catch-all bar render cleanly at 1440x900 & 440x680 (RU & EN).
-	ui.routesPage.tab = routesTabServer
+	ui.routesPage.tab = routesTabRules
 	ui.routesPage.rules = nil
 	_ = layoutFrame(ui, 1440, 900, 1.0)
 	_ = layoutFrame(ui, 440, 680, 1.0)
@@ -1511,7 +1516,7 @@ func TestLiveUXBatch2_UnreachableNoOverlapBypassCopyAndNoFalseConflict(t *testin
 		t.Fatalf("RU catchAll(random) = %q, want Через VPN (случайный сервер)", got)
 	}
 	ui.Navigate(PageRoutes)
-	ui.routesPage.tab = routesTabBypass
+	ui.routesPage.tab = routesTabLists
 	_ = layoutFrame(ui, 1440, 900, 1.0)
 	ui.routesPage.bypassModeBtns[1].Click()
 	_ = layoutFrame(ui, 1440, 900, 1.0)
@@ -1590,7 +1595,7 @@ func TestLiveUXBatch2_UnreachableNoOverlapBypassCopyAndNoFalseConflict(t *testin
 	}
 }
 
-func TestProfiles_BypassRussiaCheckboxCreatesRuleSetLinkAndRoutesRegRuDirect(t *testing.T) {
+func TestCombinedReadySetToggleCreatesRuleSetLinkAndRoutesRegRuDirect(t *testing.T) {
 	lb, ps := newV3TestLiveBackend(t)
 
 	// Confirm built-in Bypass Russia starts globally disabled (R1 decoupled catalog).
@@ -1613,23 +1618,21 @@ func TestProfiles_BypassRussiaCheckboxCreatesRuleSetLinkAndRoutesRegRuDirect(t *
 		t.Fatalf("NewUI: %v", err)
 	}
 	ui.SetReducedMotion(true)
-	ui.Navigate(PageProfiles)
+	ui.Navigate(PageRoutes)
+	ui.routesPage.profileID = ps.ID
+	ui.routesPage.tab = routesTabLists
+	ui.syncRoutesSelection()
 	_ = layoutFrame(ui, 1440, 900, 1.0)
 
-	// Open rule-set checklist and check "Bypass Russia (GeoSite + GeoIP RU)" via real UI checkbox click.
-	ui.profilesPage.ruleSetMenuOpen = true
+	// Check "Bypass Russia (GeoSite + GeoIP RU)" via the real ready-set checkbox.
+	ensureClickMap(ui.routesPage.setCheckClicks, bypassRUID).Click()
 	_ = layoutFrame(ui, 1440, 900, 1.0)
-	cb := ensureClickMap(ui.profilesPage.ruleSetClicks, bypassRUID)
-	cb.Click()
-	_ = layoutFrame(ui, 1440, 900, 1.0)
-	if !slices.Contains(ui.profilesPage.ruleSetIDs, bypassRUID) {
-		t.Fatalf("checking %s did not add it to ruleSetIDs: %v", bypassRUID, ui.profilesPage.ruleSetIDs)
+	if ui.routesPage.setErr != "" {
+		t.Fatalf("ready-set toggle failed: %s", ui.routesPage.setErr)
 	}
-
-	// Save through Profiles editor.
-	ui.saveProfileDraft(testNow, lb.Snapshot())
-	if ui.profilesPage.draftErr != "" {
-		t.Fatalf("saveProfileDraft failed: %s", ui.profilesPage.draftErr)
+	profAfter, _ := ui.activeRoutesProfile()
+	if !readyRuleStateForProfile(profAfter, bypassRUID).checked {
+		t.Fatalf("checking %s did not enable it for the profile", bypassRUID)
 	}
 
 	// 1. Verify enabled ProfileRuleSetLink created on profile without mutating global RuleSet.Enabled.
@@ -1649,14 +1652,14 @@ func TestProfiles_BypassRussiaCheckboxCreatesRuleSetLinkAndRoutesRegRuDirect(t *
 	}
 	for _, rs := range lb.ListRuleSets() {
 		if rs.ID == bypassRUID && rs.Enabled {
-			t.Fatalf("Profiles save must NOT flip global %s.Enabled to true (R1)", bypassRUID)
+			t.Fatalf("ready-set toggle must NOT flip global %s.Enabled to true (R1)", bypassRUID)
 		}
 	}
 
 	// 2. Verify LiveBackend compiles Bypass Russia, reg.ru routes Direct, and routerNeedsDirectBypass == true!
 	cfg := lb.buildCoreRoutingConfig(meta, core.SplitTunnelConfig{})
 	if cfg == nil {
-		t.Fatal("buildCoreRoutingConfig returned nil after enabling Bypass Russia in Profiles")
+		t.Fatal("buildCoreRoutingConfig returned nil after enabling Bypass Russia")
 	}
 	router, err := core.NewRouter(*cfg)
 	if err != nil {
@@ -1670,7 +1673,7 @@ func TestProfiles_BypassRussiaCheckboxCreatesRuleSetLinkAndRoutesRegRuDirect(t *
 		t.Fatal("routerNeedsDirectBypass(router) = false, want true when Bypass Russia direct rules exist")
 	}
 
-	// 3. Verify existing per-link Action/ServerName configured on Routes survives a Profiles save!
+	// 3. Verify existing per-link Action/ServerName survives profile save and checkbox off/on.
 	customLink := []profiles.ProfileRuleSetLink{{
 		RuleSetID:  bypassRUID,
 		Enabled:    true,
@@ -1692,23 +1695,38 @@ func TestProfiles_BypassRussiaCheckboxCreatesRuleSetLinkAndRoutesRegRuDirect(t *
 		t.Fatalf("GetMeta after rename: %v", err)
 	}
 	if len(meta2.RuleSetLinks) != 1 || meta2.RuleSetLinks[0].Action != profiles.RouteActionDirect || meta2.RuleSetLinks[0].ServerName != "custom-keep" {
-		t.Fatalf("Profiles save clobbered per-link metadata: %+v", meta2.RuleSetLinks)
+		t.Fatalf("profile save clobbered per-link metadata: %+v", meta2.RuleSetLinks)
 	}
 
-	// 4. Uncheck Bypass Russia in Profiles & save -> clears RuleSetLinks and reg.ru no longer bypasses!
-	ui.profilesPage.ruleSetMenuOpen = true
+	// 4. Uncheck Bypass Russia in Routes -> Domains & sets -> routing no longer bypasses,
+	// disabled link metadata is preserved, and RuleSetIDs stay consistent.
 	_ = layoutFrame(ui, 1440, 900, 1.0)
-	ensureClickMap(ui.profilesPage.ruleSetClicks, bypassRUID).Click()
+	ensureClickMap(ui.routesPage.setCheckClicks, bypassRUID).Click()
 	_ = layoutFrame(ui, 1440, 900, 1.0)
-	ui.saveProfileDraft(testNow, lb.Snapshot())
-	if ui.profilesPage.draftErr != "" {
-		t.Fatalf("saveProfileDraft clear failed: %s", ui.profilesPage.draftErr)
+	if ui.routesPage.setErr != "" {
+		t.Fatalf("ready-set uncheck failed: %s", ui.routesPage.setErr)
 	}
 	meta3, err := lb.store.GetMeta(ps.ID)
 	if err != nil {
-		t.Fatalf("GetMeta after clear: %v", err)
+		t.Fatalf("GetMeta after uncheck: %v", err)
 	}
-	if len(meta3.RuleSetLinks) != 0 || len(meta3.RuleSetIDs) != 0 {
-		t.Fatalf("expected empty RuleSetLinks & RuleSetIDs after uncheck, got links=%+v ids=%+v", meta3.RuleSetLinks, meta3.RuleSetIDs)
+	if len(meta3.RuleSetIDs) != 0 {
+		t.Fatalf("expected empty RuleSetIDs after uncheck, got %+v", meta3.RuleSetIDs)
+	}
+	if len(meta3.RuleSetLinks) != 1 || meta3.RuleSetLinks[0].Enabled {
+		t.Fatalf("expected preserved disabled RuleSetLink after uncheck, got %+v", meta3.RuleSetLinks)
+	}
+	if meta3.RuleSetLinks[0].Action != profiles.RouteActionDirect || meta3.RuleSetLinks[0].ServerName != "custom-keep" {
+		t.Fatalf("uncheck clobbered per-link metadata: %+v", meta3.RuleSetLinks)
+	}
+	cfg3 := lb.buildCoreRoutingConfig(meta3, core.SplitTunnelConfig{})
+	if cfg3 != nil {
+		r3, rerr := core.NewRouter(*cfg3)
+		if rerr == nil {
+			dec3 := r3.Evaluate(core.RouteTarget{Network: "tcp", Host: "reg.ru"})
+			if dec3.Action == core.RouteActionDirect {
+				t.Fatalf("reg.ru still routes direct after uncheck: %+v", dec3)
+			}
+		}
 	}
 }

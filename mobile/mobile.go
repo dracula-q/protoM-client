@@ -349,6 +349,9 @@ func (c *Controller) RebindSecrets(secrets SecretBridge) error {
 			if prev.KillSwitch {
 				s.KillSwitch = true
 			}
+			if prev.MTU != 0 {
+				s.MTU = prev.MTU
+			}
 			if prev.Language != "" && prev.Language != settings.LangAuto {
 				s.Language = prev.Language
 			}
@@ -955,7 +958,9 @@ func (c *Controller) StartVPN(profileID string, tunFD int32, mtu int32, tunCIDR 
 	}
 
 	tracker := newSocketTracker()
-	hooks := buildSocketHooks(c.bridge, tracker)
+	// Active VPN transport sockets must always be protected; a missing
+	// platform bridge fails closed instead of silently leaving them unprotected.
+	hooks := buildSocketHooksWithPolicy(c.bridge, tracker, func() bool { return true })
 
 	tunHook := &mobileTunHook{
 		dev:        dev,
@@ -1252,11 +1257,31 @@ func (c *Controller) Probe(profileID string, serverIndex int32) string {
 	ctx, cancel := context.WithTimeout(context.Background(), defaultProbeTimeout)
 	defer cancel()
 
-	hooks := buildSocketHooks(c.bridge, nil)
+	hooks := buildSocketHooksWithPolicy(c.bridge, nil, c.vpnProtectionRequired)
 	res, _ := c.engine.Probe(ctx, loaded.Config, int(serverIndex), hooks)
 	res.ServerName = profiles.SanitizeText(res.ServerName)
 	res.Error = profiles.SanitizeText(res.Error)
 	return mustMarshalJSON(res)
+}
+
+// vpnProtectionRequired reports whether VpnService.protect() must protect
+// outbound sockets right now. It is evaluated for every socket creation so a
+// session that starts, stops, or engages Kill Switch mid-diagnostic is handled
+// with the current state instead of a stale snapshot.
+func (c *Controller) vpnProtectionRequired() bool {
+	if c == nil {
+		return false
+	}
+	if c.ksHook != nil && c.ksHook.Active() {
+		return true
+	}
+	if c.engine != nil {
+		switch c.engine.Snapshot().State {
+		case core.StateStarting, core.StateRunning, core.StateStopping:
+			return true
+		}
+	}
+	return false
 }
 
 // Diagnose runs an explicit on-demand full diagnostic check against serverIndex
@@ -1300,24 +1325,17 @@ func (c *Controller) DiagnoseWithProgress(profileID string, serverIndex int32, p
 		c.diagMu.Unlock()
 	}()
 
-	var step int32
-	const totalSteps int32 = 6
 	var progressFn func(string)
 	if progress != nil {
+		tracker := newDiagnoseProgressTracker()
 		progressFn = func(line string) {
-			step++
-			if step > totalSteps {
-				step = totalSteps
-			}
-			clean := strings.TrimSpace(profiles.SanitizeText(line))
-			if runes := []rune(clean); len(runes) > 48 {
-				clean = string(runes[:48])
-			}
-			progress.OnProgress(step, totalSteps, clean)
+			tracker.observe(line, func(step, total int32, label string) {
+				progress.OnProgress(step, total, label)
+			})
 		}
 	}
 
-	hooks := buildSocketHooks(c.bridge, nil)
+	hooks := buildSocketHooksWithPolicy(c.bridge, nil, c.vpnProtectionRequired)
 	res, err := c.engine.Diagnose(ctx, loaded.Config, int(serverIndex), hooks, progressFn)
 
 	// Collect any extra profile secrets for belt-and-suspenders redaction.
@@ -1437,6 +1455,7 @@ type settingsPatch struct {
 	AutoConnect       *bool                         `json:"auto_connect,omitempty"`
 	MinimizeToTray    *bool                         `json:"minimize_to_tray,omitempty"`
 	KillSwitch        *bool                         `json:"kill_switch,omitempty"`
+	MTU               *int                          `json:"mtu,omitempty"`
 	Language          *string                       `json:"language,omitempty"`
 	Theme             *string                       `json:"theme,omitempty"`
 	SplitTunnel       *settings.SplitTunnelSettings `json:"split_tunnel,omitempty"`
@@ -1568,6 +1587,13 @@ func (c *Controller) UpdateSettingsJSON(patchJSON string) error {
 		}
 		patch.RuleSetMirror = &validMirror
 	}
+	if patch.MTU != nil {
+		validMTU, err := settings.ValidateMTU(*patch.MTU)
+		if err != nil {
+			return errors.New(profiles.RedactError(err))
+		}
+		patch.MTU = &validMTU
+	}
 	if patch.SplitTunnel != nil {
 		norm := normalizeSplitTunnelSettings(*patch.SplitTunnel)
 		if err := core.ValidateSplitTunnel(toCoreSplitTunnel(norm)); err != nil {
@@ -1601,6 +1627,9 @@ func (c *Controller) UpdateSettingsJSON(patchJSON string) error {
 		}
 		if patch.KillSwitch != nil {
 			s.KillSwitch = *patch.KillSwitch
+		}
+		if patch.MTU != nil {
+			s.MTU = *patch.MTU
 		}
 		if patch.Language != nil {
 			s.Language = *patch.Language

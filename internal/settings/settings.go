@@ -50,6 +50,14 @@ const (
 	RuleSetMirrorJSDelivrCF     = "jsdelivr_cf"
 )
 
+// Supported TUN MTU bounds (bytes). The same bounds are accepted by the Android
+// VpnService builder and the Go packet stack.
+const (
+	DefaultMTU = 1500
+	MinMTU     = 576
+	MaxMTU     = 65535
+)
+
 // Supported split-tunnel routing modes (aligned with core.SplitTunnelMode).
 const (
 	SplitTunnelDisabled = "disabled"
@@ -74,6 +82,8 @@ var (
 	ErrInvalidRuleSetMirror = errors.New("settings: invalid rule set mirror")
 	// ErrInvalidSplitTunnelMode is returned when SplitTunnel.Mode is not recognized.
 	ErrInvalidSplitTunnelMode = errors.New("settings: invalid split tunnel mode")
+	// ErrInvalidMTU is returned when MTU is outside MinMTU..MaxMTU.
+	ErrInvalidMTU = errors.New("settings: invalid TUN MTU")
 )
 
 // SplitTunnelSettings holds per-domain, per-CIDR, and per-app split-tunnel rules.
@@ -119,6 +129,7 @@ type Settings struct {
 	AutoConnect       bool                `json:"auto_connect"`
 	MinimizeToTray    bool                `json:"minimize_to_tray"`
 	KillSwitch        bool                `json:"kill_switch"`
+	MTU               int                 `json:"mtu,omitempty"`
 	Language          string              `json:"language"`
 	Theme             string              `json:"theme,omitempty"`
 	RuleSetMirror     string              `json:"rule_set_mirror,omitempty"`
@@ -164,6 +175,7 @@ func Default() Settings {
 		SelectedMode:    ModeLocal,
 		Language:        LangAuto,
 		Theme:           ThemeDark,
+		MTU:             DefaultMTU,
 		RuleSetMirror:   RuleSetMirrorDirect,
 		SplitTunnel:     SplitTunnelSettings{Mode: SplitTunnelDisabled},
 		AutoUpdateCheck: true,
@@ -193,6 +205,13 @@ func (s *Settings) NormalizeAndValidate() error {
 	}
 
 	s.SelectedProfileID = strings.TrimSpace(s.SelectedProfileID)
+
+	if s.MTU == 0 {
+		s.MTU = DefaultMTU
+	}
+	if _, err := ValidateMTU(s.MTU); err != nil {
+		return err
+	}
 
 	mode := strings.ToLower(strings.TrimSpace(s.SelectedMode))
 	if mode == "" {
@@ -284,6 +303,14 @@ func ValidateTheme(raw string) (string, error) {
 	default:
 		return "", fmt.Errorf("%w: %q (must be dark or light)", ErrInvalidTheme, raw)
 	}
+}
+
+// ValidateMTU validates an explicitly supplied TUN MTU in bytes.
+func ValidateMTU(mtu int) (int, error) {
+	if mtu < MinMTU || mtu > MaxMTU {
+		return 0, fmt.Errorf("%w: %d (must be between %d and %d)", ErrInvalidMTU, mtu, MinMTU, MaxMTU)
+	}
+	return mtu, nil
 }
 
 // NormalizeRuleSetMirror returns a canonical RuleSetMirror identifier

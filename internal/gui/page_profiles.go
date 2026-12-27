@@ -66,11 +66,6 @@ type profilesPageState struct {
 	dragSettleAt    time.Time
 	failover        bool
 	failoverBtn     widget.Clickable
-	ruleSetIDs      []string                      // preserves ALL attached rule sets and their order (F02)
-	ruleSetLinks    []profiles.ProfileRuleSetLink // preserves per-link Action/ServerID/ServerName configured on Routes
-	ruleSetMenuOpen bool
-	ruleSetClicks   map[string]*widget.Clickable
-	ruleSetBtn      widget.Clickable
 	openRoutesBtn   widget.Clickable
 	saveBtn         widget.Clickable
 	cancelBtn       widget.Clickable
@@ -90,7 +85,6 @@ func (u *UI) initProfilesPageState() {
 	p.rowClicks = make(map[string]*widget.Clickable)
 	p.addSrvClicks = make(map[string]*widget.Clickable)
 	p.srvRemClicks = make(map[string]*widget.Clickable)
-	p.ruleSetClicks = make(map[string]*widget.Clickable)
 }
 
 func (u *UI) cancelProfileServerDrag() bool {
@@ -238,10 +232,8 @@ func (u *UI) syncProfileEditorSelection() {
 	if !p.dirty {
 		for _, prof := range u.profiles {
 			if prof.ID == p.selectedID && prof.SecretVer != p.loadedVer {
-				keepRuleMenu := p.ruleSetMenuOpen
 				keepAddSrv := p.addServerOpen
 				u.loadProfileIntoDraft(p.selectedID)
-				p.ruleSetMenuOpen = keepRuleMenu
 				p.addServerOpen = keepAddSrv
 				break
 			}
@@ -257,7 +249,6 @@ func (u *UI) loadProfileIntoDraft(id string) {
 	p.creatingNew = false
 	p.confirmDel = false
 	p.addServerOpen = false
-	p.ruleSetMenuOpen = false
 	p.draftErr = ""
 	p.dirty = false
 	for _, prof := range u.profiles {
@@ -302,40 +293,6 @@ func (u *UI) loadProfileIntoDraft(id string) {
 					}
 				}
 			}
-			// F02/R1: populate checked ruleSetIDs from enabled RuleSetLinks first,
-			// then merge any legacy RuleSetIDs not already listed (deduplicated, preserving order).
-			// Preserve full RuleSetLinks so per-link Action/ServerID/ServerName survive saves.
-			p.ruleSetLinks = cloneProfileRuleSetLinksGUI(prof.RuleSetLinks)
-			seenRS := make(map[string]bool, len(prof.RuleSetLinks)+len(prof.RuleSetIDs))
-			disabledRS := make(map[string]bool)
-			p.ruleSetIDs = nil
-			for _, link := range prof.RuleSetLinks {
-				rsID := strings.TrimSpace(link.RuleSetID)
-				if rsID == "" {
-					continue
-				}
-				key := strings.ToLower(rsID)
-				if !link.Enabled {
-					disabledRS[key] = true
-					continue
-				}
-				if !seenRS[key] {
-					seenRS[key] = true
-					p.ruleSetIDs = append(p.ruleSetIDs, rsID)
-				}
-			}
-			for _, rawID := range prof.RuleSetIDs {
-				rsID := strings.TrimSpace(rawID)
-				if rsID == "" {
-					continue
-				}
-				key := strings.ToLower(rsID)
-				if seenRS[key] || disabledRS[key] {
-					continue
-				}
-				seenRS[key] = true
-				p.ruleSetIDs = append(p.ruleSetIDs, rsID)
-			}
 			return
 		}
 	}
@@ -368,9 +325,6 @@ func (u *UI) layoutProfilesPage(gtx layout.Context, snap core.Snapshot, bp windo
 		if srvs := u.backendListServers(); len(srvs) > 0 {
 			u.profilesPage.serverIDs = []string{srvs[0].ID}
 		}
-		u.profilesPage.ruleSetIDs = nil
-		u.profilesPage.ruleSetLinks = nil
-		u.profilesPage.ruleSetMenuOpen = false
 		u.profilesPage.dirty = true
 		u.profilesPage.draftErr = ""
 	}
@@ -565,12 +519,8 @@ func (u *UI) layoutProfileEditorPane(gtx layout.Context, snap core.Snapshot, r i
 	if p.addServerBtn.Clicked(gtx) {
 		p.addServerOpen = !p.addServerOpen
 	}
-	if p.ruleSetBtn.Clicked(gtx) {
-		p.ruleSetMenuOpen = !p.ruleSetMenuOpen
-	}
 	if p.openRoutesBtn.Clicked(gtx) && !p.creatingNew && p.selectedID != "" {
-		u.routesPage.profileID = p.selectedID
-		u.navigateLocked(PageRoutes)
+		u.openRoutesForProfile(p.selectedID)
 		return
 	}
 	if p.cancelBtn.Clicked(gtx) {
@@ -1014,96 +964,41 @@ func (u *UI) layoutProfileEditorPane(gtx layout.Context, snap core.Snapshot, r i
 		}
 		y += gtx.Dp(16)
 
-		// Routing rules selector (multi-select preserving ALL attached sets & order) + link to Routes editor.
-		allRuleSets := u.backendListRuleSets()
-		// Drain rule-set checkbox clicks BEFORE computing rsLabel & rendering so
-		// BOTH the summary label and every checkbox update on Frame #1 with a stationary mouse!
-		if p.ruleSetMenuOpen && len(allRuleSets) > 0 {
-			for _, rs := range allRuleSets {
-				cb := ensureClickMap(p.ruleSetClicks, rs.ID)
-				if cb.Clicked(gtx) {
-					if idx := slices.Index(p.ruleSetIDs, rs.ID); idx >= 0 {
-						p.ruleSetIDs = append(p.ruleSetIDs[:idx], p.ruleSetIDs[idx+1:]...)
-					} else {
-						p.ruleSetIDs = append(p.ruleSetIDs, rs.ID)
-					}
-					p.dirty = true
-					gtx.Execute(op.InvalidateCmd{})
-				}
-			}
-		}
-
-		rl := op.Offset(image.Pt(padH, y)).Push(gtx.Ops)
-		layoutStyledText(gtx, u.shaper, pmStyleCaption, u.pal.Muted, text.Start, 1, u.t("profiles.routingRules"))
-		rl.Pop()
-		y += gtx.Dp(24)
-
-		rsLabel := u.t("profiles.personalRules")
-		if len(p.ruleSetIDs) == 1 {
-			rsLabel = p.ruleSetIDs[0]
-			for _, rs := range allRuleSets {
-				if rs.ID == p.ruleSetIDs[0] {
-					rsLabel = rs.Name
-					break
-				}
-			}
-		} else if len(p.ruleSetIDs) > 1 {
-			rsLabel = u.tf("profiles.ruleSetsCount", len(p.ruleSetIDs))
-		}
+		// Routing rules live in one full editor; profiles keep at most one
+		// transition that opens Routes for exactly this profile (no duplicate
+		// routing editor or ready-set checkboxes here).
+		offerRoutes := !p.creatingNew && p.selectedID != ""
 		openRLbl := u.t("profiles.openRoutes")
-		orW := max(gtx.Dp(96), measureSecondaryButtonWidth(gtx, u.shaper, "", openRLbl))
-		if innerW < orW+gtx.Dp(150) {
-			rso := op.Offset(image.Pt(padH, y)).Push(gtx.Ops)
-			rsg := gtx
-			rsg.Constraints = layout.Exact(image.Pt(innerW, inH))
-			drawSelectDropdown(rsg, u.shaper, u.pal, &p.ruleSetBtn, rsLabel, true)
-			rso.Pop()
-			y += inH + gtx.Dp(8)
-
+		orW := max(gtx.Dp(110), measureSecondaryButtonWidth(gtx, u.shaper, "", openRLbl))
+		if innerW < orW+gtx.Dp(170) {
+			rl := op.Offset(image.Pt(padH, y)).Push(gtx.Ops)
+			layoutStyledText(gtx, u.shaper, pmStyleCaption, u.pal.Muted, text.Start, 1, u.t("profiles.routingRules"))
+			rl.Pop()
+			y += gtx.Dp(22)
 			oro := op.Offset(image.Pt(padH, y)).Push(gtx.Ops)
 			org := gtx
-			org.Constraints = layout.Exact(image.Pt(min(orW, innerW), inH))
-			drawSecondaryGradButton(org, u.shaper, u.pal, &p.openRoutesBtn, "", openRLbl, !p.creatingNew && p.selectedID != "", false)
+			org.Constraints = layout.Exact(image.Pt(min(orW, innerW), gtx.Dp(36)))
+			drawSecondaryGradButton(org, u.shaper, u.pal, &p.openRoutesBtn, "", openRLbl, offerRoutes, false)
 			oro.Pop()
-			y += inH + gtx.Dp(10)
+			y += gtx.Dp(40)
 		} else {
-			selW := max(120, innerW-orW-gtx.Dp(10))
-			rso := op.Offset(image.Pt(padH, y)).Push(gtx.Ops)
-			rsg := gtx
-			rsg.Constraints = layout.Exact(image.Pt(selW, inH))
-			drawSelectDropdown(rsg, u.shaper, u.pal, &p.ruleSetBtn, rsLabel, true)
-			rso.Pop()
-
-			oro := op.Offset(image.Pt(padH+selW+gtx.Dp(10), y)).Push(gtx.Ops)
+			rl := op.Offset(image.Pt(padH, y)).Push(gtx.Ops)
+			layoutStyledText(gtx, u.shaper, pmStyleCaption, u.pal.Muted, text.Start, 1, u.t("profiles.routingRules"))
+			rl.Pop()
+			oro := op.Offset(image.Pt(r.Dx()-padH-orW, y-gtx.Dp(6))).Push(gtx.Ops)
 			org := gtx
-			org.Constraints = layout.Exact(image.Pt(orW, inH))
-			drawSecondaryGradButton(org, u.shaper, u.pal, &p.openRoutesBtn, "", openRLbl, !p.creatingNew && p.selectedID != "", false)
+			org.Constraints = layout.Exact(image.Pt(orW, gtx.Dp(34)))
+			drawSecondaryGradButton(org, u.shaper, u.pal, &p.openRoutesBtn, "", openRLbl, offerRoutes, false)
 			oro.Pop()
-			y += inH + gtx.Dp(10)
+			y += gtx.Dp(34)
 		}
-
-		// Inline multi-select checklist when Rule Sets dropdown is open (unclipped shared measurement!).
-		if p.ruleSetMenuOpen && len(allRuleSets) > 0 {
-			cx := padH
-			for _, rs := range allRuleSets {
-				cb := ensureClickMap(p.ruleSetClicks, rs.ID)
-				checked := slices.Contains(p.ruleSetIDs, rs.ID)
-				cw := measurePMCheckboxWidth(gtx, u.shaper, rs.Name)
-				if cx+cw > r.Dx()-padH && cx > padH {
-					cx = padH
-					y += gtx.Dp(32)
-				}
-				co := op.Offset(image.Pt(cx, y)).Push(gtx.Ops)
-				cg := gtx
-				cg.Constraints = layout.Constraints{Max: image.Pt(min(cw, innerW), gtx.Dp(28))}
-				drawPMCheckbox(cg, u.shaper, u.pal, cb, checked, rs.Name)
-				co.Pop()
-				cx += min(cw, innerW) + gtx.Dp(14)
-			}
-			y += gtx.Dp(36)
-		} else {
-			y += gtx.Dp(8)
-		}
+		hint := u.t("profiles.routingRulesHint")
+		ho := op.Offset(image.Pt(padH, y)).Push(gtx.Ops)
+		hg := gtx
+		hg.Constraints = layout.Constraints{Max: image.Pt(innerW, 1<<20)}
+		hd := layoutStyledText(hg, u.shaper, pmStyleSmall, u.pal.Muted, text.Start, 0, hint)
+		ho.Pop()
+		y += hd.Size.Y + gtx.Dp(10)
 
 		// Failover switch (matching profiles.png).
 		fo := op.Offset(image.Pt(padH, y+gtx.Dp(2))).Push(gtx.Ops)
@@ -1205,65 +1100,21 @@ func (u *UI) saveProfileDraft(now time.Time, snap core.Snapshot) {
 		return
 	}
 	failover := p.failover
-	// Preserve explicit non-nil slices so clearing all sets works while
-	// keeping every attached set, its order (F02), and per-link RuleSetLinks
-	// metadata (Action/ServerID/ServerName) without mutating global RuleSet.Enabled (R1).
-	ruleSetIDs := make([]string, len(p.ruleSetIDs))
-	copy(ruleSetIDs, p.ruleSetIDs)
-	existingLinksByID := make(map[string]profiles.ProfileRuleSetLink, len(p.ruleSetLinks))
-	for _, l := range p.ruleSetLinks {
-		if k := strings.ToLower(strings.TrimSpace(l.RuleSetID)); k != "" {
-			existingLinksByID[k] = l
-		}
-	}
-	if !p.creatingNew && p.selectedID != "" {
-		for _, prof := range u.profiles {
-			if prof.ID == p.selectedID {
-				for _, l := range prof.RuleSetLinks {
-					if k := strings.ToLower(strings.TrimSpace(l.RuleSetID)); k != "" {
-						if _, ok := existingLinksByID[k]; !ok {
-							existingLinksByID[k] = l
-						}
-					}
-				}
-				break
-			}
-		}
-	}
-	ruleSetLinks := make([]profiles.ProfileRuleSetLink, 0, len(ruleSetIDs))
-	for _, id := range ruleSetIDs {
-		k := strings.ToLower(strings.TrimSpace(id))
-		if k == "" {
-			continue
-		}
-		if prev, ok := existingLinksByID[k]; ok {
-			cp := prev.Clone()
-			cp.RuleSetID = id
-			cp.Enabled = true
-			ruleSetLinks = append(ruleSetLinks, cp)
-		} else {
-			ruleSetLinks = append(ruleSetLinks, profiles.ProfileRuleSetLink{
-				RuleSetID: id,
-				Enabled:   true,
-			})
-		}
-	}
+	// Ready sets and their per-link metadata are edited only in Routes ->
+	// Domains & sets. Saving profile settings leaves RuleSetLinks/RuleSetIDs
+	// untouched (nil + Clear* false preserves stored values in the store).
 	active := p.activeCount
 	if active < 0 {
 		active = 0
 	}
 	spec := profiles.ProfileSpec{
-		ExpectedRevision:  p.loadedVer,
-		Name:              name,
-		ServerIDs:         append([]string(nil), p.serverIDs...),
-		BalanceMode:       p.balanceMode,
-		BalanceActive:     active, // 0 = "All" (F02)
-		BalanceActivePtr:  &active,
-		Failover:          &failover,
-		RuleSetIDs:        ruleSetIDs,
-		ClearRuleSetIDs:   len(ruleSetIDs) == 0,
-		RuleSetLinks:      ruleSetLinks,
-		ClearRuleSetLinks: len(ruleSetLinks) == 0,
+		ExpectedRevision: p.loadedVer,
+		Name:             name,
+		ServerIDs:        append([]string(nil), p.serverIDs...),
+		BalanceMode:      p.balanceMode,
+		BalanceActive:    active, // 0 = "All" (F02)
+		BalanceActivePtr: &active,
+		Failover:         &failover,
 	}
 
 	var savedID string
@@ -1287,12 +1138,10 @@ func (u *UI) saveProfileDraft(now time.Time, snap core.Snapshot) {
 	p.loadedID = savedID
 	p.dirty = false
 	p.draftErr = ""
-	p.ruleSetMenuOpen = false
 	u.RefreshProfiles()
 	for _, prof := range u.profiles {
 		if prof.ID == savedID {
 			p.loadedVer = prof.SecretVer
-			p.ruleSetLinks = cloneProfileRuleSetLinksGUI(prof.RuleSetLinks)
 			break
 		}
 	}

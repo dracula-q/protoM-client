@@ -254,4 +254,40 @@ class VpnHelpersTest {
             ),
         )
     }
+
+    @Test
+    fun socketProtectionPolicyAllowsWithoutInterfaceAndFailsClosedWithInterface() {
+        var called = 0
+        // Before VPN connect / after stop: no interface -> allow, never call protect().
+        assertTrue(
+            VpnSocketProtectionPolicy.evaluate(interfaceEstablished = false) {
+                called++
+                false
+            }
+        )
+        assertEquals(0, called)
+
+        // Active VPN: protect must run and its result is authoritative.
+        assertTrue(
+            VpnSocketProtectionPolicy.evaluate(interfaceEstablished = true) {
+                called++
+                true
+            }
+        )
+        assertEquals(1, called)
+        assertFalse(
+            VpnSocketProtectionPolicy.evaluate(interfaceEstablished = true) {
+                called++
+                false
+            }
+        )
+        assertEquals(2, called)
+
+        // Active VPN: exceptions are fail-closed, never treated as allowed.
+        assertFalse(
+            VpnSocketProtectionPolicy.evaluate(interfaceEstablished = true) {
+                throw IllegalStateException("protect failed")
+            }
+        )
+    }
 }

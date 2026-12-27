@@ -177,13 +177,28 @@ class RedesignStateAndNavigationTest {
         ctrl.refreshAll()
         runCurrent()
 
-        // Navigating across all 5 tabs and pressing Back NEVER disconnects VPN.
+        // Navigating across all sections and pressing Back NEVER disconnects VPN.
         ctrl.selectSection(AppSection.MORE)
         ctrl.selectMorePage(MorePage.DIAGNOSTICS)
         assertTrue(ctrl.handleSystemBack())
         assertEquals(MorePage.MENU, ctrl.state.value.activeMorePage)
         assertTrue(ctrl.handleSystemBack())
         assertEquals(AppSection.OVERVIEW, ctrl.state.value.activeSection)
+
+        // Profiles and Servers are nested under More: Back returns to the More list,
+        // and selecting the More tab resets a previously opened subpage.
+        ctrl.selectSection(AppSection.PROFILES)
+        assertTrue(ctrl.handleSystemBack())
+        assertEquals(AppSection.MORE, ctrl.state.value.activeSection)
+        assertEquals(MorePage.MENU, ctrl.state.value.activeMorePage)
+        ctrl.selectSection(AppSection.SERVERS)
+        assertTrue(ctrl.handleSystemBack())
+        assertEquals(AppSection.MORE, ctrl.state.value.activeSection)
+        assertEquals(MorePage.MENU, ctrl.state.value.activeMorePage)
+        ctrl.selectMorePage(MorePage.SETTINGS)
+        ctrl.selectSection(AppSection.OVERVIEW)
+        ctrl.selectSection(AppSection.MORE)
+        assertEquals(MorePage.MENU, ctrl.state.value.activeMorePage)
         assertEquals(0, stopCalls)
 
         // Switching to a different profile while running asks for explicit confirmation.

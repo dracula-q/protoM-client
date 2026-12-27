@@ -66,7 +66,10 @@ func (u *UI) layoutDiagnosticsPage(gtx layout.Context, snap core.Snapshot, bp wi
 	u.asyncMu.Lock()
 	running := u.diagRunning
 	step, total, stepName := u.diagStep, u.diagTotal, u.diagStepName
-	lines := append([]diagLine(nil), u.diagLines...)
+	stages := append([]diagStageEntry(nil), u.diagStages...)
+	outcome := u.diagOutcome
+	startedAt := u.diagStartedAt
+	elapsedMs := u.diagElapsedMs
 	rawCopy := u.diagRawCopy
 	u.asyncMu.Unlock()
 
@@ -265,29 +268,176 @@ func (u *UI) layoutDiagnosticsPage(gtx layout.Context, snap core.Snapshot, bp wi
 	cto.Pop()
 	cy += gtx.Dp(38)
 
-	if running {
-		animating = true
-		progTxt := u.tf("diag.progressStep", step, max(1, total), stepName)
-		po := op.Offset(image.Pt(padH+cPad, cy)).Push(gtx.Ops)
-		layoutStyledText(gtx, u.shaper, pmStyleMono, u.pal.Accent, text.Start, 1, progTxt)
-		po.Pop()
-		cy += gtx.Dp(32)
-		// Subtle progress track.
-		fillRRect(gtx.Ops, image.Rect(padH+cPad, cy, padH+cPad+cw, cy+gtx.Dp(4)), gtx.Dp(2), u.pal.Line)
-		fillW := cw * max(1, step) / max(1, total)
-		fillRRect(gtx.Ops, image.Rect(padH+cPad, cy, padH+cPad+fillW, cy+gtx.Dp(4)), gtx.Dp(2), u.pal.Accent)
-		cy += gtx.Dp(20)
-	} else if len(lines) > 0 {
-		listH := max(gtx.Dp(80), cardR.Max.Y-cy-gtx.Dp(66))
+	if running || len(stages) > 0 {
+		// Overall factual state + elapsed time.
+		now := gtx.Now
+		if now.IsZero() {
+			now = time.Now()
+		}
+		if running {
+			animating = true
+		}
+		curKey := "connect"
+		for _, st := range stages {
+			if st.Status == diagStageRunning {
+				curKey = st.Key
+				break
+			}
+		}
+		showMs := elapsedMs
+		if running {
+			showMs = now.Sub(startedAt).Milliseconds()
+			if showMs < 0 {
+				showMs = 0
+			}
+		}
+		durTxt := formatDiagElapsed(u.loc, showMs)
+		var overallTxt string
+		overallCol := u.pal.Info
+		switch {
+		case running:
+			overallTxt = u.tf("diag.overallRunning", diagStageLabel(u.loc, curKey), durTxt)
+			overallCol = u.pal.Accent
+		case outcome == diagOutcomeCancelled:
+			overallTxt = u.tf("diag.overallCancelled", durTxt)
+			overallCol = u.pal.Warn
+		case outcome == diagOutcomeFailed:
+			overallTxt = u.tf("diag.overallFailed", durTxt)
+			overallCol = u.pal.Error
+		default:
+			overallTxt = u.tf("diag.overallOk", durTxt)
+			overallCol = u.pal.Info
+		}
+		ovH := max(gtx.Dp(18), measureWrappedTextHeight(gtx, u.shaper, pmStyleSection, cw, overallTxt))
+		ov := op.Offset(image.Pt(padH+cPad, cy)).Push(gtx.Ops)
+		ovg := gtx
+		ovg.Constraints = layout.Constraints{Max: image.Pt(cw, ovH)}
+		layoutStyledText(ovg, u.shaper, pmStyleSection, overallCol, text.Start, 0, overallTxt)
+		ov.Pop()
+		cy += ovH + gtx.Dp(6)
+
+		if running {
+			// Subtle progress track based on the active stage.
+			fillRRect(gtx.Ops, image.Rect(padH+cPad, cy, padH+cPad+cw, cy+gtx.Dp(4)), gtx.Dp(2), u.pal.Line)
+			stepIdx := 1
+			switch curKey {
+			case "transfer":
+				stepIdx = 2
+			case "udp":
+				stepIdx = 3
+			case "result":
+				stepIdx = 4
+			}
+			if step > stepIdx {
+				stepIdx = step
+			}
+			if total < 1 {
+				total = 4
+			}
+			fillW := cw * min(max(1, stepIdx), total) / total
+			fillRRect(gtx.Ops, image.Rect(padH+cPad, cy, padH+cPad+fillW, cy+gtx.Dp(4)), gtx.Dp(2), u.pal.Accent)
+			cy += gtx.Dp(14)
+		}
+
+		// Reserve enough space for the wrapped action row below the journal.
+		footerReserve := gtx.Dp(62)
+		expW0 := min(cw, measureSecondaryButtonWidth(gtx, u.shaper, "import", u.t("diag.exportReport")))
+		logsW0 := min(cw, measureSecondaryButtonWidth(gtx, u.shaper, "", u.t("diag.openOverviewLogs")))
+		needFooterW := expW0 + logsW0 + gtx.Dp(10)
+		if rawCopy != "" {
+			needFooterW += min(cw, measureSecondaryButtonWidth(gtx, u.shaper, "copy", u.t("common.copy"))) + gtx.Dp(10)
+		}
+		if needFooterW > cw {
+			footerReserve = gtx.Dp(108)
+		}
+		listH := max(gtx.Dp(48), cardR.Max.Y-cy-footerReserve)
 		lo := op.Offset(image.Pt(padH+cPad, cy)).Push(gtx.Ops)
 		lg := gtx
 		lg.Constraints = layout.Exact(image.Pt(cw, listH))
-		d.reportList.Layout(lg, len(lines), func(gtx layout.Context, i int) layout.Dimensions {
-			ln := lines[i]
-			layoutStyledText(gtx, u.shaper, pmStyleMono, ln.resolveColor(u.pal), text.Start, 2, ln.text)
-			return layout.Dimensions{Size: image.Pt(cw, gtx.Dp(24))}
+		d.reportList.Layout(lg, 1, func(gtx layout.Context, _ int) layout.Dimensions {
+			gtx.Constraints = layout.Constraints{Min: image.Pt(cw, 0), Max: image.Pt(cw, 1<<20)}
+			yy := 0
+			for i, st := range stages {
+				statusCol := u.pal.Muted
+				switch st.Status {
+				case diagStageOK:
+					statusCol = u.pal.Info
+				case diagStageRunning:
+					statusCol = u.pal.Accent
+				case diagStageFailed:
+					statusCol = u.pal.Error
+				case diagStageCancelled:
+					statusCol = u.pal.Warn
+				}
+				name := diagStageLabel(u.loc, st.Key)
+				stLbl := formatDiagStageStatus(u.loc, st.Status)
+				durLbl := "—"
+				if st.Status != diagStagePending {
+					durLbl = formatDiagElapsed(u.loc, st.DurationMs)
+				}
+				nameW := measureStyledText(gtx, u.shaper, pmStyleTableBold, 1, name).Size.X
+				stW := measureStyledText(gtx, u.shaper, pmStyleSmall, 1, stLbl).Size.X
+				durW := measureStyledText(gtx, u.shaper, pmStyleMonoSmall, 1, durLbl).Size.X
+				detailH := 0
+				if st.Detail != "" {
+					detailH = measureWrappedTextHeight(gtx, u.shaper, pmStyleSmall, max(60, cw-gtx.Dp(24)), st.Detail)
+				}
+				rowH := gtx.Dp(14) + gtx.Dp(20) + detailH
+				if detailH > 0 {
+					rowH += gtx.Dp(4)
+				}
+				rowH = max(rowH, gtx.Dp(42))
+				box := image.Rect(0, yy, cw, yy+rowH)
+				drawBorderedRRect(gtx.Ops, box, gtx.Dp(ToolRadius), max(1, gtx.Dp(1)), u.pal.Line, u.pal.Deep)
+				// Left state accent bar.
+				barX := 0
+				fillRRect(gtx.Ops, image.Rect(barX, yy+gtx.Dp(6), barX+gtx.Dp(3), yy+rowH-gtx.Dp(6)), gtx.Dp(2), statusCol)
+				// Right-aligned duration then status.
+				rx := cw - gtx.Dp(12)
+				do := op.Offset(image.Pt(rx-durW, yy+gtx.Dp(8))).Push(gtx.Ops)
+				dg := gtx
+				dg.Constraints = layout.Constraints{Max: image.Pt(cw, gtx.Dp(18))}
+				layoutStyledText(dg, u.shaper, pmStyleMonoSmall, u.pal.Muted, text.Start, 1, durLbl)
+				do.Pop()
+				rx -= durW + gtx.Dp(10)
+				so := op.Offset(image.Pt(rx-stW, yy+gtx.Dp(8))).Push(gtx.Ops)
+				sg := gtx
+				sg.Constraints = layout.Constraints{Max: image.Pt(cw, gtx.Dp(18))}
+				layoutStyledText(sg, u.shaper, pmStyleSmall, statusCol, text.Start, 1, stLbl)
+				so.Pop()
+				// Stage name on the left, clipped only if the row is extremely narrow.
+				nameAvail := max(40, rx-stW-gtx.Dp(14)-nameW)
+				if nameAvail < 40 {
+					nameAvail = max(40, rx-stW-gtx.Dp(14))
+				}
+				no := op.Offset(image.Pt(gtx.Dp(12), yy+gtx.Dp(7))).Push(gtx.Ops)
+				ng := gtx
+				ng.Constraints = layout.Constraints{Max: image.Pt(max(40, min(nameW+gtx.Dp(8), max(40, rx-stW-gtx.Dp(16)))), gtx.Dp(20))}
+				layoutStyledText(ng, u.shaper, pmStyleTableBold, u.pal.Text, text.Start, 1, name)
+				no.Pop()
+				if detailH > 0 {
+					detailCol := u.pal.Muted
+					switch st.Status {
+					case diagStageFailed:
+						detailCol = u.pal.Error
+					case diagStageCancelled:
+						detailCol = u.pal.Warn
+					case diagStageOK:
+						detailCol = u.pal.Text
+					}
+					to := op.Offset(image.Pt(gtx.Dp(12), yy+gtx.Dp(30))).Push(gtx.Ops)
+					tg := gtx
+					tg.Constraints = layout.Constraints{Max: image.Pt(max(60, cw-gtx.Dp(24)), detailH)}
+					layoutStyledText(tg, u.shaper, pmStyleSmall, detailCol, text.Start, 0, st.Detail)
+					to.Pop()
+				}
+				yy += rowH + gtx.Dp(6)
+				_ = i
+			}
+			return layout.Dimensions{Size: image.Pt(cw, max(gtx.Dp(1), yy))}
 		})
 		lo.Pop()
+		_ = stepName
 	} else if d.lastProbeKnown {
 		no := op.Offset(image.Pt(padH+cPad, cy)).Push(gtx.Ops)
 		layoutStyledText(gtx, u.shaper, pmStyleTableBold, u.pal.Text, text.Start, 1, d.lastProbeSrv)

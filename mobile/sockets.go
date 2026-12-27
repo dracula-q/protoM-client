@@ -130,8 +130,35 @@ func (tc *trackedConn) Close() error {
 // reconnects, rotations, probes, and diagnostics) is protected before connect/send
 // and resolves server hostnames on the underlying physical network.
 func buildSocketHooks(bridge PlatformBridge, tracker *socketTracker) core.SocketHooks {
+	return buildSocketHooksWithPolicy(bridge, tracker, nil)
+}
+
+// buildSocketHooksWithPolicy is buildSocketHooks with an optional live
+// protection policy. It is used by on-demand probes and diagnostics, which may
+// legitimately run before the VPN interface exists:
+//
+//   - When requireProtection is nil, protection is always mandatory (active VPN
+//     and session transport behavior stays strict).
+//   - When requireProtection returns false, no VPN interface is active and
+//     VpnService.protect() may be unavailable; the socket is allowed without
+//     calling ProtectFD.
+//   - When requireProtection returns true, ProtectFD is mandatory. A false
+//     result (or a missing bridge) fails socket creation with
+//     errSocketProtectFailed; callers never fall back to an unprotected socket.
+func buildSocketHooksWithPolicy(
+	bridge PlatformBridge,
+	tracker *socketTracker,
+	requireProtection func() bool,
+) core.SocketHooks {
 	protectControl := func(network, address string, c syscall.RawConn) error {
+		if requireProtection != nil && !requireProtection() {
+			return nil
+		}
 		if bridge == nil {
+			if requireProtection != nil {
+				// Protection is mandatory while the VPN session is active.
+				return errSocketProtectFailed
+			}
 			return nil
 		}
 		var protectErr error

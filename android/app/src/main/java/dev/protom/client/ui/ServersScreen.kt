@@ -31,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -73,6 +74,7 @@ fun ServersScreen(
     callbacks: ServersScreenCallbacks,
     gutter: Dp = PmSpace.s5,
     modifier: Modifier = Modifier,
+    onBack: (() -> Unit)? = null,
 ) {
     val tabs = listOf(ServersTab.LIBRARY, ServersTab.ADD)
     val tabLabels = listOf(
@@ -90,9 +92,21 @@ fun ServersScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(PmSize.TopBarHeight)
-                .padding(horizontal = gutter),
+                .padding(
+                    start = if (onBack != null) (gutter - 8.dp).coerceAtLeast(8.dp) else gutter,
+                    end = gutter,
+                ),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            if (onBack != null) {
+                PmIconButton(
+                    iconRes = R.drawable.ic_pm_back,
+                    contentDescription = stringResource(R.string.action_back),
+                    onClick = onBack,
+                    modifier = Modifier.testTag("servers_back"),
+                )
+                Spacer(modifier = Modifier.width(PmSpace.s2))
+            }
             Text(
                 text = stringResource(R.string.nav_servers),
                 style = PmType.PageTitle,

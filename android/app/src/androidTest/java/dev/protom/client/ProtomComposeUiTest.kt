@@ -8,15 +8,20 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import dev.protom.client.state.AppSection
 import dev.protom.client.state.ClientUiState
 import dev.protom.client.state.ConnectionRecordUi
@@ -555,6 +560,54 @@ class ProtomComposeUiTest {
         state = state.copy(activeSection = AppSection.MORE, activeMorePage = MorePage.DIAGNOSTICS)
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Not enough storage space").assertIsDisplayed()
+    }
+
+    @Test
+    fun declutteredFirstOpenHidesSecondaryControlsBehindDisclosures() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        var state by mutableStateOf(sampleState(theme = THEME_LIGHT, section = AppSection.OVERVIEW))
+        composeRule.setContent {
+            ProtomTheme(theme = state.settings.theme) {
+                Box(modifier = Modifier.size(width = 360.dp, height = 640.dp)) {
+                    ProtomAppShell(
+                        uiState = state,
+                        overviewCallbacks = noopOverviewCallbacks(),
+                        profilesCallbacks = noopProfilesCallbacks(),
+                        serversCallbacks = noopServersCallbacks(),
+                        routesCallbacks = noopRoutesCallbacks(),
+                        settingsActions = noopSettingsActions(),
+                        diagnosticsActions = noopDiagnosticsActions(),
+                        onSelectSection = { sec -> state = state.copy(activeSection = sec) },
+                        onSelectMorePage = { p -> state = state.copy(activeMorePage = p) },
+                        onHandleBack = { false },
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Overview first open: no wall of monitor buttons; secondary actions live in menus.
+        composeRule.onAllNodesWithText(context.getString(R.string.action_pause)).assertCountEquals(0)
+        composeRule.onAllNodesWithText(context.getString(R.string.action_copy)).assertCountEquals(0)
+
+        // Settings opens as compact collapsed sections; controls appear on demand.
+        state = state.copy(activeSection = AppSection.MORE, activeMorePage = MorePage.SETTINGS)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(context.getString(R.string.settings_tab_general)).assertIsDisplayed()
+        composeRule.onAllNodesWithText(context.getString(R.string.settings_language)).assertCountEquals(0)
+        composeRule.onNodeWithText(context.getString(R.string.settings_tab_general)).performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(context.getString(R.string.settings_language)).assertIsDisplayed()
+
+        // Diagnostics: primary action visible, report/export details folded until requested.
+        state = state.copy(activeMorePage = MorePage.DIAGNOSTICS)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(context.getString(R.string.diag_run)).assertIsDisplayed()
+        composeRule.onAllNodesWithText(context.getString(R.string.diag_waiting)).assertCountEquals(0)
+        composeRule.onAllNodesWithText(context.getString(R.string.diag_privacy)).assertCountEquals(0)
+        composeRule.onNodeWithTag("diag_export_toggle").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(context.getString(R.string.action_export_bundle)).performScrollTo().assertIsDisplayed()
     }
 
     @Test

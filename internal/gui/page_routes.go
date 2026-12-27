@@ -15,7 +15,6 @@ import (
 	"strings"
 	"time"
 
-	"gioui.org/io/clipboard"
 	"gioui.org/io/event"
 	"gioui.org/io/pointer"
 	"gioui.org/io/semantic"
@@ -37,9 +36,8 @@ import (
 type routesTab int
 
 const (
-	routesTabServer routesTab = iota
-	routesTabBypass
-	routesTabSets
+	routesTabRules routesTab = iota
+	routesTabLists
 	routesTabApps
 	routesTabCount
 )
@@ -97,6 +95,15 @@ type routesPageState struct {
 	tabBtns   [routesTabCount]widget.Clickable
 	profileID string
 
+	// Combined "Domains & sets" page state (lists dominate, details on demand).
+	listsList        widget.List
+	listsProfileBtn  widget.Clickable
+	domainsToggleBtn widget.Clickable
+	domainsOpen      bool
+	setDetailsOpen   bool
+	setCheckClicks   map[string]*widget.Clickable
+	setEditClicks    map[string]*widget.Clickable
+
 	// 1-click Throne-style presets bar, layered add-on routes (R1), & quick domain zones.
 	profileSwitchBtn  widget.Clickable
 	reconnectApplyBtn widget.Clickable
@@ -123,6 +130,7 @@ type routesPageState struct {
 	rulesDirty             bool
 	rulesConflict          bool
 	rulesDraftErr          string
+	singleServer           bool // current profile has exactly one server (no meaningless server picker)
 	reloadRoutesBtn        widget.Clickable
 	addRuleBtn             widget.Clickable
 	importRuleBtn          widget.Clickable
@@ -185,9 +193,11 @@ type routesPageState struct {
 	setSyncIndexBtn    widget.Clickable
 	setSyncIndexBusy   bool
 	setSyncIndexNote   string
+	setSyncIndexErr    bool
 	setMigrateAZBtn    widget.Clickable
 	setMigrateRFBtn    widget.Clickable
 	setsList           widget.List
+	setEditorList      widget.List
 	setRowClicks       map[string]*widget.Clickable
 	selectedSetID      string
 	selectedSetBase    profiles.RuleSet
@@ -199,8 +209,6 @@ type routesPageState struct {
 	setPasteBtn        widget.Clickable
 	setFileBtn         widget.Clickable
 	setDedupBtn        widget.Clickable
-	setAttachBtn       widget.Clickable
-	setToggleBtn       widget.Clickable
 	setMirrorBtn       widget.Clickable
 	setRemoteCheckBtn  widget.Clickable
 	setRemoteApplyBtn  widget.Clickable
@@ -255,6 +263,8 @@ func (u *UI) initRoutesPageState() {
 	r.catalogSearchEd.MaxLen = 120
 	r.rulesList.Axis = layout.Vertical
 	r.setsList.Axis = layout.Vertical
+	r.setEditorList.Axis = layout.Vertical
+	r.listsList.Axis = layout.Vertical
 	r.targetOptionList.Axis = layout.Vertical
 	r.appsList.Axis = layout.Vertical
 	r.targetSearchEd.SingleLine = true
@@ -273,6 +283,8 @@ func (u *UI) initRoutesPageState() {
 	r.setRemoteURLEd.SingleLine = true
 	r.setRemoteURLEd.MaxLen = 1024
 	r.setRowClicks = make(map[string]*widget.Clickable)
+	r.setCheckClicks = make(map[string]*widget.Clickable)
+	r.setEditClicks = make(map[string]*widget.Clickable)
 	r.appsSearchEd.SingleLine = true
 	r.appsSearchEd.MaxLen = 120
 	r.appsManualEd.SingleLine = true
@@ -434,28 +446,233 @@ func (u *UI) activeRoutesProfile() (ProfileSummary, bool) {
 	return ProfileSummary{}, false
 }
 
+// readyRuleState mirrors effective per-profile activation from RuleSetLinks,
+// legacy RuleSetIDs, and RoutingLayers so the combined Domains & sets checkbox
+// always reflects what the router actually compiles.
+type readyRuleState struct {
+	checked   bool
+	viaLink   bool
+	viaLegacy bool
+	viaLayer  bool
+	link      *profiles.ProfileRuleSetLink
+}
+
+func readyRuleStateForProfile(prof ProfileSummary, rsID string) readyRuleState {
+	var st readyRuleState
+	id := strings.TrimSpace(rsID)
+	if id == "" {
+		return st
+	}
+	var linkCopy profiles.ProfileRuleSetLink
+	for i := range prof.RuleSetLinks {
+		l := prof.RuleSetLinks[i]
+		if strings.EqualFold(strings.TrimSpace(l.RuleSetID), id) {
+			st.viaLink = true
+			linkCopy = l.Clone()
+			st.link = &linkCopy
+			if l.Enabled {
+				st.checked = true
+			}
+			break
+		}
+	}
+	for _, layer := range prof.RoutingLayers {
+		matches := false
+		for _, sid := range layer.RuleSetIDs {
+			if strings.EqualFold(strings.TrimSpace(sid), id) {
+				matches = true
+				break
+			}
+		}
+		if !matches && layer.BypassLAN && strings.EqualFold(id, profiles.BuiltinRuleSetBypassLANID) {
+			matches = true
+		}
+		if matches {
+			st.viaLayer = true
+			if layer.Enabled {
+				st.checked = true
+			}
+		}
+	}
+	if !st.viaLink && !st.viaLayer {
+		for _, rawID := range prof.RuleSetIDs {
+			if strings.EqualFold(strings.TrimSpace(rawID), id) {
+				st.viaLegacy = true
+				st.checked = true
+				break
+			}
+		}
+	}
+	return st
+}
+
+func (u *UI) reloadRoutingAfterRuleSetChange(now time.Time, profileID string) {
+	u.RefreshProfiles()
+	u.syncRoutesVersionAfterInAppSave(profileID)
+	r := &u.routesPage
+	if rel, err := u.backendReloadActiveRouting(profileID); err == nil {
+		r.routingStatus = rel.Status
+	} else {
+		r.routingStatus = core.RoutingStatusPendingApply
+	}
+	if strings.TrimSpace(r.testEd.Text()) != "" {
+		if p, ok := u.activeRoutesProfile(); ok {
+			u.runRouteDryRunTest(u.backend.Snapshot(), p.BalanceMode)
+		}
+	}
+}
+
+// setReadyRuleEnabledForProfile is the single control behind the ready-set
+// checkboxes on Routes -> Domains & sets. It preserves per-link action/server
+// metadata, keeps legacy RuleSetIDs and RoutingLayers in sync, and never
+// mutates another profile.
+func (u *UI) setReadyRuleEnabledForProfile(now time.Time, profileID, rsID string, enable bool) error {
+	r := &u.routesPage
+	var prof ProfileSummary
+	found := false
+	for _, p := range u.profiles {
+		if p.ID == profileID {
+			prof = p
+			found = true
+			break
+		}
+	}
+	if !found {
+		return profiles.ErrProfileNotFound
+	}
+	id := strings.TrimSpace(rsID)
+	if id == "" {
+		return profiles.ErrRuleSetNotFound
+	}
+	var errs []string
+	recordErr := func(err error) {
+		if err != nil {
+			errs = append(errs, profiles.RedactError(err))
+		}
+	}
+	// Collect all matching links and layers before mutating.
+	var matchingLinks []profiles.ProfileRuleSetLink
+	for _, l := range prof.RuleSetLinks {
+		if strings.EqualFold(strings.TrimSpace(l.RuleSetID), id) {
+			matchingLinks = append(matchingLinks, l.Clone())
+		}
+	}
+	type layerRef struct {
+		id      string
+		enabled bool
+	}
+	var matchingLayers []layerRef
+	for _, layer := range prof.RoutingLayers {
+		matches := false
+		for _, sid := range layer.RuleSetIDs {
+			if strings.EqualFold(strings.TrimSpace(sid), id) {
+				matches = true
+				break
+			}
+		}
+		if !matches && layer.BypassLAN && strings.EqualFold(id, profiles.BuiltinRuleSetBypassLANID) {
+			matches = true
+		}
+		if matches {
+			matchingLayers = append(matchingLayers, layerRef{id: layer.ID, enabled: layer.Enabled})
+		}
+	}
+	if enable {
+		st := readyRuleStateForProfile(prof, id)
+		if !st.checked {
+			switch {
+			case len(matchingLinks) > 0:
+				for _, l := range matchingLinks {
+					if !l.Enabled {
+						cp := l.Clone()
+						cp.Enabled = true
+						_, err := u.backendSetProfileRuleSetLink(profileID, cp)
+						recordErr(err)
+					}
+				}
+			case len(matchingLayers) > 0:
+				for _, layer := range matchingLayers {
+					if !layer.enabled {
+						_, err := u.backendSetRoutingLayerEnabled(profileID, layer.id, true)
+						recordErr(err)
+					}
+				}
+			default:
+				if st.viaLegacy {
+					_, err := u.backendSetProfileRuleSetLink(profileID, profiles.ProfileRuleSetLink{RuleSetID: id, Enabled: true})
+					recordErr(err)
+				} else {
+					_, _, err := u.backendAttachRuleSetToProfile(profileID, id, true)
+					recordErr(err)
+				}
+			}
+		}
+	} else {
+		if len(matchingLinks) > 0 {
+			for _, l := range matchingLinks {
+				cp := l.Clone()
+				cp.Enabled = false
+				_, err := u.backendSetProfileRuleSetLink(profileID, cp)
+				recordErr(err)
+			}
+		}
+		if len(matchingLayers) > 0 {
+			for _, layer := range matchingLayers {
+				if layer.enabled {
+					_, err := u.backendSetRoutingLayerEnabled(profileID, layer.id, false)
+					recordErr(err)
+				}
+			}
+		}
+		if len(matchingLinks) == 0 && len(matchingLayers) == 0 {
+			_, err := u.backendSetProfileRuleSetLink(profileID, profiles.ProfileRuleSetLink{RuleSetID: id, Enabled: false})
+			recordErr(err)
+		}
+	}
+	if len(errs) > 0 {
+		r.setErr = strings.Join(errs, "; ")
+		u.showToast(now, r.setErr)
+		return errors.New(r.setErr)
+	}
+	r.setErr = ""
+	u.reloadRoutingAfterRuleSetChange(now, profileID)
+	display := id
+	for _, rs := range u.backendListRuleSets() {
+		if strings.EqualFold(strings.TrimSpace(rs.ID), id) && strings.TrimSpace(rs.Name) != "" {
+			display = rs.Name
+			break
+		}
+	}
+	if enable {
+		u.showToast(now, u.tf("sets.enabledToast", display))
+	} else {
+		u.showToast(now, u.tf("sets.disabledToast", display))
+	}
+	return nil
+}
+
 func profileSummaryToMeta(p ProfileSummary) profiles.ProfileMeta {
 	failover := p.Failover
 	return profiles.ProfileMeta{
-		ID:                 p.ID,
-		Name:               p.Name,
-		SubscriptionID:     p.SubscriptionID,
-		ServerCount:        p.ServerCount,
-		ServerIDs:          slices.Clone(p.ServerIDs),
-		ServerNames:        slices.Clone(p.ServerNames),
-		BalanceMode:        p.BalanceMode,
-		BalanceActive:      p.BalanceActive,
-		Failover:           &failover,
-		RoutingRules:       slices.Clone(p.RoutingRules),
-		RuleSetIDs:         slices.Clone(p.RuleSetIDs),
-		RuleSetLinks:       cloneProfileRuleSetLinksGUI(p.RuleSetLinks),
-		RoutingLayers:      cloneRoutingLayersGUI(p.RoutingLayers),
+		ID:                     p.ID,
+		Name:                   p.Name,
+		SubscriptionID:         p.SubscriptionID,
+		ServerCount:            p.ServerCount,
+		ServerIDs:              slices.Clone(p.ServerIDs),
+		ServerNames:            slices.Clone(p.ServerNames),
+		BalanceMode:            p.BalanceMode,
+		BalanceActive:          p.BalanceActive,
+		Failover:               &failover,
+		RoutingRules:           slices.Clone(p.RoutingRules),
+		RuleSetIDs:             slices.Clone(p.RuleSetIDs),
+		RuleSetLinks:           cloneProfileRuleSetLinksGUI(p.RuleSetLinks),
+		RoutingLayers:          cloneRoutingLayersGUI(p.RoutingLayers),
 		CatchAllSource:         p.CatchAllSource,
 		DefaultRouteAction:     p.DefaultRouteAction,
 		DefaultRouteServerID:   p.DefaultRouteServerID,
 		DefaultRouteServerName: p.DefaultRouteServerName,
 		AppSplit:               p.AppSplit.Clone(),
-		SecretVer:          p.SecretVer,
+		SecretVer:              p.SecretVer,
 	}
 }
 
@@ -522,7 +739,7 @@ func (u *UI) syncRoutesSelection() {
 	}
 	sets := u.backendListRuleSets()
 	if r.selectedSetID == "" && !r.creatingSet && len(sets) > 0 {
-		u.loadRuleSetIntoEditor(sets[0])
+		u.loadRuleSetIntoEditorState(sets[0])
 	}
 }
 
@@ -663,6 +880,25 @@ func extractProfileDefaultRoute(rawAction, srvID, srvName string) (action, outSr
 	return profiles.RouteActionServer, outSrvID, outSrvName
 }
 
+// openRoutesForProfile opens the personal-rules editor for exactly profileID
+// (used by the single transition from Profiles), preserving unsaved drafts for
+// the same profile.
+func (u *UI) openRoutesForProfile(profileID string) {
+	if strings.TrimSpace(profileID) == "" {
+		return
+	}
+	r := &u.routesPage
+	r.profileID = profileID
+	if r.rulesLoadedID != profileID || !r.rulesDirty {
+		u.loadRoutesDraftForProfile(profileID)
+	}
+	if r.appsLoadedID != profileID || !r.appsDirty {
+		u.loadAppsDraftForProfile(profileID)
+	}
+	r.tab = routesTabRules
+	u.navigateLocked(PageRoutes)
+}
+
 func (u *UI) openRouteDraftFromConnection(c core.ConnectionRecord) {
 	dest := strings.TrimSpace(c.Destination)
 	matchType := profiles.RouteMatchDomain
@@ -692,12 +928,17 @@ func (u *UI) openRouteDraftFromConnection(c core.ConnectionRecord) {
 	row.valueEd.SetText(dest)
 	u.routesPage.rules = append([]*routeRowDraft{row}, u.routesPage.rules...)
 	u.routesPage.rulesDirty = true
-	u.routesPage.tab = routesTabServer
+	u.routesPage.tab = routesTabRules
 	u.navigateLocked(PageRoutes)
 	u.showToast(time.Now(), u.tf("routes.draftAdded", profiles.SanitizeText(dest)))
 }
 
 func (u *UI) loadRuleSetIntoEditor(rs profiles.RuleSet) {
+	u.loadRuleSetIntoEditorState(rs)
+	u.routesPage.setDetailsOpen = true
+}
+
+func (u *UI) loadRuleSetIntoEditorState(rs profiles.RuleSet) {
 	r := &u.routesPage
 	r.selectedSetID = rs.ID
 	r.selectedSetBase = rs.Clone()
@@ -771,7 +1012,7 @@ func (u *UI) layoutRoutesPage(gtx layout.Context, snap core.Snapshot, bp windowB
 
 	titleStyle := pmStylePageTitle
 	titleMaxW := innerW
-	if u.routesPage.tab == routesTabSets {
+	if u.routesPage.tab == routesTabLists {
 		lbl := u.t("routes.createSet")
 		bw := max(gtx.Dp(136), measurePrimaryButtonWidth(gtx, u.shaper, "add", lbl))
 		if bp == bpCompact {
@@ -794,17 +1035,18 @@ func (u *UI) layoutRoutesPage(gtx layout.Context, snap core.Snapshot, bp windowB
 	} else if balanceMode == "site" {
 		sub = u.tf("routes.subtitleSite", u.loc.Quote(profName))
 	}
-	if u.routesPage.tab == routesTabSets {
-		sub = u.t("routes.setsSubtitle")
+	if u.routesPage.tab == routesTabLists {
+		sub = u.tf("routes.subtitleLists", u.loc.Quote(profName))
+		if isSessionLocked(snap.State) && snap.ProfileID != "" && snap.ProfileID != u.routesPage.profileID {
+			sub = u.tf("routes.editingSeparate", u.loc.Quote(profName), u.loc.Quote(profiles.SanitizeText(snap.ProfileName)))
+		}
 	} else if u.routesPage.tab == routesTabApps {
 		sub = u.t("routes.appsSubtitle")
-	} else if u.routesPage.tab == routesTabBypass {
-		sub = u.t("routes.domainsSubtitle")
 	}
 
 	// Compact edited-profile switcher + live policy status badge on profile-scoped tabs.
 	hdrToolsW := 0
-	if u.routesPage.tab != routesTabSets && u.routesPage.tab != routesTabBypass {
+	if u.routesPage.tab == routesTabRules || u.routesPage.tab == routesTabApps {
 		rx := padH + innerW
 		effStatus := u.routesPage.routingStatus
 		if effStatus == "" && isSessionLocked(snap.State) && snap.ProfileID == u.routesPage.profileID {
@@ -882,12 +1124,16 @@ func (u *UI) layoutRoutesPage(gtx layout.Context, snap core.Snapshot, bp windowB
 
 	so := op.Offset(image.Pt(padH, y+gtx.Dp(44))).Push(gtx.Ops)
 	sg := gtx
-	sg.Constraints = layout.Constraints{Max: image.Pt(max(120, innerW-max(hdrToolsW, gtx.Dp(120))), gtx.Dp(22))}
+	subMaxW := innerW
+	if hdrToolsW > 0 {
+		subMaxW = max(120, innerW-hdrToolsW)
+	}
+	sg.Constraints = layout.Constraints{Max: image.Pt(subMaxW, gtx.Dp(22))}
 	layoutStyledText(sg, u.shaper, pmStyleCaption, u.pal.Muted, text.Start, 1, sub)
 	so.Pop()
 
-	// Top-right "+ Create set" button on Rule Sets tab (matching sets.png).
-	if u.routesPage.tab == routesTabSets {
+	// Top-right "+ Create set" button on the combined Domains & sets tab.
+	if u.routesPage.tab == routesTabLists {
 		if u.routesPage.newSetBtn.Clicked(gtx) {
 			u.routesPage.creatingSet = true
 			u.routesPage.selectedSetID = ""
@@ -905,6 +1151,10 @@ func (u *UI) layoutRoutesPage(gtx layout.Context, snap core.Snapshot, bp windowB
 			u.routesPage.setImpactProfiles = nil
 			u.routesPage.setPendingConfirm = false
 			u.routesPage.setErr = ""
+			u.routesPage.setDetailsOpen = true
+			u.routesPage.listsList.Position.First = 0
+			u.routesPage.listsList.Position.Offset = 0
+			u.routesPage.listsList.Position.BeforeEnd = false
 		}
 		lbl := u.t("routes.createSet")
 		bw := max(gtx.Dp(136), measurePrimaryButtonWidth(gtx, u.shaper, "add", lbl))
@@ -922,11 +1172,10 @@ func (u *UI) layoutRoutesPage(gtx layout.Context, snap core.Snapshot, bp windowB
 	}
 	y += gtx.Dp(80)
 
-	// Sub-tabs: Server selection | Domains | Rule sets | Apps.
+	// Three tabs shared with Android: Personal rules | Domains & sets | Apps.
 	tabLabels := []string{
-		u.t("routes.tabServer"),
-		u.t("routes.tabBypass"),
-		u.t("routes.tabSets"),
+		u.t("routes.tabRules"),
+		u.t("routes.tabLists"),
 		u.t("routes.tabApps"),
 	}
 	tabOff := op.Offset(image.Pt(padH, y)).Push(gtx.Ops)
@@ -946,10 +1195,8 @@ func (u *UI) layoutRoutesPage(gtx layout.Context, snap core.Snapshot, bp windowB
 	bg := gtx
 	bg.Constraints = layout.Exact(bodyRect.Size())
 	switch u.routesPage.tab {
-	case routesTabBypass:
-		u.layoutRoutesBypassTab(bg)
-	case routesTabSets:
-		u.layoutRoutesSetsTab(bg, bp)
+	case routesTabLists:
+		u.layoutRoutesListsTab(bg, snap, bp, bodyRect.Min)
 	case routesTabApps:
 		u.layoutRoutesAppsTab(bg, snap, bp, bodyRect.Min)
 	default:
@@ -1160,16 +1407,18 @@ func (u *UI) layoutRoutesServerTab(gtx layout.Context, snap core.Snapshot, balan
 		u.closeRoutesDropdowns()
 		defaultSrv := ""
 		defaultSrvID := ""
-		if srvs := u.currentProfileServers(snap); len(srvs) > 0 {
+		newAction := profiles.RouteActionProxy
+		if srvs := u.currentProfileServers(snap); len(srvs) > 1 {
 			defaultSrv = srvs[0].Name
 			defaultSrvID = srvs[0].ID
+			newAction = profiles.RouteActionServer
 		}
 		r.nextRuleSeq++
 		row := &routeRowDraft{
 			id:         fmt.Sprintf("rule-%d-%d", time.Now().UnixNano(), r.nextRuleSeq),
 			enabled:    true,
 			matchType:  profiles.RouteMatchDomain,
-			action:     profiles.RouteActionServer,
+			action:     newAction,
 			serverID:   defaultSrvID,
 			serverName: defaultSrv,
 		}
@@ -1211,176 +1460,50 @@ func (u *UI) layoutRoutesServerTab(gtx layout.Context, snap core.Snapshot, balan
 		return
 	}
 
-	// 1-Click Throne-style Routing Presets bar (horizontal scrollable strip).
-	presets := profiles.RoutingPresetCatalog()
-	activePresetID := ""
-	if prof, ok := u.activeRoutesProfile(); ok {
-		meta := profileSummaryToMeta(prof)
-		meta.DefaultRouteAction = r.defaultRouteAction
-		meta.DefaultRouteServerID = r.defaultRouteServerID
-		meta.DefaultRouteServerName = r.defaultRouteServerName
-		activePresetID = profiles.DetectActiveRoutingPreset(meta, u.backendListRuleSets())
-	}
-	presetBarH := gtx.Dp(36)
+	// Ready rules are toggled with checkboxes in Routes -> Domains & sets.
+	// No preset strip and no duplicate domain quick-zone bar on this tab:
+	// domains and ready rules live on the combined Domains & sets page.
 	lang := u.langCode()
-	presetLbl := u.t("routes.presetsLabel")
-	presetLblW := measureStyledText(gtx, u.shaper, pmStyleCaption, 1, presetLbl).Size.X + gtx.Dp(12)
-	if !compact {
-		lo := op.Offset(image.Pt(0, gtx.Dp(8))).Push(gtx.Ops)
-		layoutStyledText(gtx, u.shaper, pmStyleCaption, u.pal.Muted, text.Start, 1, presetLbl)
-		lo.Pop()
-	} else {
-		presetLblW = 0
-	}
-	pListX := presetLblW
-	pListW := max(80, w-pListX)
-	pClip := clip.Rect(image.Rect(pListX, 0, pListX+pListW, presetBarH)).Push(gtx.Ops)
-	po := op.Offset(image.Pt(pListX, 0)).Push(gtx.Ops)
-	pg := gtx
-	pg.Constraints = layout.Exact(image.Pt(pListW, presetBarH))
-	r.presetList.Layout(pg, len(presets), func(gtx layout.Context, i int) layout.Dimensions {
-		pr := presets[i]
-		btn := ensureClickMap(r.presetBtns, pr.ID)
-		if btn.Clicked(gtx) {
-			u.applyRoutingPresetFromUI(gtx.Now, pr, snap, balanceMode)
+	cardTop := 0
+
+	if r.catchConflictID != "" {
+		if pr, ok := profiles.GetRoutingPreset(r.catchConflictID); ok {
+			if r.catchKeepProfBtn.Clicked(gtx) {
+				u.applyRoutingPresetWithOpts(gtx.Now, pr, profiles.ApplyPresetOptions{
+					KeepExistingLayers: true,
+					CatchAllChoice:     "profile",
+				}, snap, balanceMode)
+			}
+			if r.catchUseLayerBtn.Clicked(gtx) {
+				u.applyRoutingPresetWithOpts(gtx.Now, pr, profiles.ApplyPresetOptions{
+					KeepExistingLayers: true,
+					CatchAllChoice:     "layer:" + pr.ID,
+				}, snap, balanceMode)
+			}
 		}
-		lbl := pr.LocalizedName(lang)
-		cw := measureStyledText(gtx, u.shaper, pmStyleSmall, 1, lbl).Size.X + gtx.Dp(22)
-		ch := gtx.Dp(32)
-		isSel := activePresetID == pr.ID
-		cg := gtx
-		cg.Constraints = layout.Exact(image.Pt(cw, ch))
-		btn.Layout(cg, func(gtx layout.Context) layout.Dimensions {
-			semantic.Button.Add(gtx.Ops)
-			semantic.SelectedOp(isSel).Add(gtx.Ops)
-			pointer.CursorPointer.Add(gtx.Ops)
-			box := image.Rect(0, 0, cw, ch)
-			if isSel {
-				drawGradBorderedRRect(gtx.Ops, box, gtx.Dp(ToolRadius), hairline, u.pal.AccentEdge, u.pal.ActiveTop, u.pal.ActiveBottom)
-			} else if btn.Hovered() {
-				drawBorderedRRect(gtx.Ops, box, gtx.Dp(ToolRadius), hairline, u.pal.Edge, u.pal.Hover)
-			} else {
-				drawBorderedRRect(gtx.Ops, box, gtx.Dp(ToolRadius), hairline, u.pal.Strong, u.pal.Panel)
-			}
-			col := u.pal.Text
-			if isSel {
-				col = u.pal.Accent
-			}
-			to := op.Offset(image.Pt(gtx.Dp(11), (ch-gtx.Dp(16))/2)).Push(gtx.Ops)
-			layoutStyledText(gtx, u.shaper, pmStyleSmall, col, text.Start, 1, lbl)
-			to.Pop()
-			return layout.Dimensions{Size: image.Pt(cw, ch)}
-		})
-		return layout.Dimensions{Size: image.Pt(cw+gtx.Dp(6), presetBarH)}
-	})
-	po.Pop()
-	pClip.Pop()
-
-	// Main Personal Rules card + optional Attached Layers / Conflicts strip + Route Test card + Save/Cancel bar.
-	cardTop := presetBarH + gtx.Dp(8)
-
-	// R1: "Matches only" toggle + attached decoupled add-on routing layers strip.
-	if r.presetMatchesBtn.Clicked(gtx) {
-		r.presetMatchesOnly = !r.presetMatchesOnly
-		gtx.Execute(op.InvalidateCmd{})
-	}
-	if prof, ok := u.activeRoutesProfile(); ok && (len(prof.RoutingLayers) > 0 || r.catchConflictID != "") {
-		layerRowY := cardTop
-		lx := 0
-		moLbl := u.t("routes.matchesOnly")
-		moW := measurePMCheckboxWidth(gtx, u.shaper, moLbl)
-		mo := op.Offset(image.Pt(lx, layerRowY)).Push(gtx.Ops)
+		msg := u.t("routes.catchAllConflict")
+		mo := op.Offset(image.Pt(0, cardTop)).Push(gtx.Ops)
 		mg := gtx
-		mg.Constraints = layout.Constraints{Max: image.Pt(min(w, moW), gtx.Dp(28))}
-		drawPMCheckbox(mg, u.shaper, u.pal, &r.presetMatchesBtn, r.presetMatchesOnly, moLbl)
+		mg.Constraints = layout.Constraints{Max: image.Pt(w, gtx.Dp(36))}
+		md := layoutStyledText(mg, u.shaper, pmStyleCaption, u.pal.Warn, text.Start, 2, msg)
 		mo.Pop()
-		lx += moW + gtx.Dp(10)
+		cardTop += max(gtx.Dp(24), md.Size.Y) + gtx.Dp(4)
 
-		for _, layer := range prof.RoutingLayers {
-			tBtn := ensureClickMap(r.layerToggleBtns, layer.ID)
-			rmBtn := ensureClickMap(r.layerRemoveBtns, layer.ID)
-			if tBtn.Clicked(gtx) {
-				if _, err := u.backendSetRoutingLayerEnabled(r.profileID, layer.ID, !layer.Enabled); err == nil {
-					u.RefreshProfiles()
-					u.syncRoutesVersionAfterInAppSave(r.profileID)
-					if rel, rerr := u.backendReloadActiveRouting(r.profileID); rerr == nil {
-						r.routingStatus = rel.Status
-					}
-					if strings.TrimSpace(r.testEd.Text()) != "" {
-						u.runRouteDryRunTest(snap, balanceMode)
-					}
-				}
-			}
-			if rmBtn.Clicked(gtx) {
-				if _, err := u.backendRemoveRoutingLayer(r.profileID, layer.ID); err == nil {
-					u.RefreshProfiles()
-					u.syncRoutesVersionAfterInAppSave(r.profileID)
-					if rel, rerr := u.backendReloadActiveRouting(r.profileID); rerr == nil {
-						r.routingStatus = rel.Status
-					}
-				}
-			}
-			lName := layer.Name
-			if pr, ok := profiles.GetRoutingPreset(layer.PresetID); ok {
-				lName = pr.LocalizedName(lang)
-			}
-			chipLbl := lName
-			if layer.Enabled {
-				chipLbl = "✓ " + lName
-			}
-			cw := measureStyledText(gtx, u.shaper, pmStyleSmall, 1, chipLbl).Size.X + gtx.Dp(20)
-			rmW := gtx.Dp(24)
-			if lx+cw+rmW > w && lx > 0 {
-				lx = 0
-				layerRowY += gtx.Dp(32)
-			}
-			co := op.Offset(image.Pt(lx, layerRowY)).Push(gtx.Ops)
-			cg := gtx
-			cg.Constraints = layout.Exact(image.Pt(cw, gtx.Dp(26)))
-			drawSecondaryGradButton(cg, u.shaper, u.pal, tBtn, "", chipLbl, true, false)
-			co.Pop()
-
-			ro := op.Offset(image.Pt(lx+cw+gtx.Dp(2), layerRowY)).Push(gtx.Ops)
-			rg := gtx
-			rg.Constraints = layout.Exact(image.Pt(rmW, gtx.Dp(26)))
-			drawSecondaryGradButton(rg, u.shaper, u.pal, rmBtn, "", "×", true, true)
-			ro.Pop()
-			lx += cw + rmW + gtx.Dp(8)
-		}
-		cardTop = layerRowY + gtx.Dp(32)
-
-		// Explicit catch-all conflict resolver when multiple layers disagree (R1).
-		if r.catchConflictID != "" {
-			if pr, ok := profiles.GetRoutingPreset(r.catchConflictID); ok {
-				if r.catchKeepProfBtn.Clicked(gtx) {
-					u.applyRoutingPresetWithOpts(gtx.Now, pr, profiles.ApplyPresetOptions{
-						KeepExistingLayers: true,
-						CatchAllChoice:     "profile",
-					}, snap, balanceMode)
-				}
-				if r.catchUseLayerBtn.Clicked(gtx) {
-					u.applyRoutingPresetWithOpts(gtx.Now, pr, profiles.ApplyPresetOptions{
-						KeepExistingLayers: true,
-						CatchAllChoice:     "layer:" + pr.ID,
-					}, snap, balanceMode)
-				}
-			}
-			kLbl := u.t("routes.keepProfileCatch")
-			uLbl := u.t("routes.useLayerCatch")
-			kw := measureSecondaryButtonWidth(gtx, u.shaper, "", kLbl)
-			uw := measureSecondaryButtonWidth(gtx, u.shaper, "", uLbl)
-			ko := op.Offset(image.Pt(0, cardTop)).Push(gtx.Ops)
-			kg := gtx
-			kg.Constraints = layout.Exact(image.Pt(min(w/2-gtx.Dp(4), kw), gtx.Dp(28)))
-			drawSecondaryGradButton(kg, u.shaper, u.pal, &r.catchKeepProfBtn, "", kLbl, true, false)
-			ko.Pop()
-			uo := op.Offset(image.Pt(min(w/2-gtx.Dp(4), kw)+gtx.Dp(8), cardTop)).Push(gtx.Ops)
-			ug := gtx
-			ug.Constraints = layout.Exact(image.Pt(min(w/2-gtx.Dp(4), uw), gtx.Dp(28)))
-			drawSecondaryGradButton(ug, u.shaper, u.pal, &r.catchUseLayerBtn, "", uLbl, true, false)
-			uo.Pop()
-			cardTop += gtx.Dp(34)
-		}
+		kLbl := u.t("routes.keepProfileCatch")
+		uLbl := u.t("routes.useLayerCatch")
+		kw := min(w/2-gtx.Dp(4), measureSecondaryButtonWidth(gtx, u.shaper, "", kLbl))
+		uw := min(w/2-gtx.Dp(4), measureSecondaryButtonWidth(gtx, u.shaper, "", uLbl))
+		ko := op.Offset(image.Pt(0, cardTop)).Push(gtx.Ops)
+		kg := gtx
+		kg.Constraints = layout.Exact(image.Pt(kw, gtx.Dp(30)))
+		drawSecondaryGradButton(kg, u.shaper, u.pal, &r.catchKeepProfBtn, "", kLbl, true, false)
+		ko.Pop()
+		uo := op.Offset(image.Pt(kw+gtx.Dp(8), cardTop)).Push(gtx.Ops)
+		ug := gtx
+		ug.Constraints = layout.Exact(image.Pt(uw, gtx.Dp(30)))
+		drawSecondaryGradButton(ug, u.shaper, u.pal, &r.catchUseLayerBtn, "", uLbl, true, false)
+		uo.Pop()
+		cardTop += gtx.Dp(38)
 	}
 
 	// R1 pre-save conflict & safety warning strip (Kill Switch / OS-excluded apps / conflicts).
@@ -1401,16 +1524,19 @@ func (u *UI) layoutRoutesServerTab(gtx layout.Context, snap core.Snapshot, balan
 			if lang == "ru" && c0.MessageRU != "" {
 				msg = c0.MessageRU
 			}
+			if c0.Code == "catch_all_conflict" {
+				msg = u.t("routes.catchAllConflict")
+			}
 			col := u.pal.Warn
 			if c0.Severity == "error" {
 				col = u.pal.Error
 			}
 			wo := op.Offset(image.Pt(0, cardTop)).Push(gtx.Ops)
 			wg := gtx
-			wg.Constraints = layout.Constraints{Max: image.Pt(w, gtx.Dp(22))}
-			layoutStyledText(wg, u.shaper, pmStyleCaption, col, text.Start, 1, u.tf("routes.conflictWarn", msg))
+			wg.Constraints = layout.Constraints{Max: image.Pt(w, gtx.Dp(36))}
+			wd := layoutStyledText(wg, u.shaper, pmStyleCaption, col, text.Start, 2, u.tf("routes.conflictWarn", msg))
 			wo.Pop()
-			cardTop += gtx.Dp(24)
+			cardTop += max(gtx.Dp(24), wd.Size.Y+gtx.Dp(4))
 		}
 	}
 	testCardH := gtx.Dp(100)
@@ -1422,7 +1548,7 @@ func (u *UI) layoutRoutesServerTab(gtx layout.Context, snap core.Snapshot, balan
 	rulesCardH := max(gtx.Dp(176), h-cardTop-testCardH-gtx.Dp(PanelGap)-bottomGap-bh)
 	drawPanelCard(gtx, u.pal, image.Rect(0, cardTop, w, cardTop+rulesCardH))
 
-	// Card header: title + quick domain-zone chips (inline on wide, slim row below on narrow) + "+ Add rule".
+	// Card header: title + "+ Add rule".
 	titleTxt := u.t("routes.personalRules")
 	if len(r.rules) > 0 {
 		titleTxt = fmt.Sprintf("%s (%d)", titleTxt, len(r.rules))
@@ -1430,7 +1556,6 @@ func (u *UI) layoutRoutesServerTab(gtx layout.Context, snap core.Snapshot, balan
 	addLbl := u.t("routes.addRule")
 	aw := min(innerW/2, max(gtx.Dp(130), measurePrimaryButtonWidth(gtx, u.shaper, "add", addLbl)))
 
-	titleW := measureStyledText(gtx, u.shaper, pmStylePanelTitle, 1, titleTxt).Size.X
 	to := op.Offset(image.Pt(padH, cardTop+gtx.Dp(16))).Push(gtx.Ops)
 	tg := gtx
 	tg.Constraints = layout.Constraints{Max: image.Pt(max(80, innerW-aw-gtx.Dp(12)), gtx.Dp(28))}
@@ -1443,28 +1568,33 @@ func (u *UI) layoutRoutesServerTab(gtx layout.Context, snap core.Snapshot, balan
 	drawCreamPrimaryButton(ag, u.shaper, u.pal, &r.addRuleBtn, "add", addLbl, true, u.pal.Panel)
 	ao.Pop()
 
-	zones := profiles.CommonDomainZones()
-	inlineZones := !compact && innerW-titleW-aw-gtx.Dp(36) >= gtx.Dp(260)
-	var listTop int
-	if inlineZones {
-		zx := padH + titleW + gtx.Dp(16)
-		zw := w - padH - aw - gtx.Dp(12) - zx
-		u.layoutQuickZonesBar(gtx, zx, cardTop+gtx.Dp(14), zw, zones, snap, hairline)
-		listTop = cardTop + gtx.Dp(54)
-	} else {
-		u.layoutQuickZonesBar(gtx, padH, cardTop+gtx.Dp(50), innerW, zones, snap, hairline)
-		listTop = cardTop + gtx.Dp(82)
-	}
+	listTop := cardTop + gtx.Dp(54)
 
-	srvNames := u.currentProfileServerNames(snap)
+	profileSrvs := u.currentProfileServers(snap)
+	srvNames := make([]string, 0, len(profileSrvs))
+	for _, srv := range profileSrvs {
+		if strings.TrimSpace(srv.Name) != "" {
+			srvNames = append(srvNames, srv.Name)
+		}
+	}
+	r.singleServer = len(srvNames) == 1
 
 	// Scrollable widget.List of rules (handles 100+ rules cleanly even at 440x680!).
 	catchAllH := gtx.Dp(50)
 	if compact {
 		catchAllH = gtx.Dp(54)
 	}
-	noteH := gtx.Dp(24)
-	listH := max(gtx.Dp(64), cardTop+rulesCardH-listTop-catchAllH-noteH-gtx.Dp(6))
+	noteTxt := u.t("routes.domainNote")
+	if r.rulesDraftErr != "" {
+		noteTxt = r.rulesDraftErr
+	}
+	noteW := innerW
+	if r.rulesDraftErr != "" && r.rulesConflict {
+		noteW = max(80, innerW-gtx.Dp(110))
+	}
+	noteH := max(gtx.Dp(22), measureWrappedTextHeight(gtx, u.shaper, pmStyleSmall, noteW, noteTxt)+gtx.Dp(4))
+	noteYFixed := cardTop + rulesCardH - noteH - gtx.Dp(12)
+	listH := max(gtx.Dp(64), noteYFixed-listTop-catchAllH-gtx.Dp(4))
 	listRect := image.Rect(padH, listTop, w-padH, listTop+listH)
 	r.dragListRect = listRect
 
@@ -1689,8 +1819,29 @@ func (u *UI) layoutRoutesServerTab(gtx layout.Context, snap core.Snapshot, balan
 		}
 		r.openCatchAllMenu = true
 		curAct := normalizeProfileDefaultAction(r.defaultRouteAction)
-		items := []pmDropdownItem{
-			{
+		var items []pmDropdownItem
+		if len(srvNames) == 1 {
+			vpnSel := curAct == "" || curAct == profiles.RouteActionProxy || curAct == profiles.RouteActionServer
+			items = append(items, pmDropdownItem{
+				Label:    u.t("routes.catchAllVPNPlain"),
+				Selected: vpnSel,
+				OnSelect: func() {
+					// Single-server profiles hide the redundant server choice, but an
+					// existing explicit pin is preserved if the user re-selects "Via VPN".
+					if !(curAct == profiles.RouteActionServer && (r.defaultRouteServerID != "" || r.defaultRouteServerName != "")) {
+						r.defaultRouteAction = ""
+						r.defaultRouteServerID = ""
+						r.defaultRouteServerName = ""
+						r.rulesDirty = true
+					}
+					r.openCatchAllMenu = false
+					if strings.TrimSpace(r.testEd.Text()) != "" {
+						u.runRouteDryRunTest(snap, balanceMode)
+					}
+				},
+			})
+		} else {
+			items = append(items, pmDropdownItem{
 				Label:    u.catchAllActionLabel("", "", balanceMode, srvNames),
 				Selected: curAct == "",
 				OnSelect: func() {
@@ -1703,67 +1854,68 @@ func (u *UI) layoutRoutesServerTab(gtx layout.Context, snap core.Snapshot, balan
 						u.runRouteDryRunTest(snap, balanceMode)
 					}
 				},
-			},
-			{
-				Label:    u.t("routes.catchAllDirect"),
-				Selected: curAct == profiles.RouteActionDirect,
-				OnSelect: func() {
-					r.defaultRouteAction = profiles.RouteActionDirect
-					r.defaultRouteServerID = ""
-					r.defaultRouteServerName = ""
-					r.rulesDirty = true
-					r.openCatchAllMenu = false
-					if strings.TrimSpace(r.testEd.Text()) != "" {
-						u.runRouteDryRunTest(snap, balanceMode)
-					}
-				},
-			},
-			{
-				Label:    u.t("routes.catchAllBlock"),
-				Selected: curAct == profiles.RouteActionBlock,
-				OnSelect: func() {
-					r.defaultRouteAction = profiles.RouteActionBlock
-					r.defaultRouteServerID = ""
-					r.defaultRouteServerName = ""
-					r.rulesDirty = true
-					r.openCatchAllMenu = false
-					if strings.TrimSpace(r.testEd.Text()) != "" {
-						u.runRouteDryRunTest(snap, balanceMode)
-					}
-				},
-			},
-		}
-		for _, srv := range u.currentProfileServers(snap) {
-			s := srv
-			isSel := curAct == profiles.RouteActionServer &&
-				((r.defaultRouteServerID != "" && r.defaultRouteServerID == s.ID) ||
-					(r.defaultRouteServerName != "" && strings.EqualFold(r.defaultRouteServerName, s.Name)))
-			items = append(items, pmDropdownItem{
-				Label:    u.tf("routes.catchAllServer", s.Name),
-				Selected: isSel,
-				OnSelect: func() {
-					r.defaultRouteAction = profiles.RouteActionServer
-					r.defaultRouteServerID = s.ID
-					r.defaultRouteServerName = s.Name
-					r.rulesDirty = true
-					r.openCatchAllMenu = false
-					if strings.TrimSpace(r.testEd.Text()) != "" {
-						u.runRouteDryRunTest(snap, balanceMode)
-					}
-				},
 			})
+		}
+		items = append(items, pmDropdownItem{
+			Label:    u.t("routes.catchAllDirect"),
+			Selected: curAct == profiles.RouteActionDirect,
+			OnSelect: func() {
+				r.defaultRouteAction = profiles.RouteActionDirect
+				r.defaultRouteServerID = ""
+				r.defaultRouteServerName = ""
+				r.rulesDirty = true
+				r.openCatchAllMenu = false
+				if strings.TrimSpace(r.testEd.Text()) != "" {
+					u.runRouteDryRunTest(snap, balanceMode)
+				}
+			},
+		}, pmDropdownItem{
+			Label:    u.t("routes.catchAllBlock"),
+			Selected: curAct == profiles.RouteActionBlock,
+			OnSelect: func() {
+				r.defaultRouteAction = profiles.RouteActionBlock
+				r.defaultRouteServerID = ""
+				r.defaultRouteServerName = ""
+				r.rulesDirty = true
+				r.openCatchAllMenu = false
+				if strings.TrimSpace(r.testEd.Text()) != "" {
+					u.runRouteDryRunTest(snap, balanceMode)
+				}
+			},
+		})
+		if len(srvNames) > 1 {
+			for _, srv := range u.currentProfileServers(snap) {
+				s := srv
+				isSel := curAct == profiles.RouteActionServer &&
+					((r.defaultRouteServerID != "" && r.defaultRouteServerID == s.ID) ||
+						(r.defaultRouteServerName != "" && strings.EqualFold(r.defaultRouteServerName, s.Name)))
+				items = append(items, pmDropdownItem{
+					Label:    u.tf("routes.catchAllServer", s.Name),
+					Selected: isSel,
+					OnSelect: func() {
+						r.defaultRouteAction = profiles.RouteActionServer
+						r.defaultRouteServerID = s.ID
+						r.defaultRouteServerName = s.Name
+						r.rulesDirty = true
+						r.openCatchAllMenu = false
+						if strings.TrimSpace(r.testEd.Text()) != "" {
+							u.runRouteDryRunTest(snap, balanceMode)
+						}
+					},
+				})
+			}
 		}
 		u.registerDropdownOverlay("routes-catchall", catchAllAnchor.Add(bodyOrigin), true, catchAllAnchor.Dx(), items)
 	}
 
 	// Bottom note or save error inside rules card (with clickable Reload on conflict).
-	noteY := cardTop + rulesCardH - noteH
+	noteY := cardTop + rulesCardH - noteH - gtx.Dp(12)
 	if r.rulesDraftErr != "" {
 		relW := 0
 		if r.rulesConflict {
 			relLbl := u.t("common.reload")
 			relW = max(gtx.Dp(82), measureSecondaryButtonWidth(gtx, u.shaper, "refresh", relLbl))
-			ro := op.Offset(image.Pt(padH+innerW-relW, noteY-gtx.Dp(4))).Push(gtx.Ops)
+			ro := op.Offset(image.Pt(padH+innerW-relW, noteY-gtx.Dp(2))).Push(gtx.Ops)
 			rg := gtx
 			rg.Constraints = layout.Exact(image.Pt(relW, gtx.Dp(24)))
 			drawSecondaryGradButton(rg, u.shaper, u.pal, &r.reloadRoutesBtn, "refresh", relLbl, true, false)
@@ -1772,14 +1924,14 @@ func (u *UI) layoutRoutesServerTab(gtx layout.Context, snap core.Snapshot, balan
 		}
 		eo := op.Offset(image.Pt(padH, noteY)).Push(gtx.Ops)
 		eg := gtx
-		eg.Constraints = layout.Constraints{Max: image.Pt(max(80, innerW-relW), gtx.Dp(20))}
-		layoutStyledText(eg, u.shaper, pmStyleSmall, u.pal.Error, text.Start, 1, r.rulesDraftErr)
+		eg.Constraints = layout.Constraints{Max: image.Pt(max(80, innerW-relW), max(gtx.Dp(24), noteH+gtx.Dp(2)))}
+		layoutStyledText(eg, u.shaper, pmStyleSmall, u.pal.Error, text.Start, 0, r.rulesDraftErr)
 		eo.Pop()
 	} else {
 		no := op.Offset(image.Pt(padH, noteY)).Push(gtx.Ops)
 		ng := gtx
-		ng.Constraints = layout.Constraints{Max: image.Pt(innerW, gtx.Dp(20))}
-		layoutStyledText(ng, u.shaper, pmStyleSmall, u.pal.Muted, text.Start, 1, u.t("routes.domainNote"))
+		ng.Constraints = layout.Constraints{Max: image.Pt(innerW, max(gtx.Dp(24), noteH+gtx.Dp(2)))}
+		layoutStyledText(ng, u.shaper, pmStyleSmall, u.pal.Muted, text.Start, 0, noteTxt)
 		no.Pop()
 	}
 
@@ -2140,6 +2292,20 @@ func (u *UI) catchAllActionLabel(defaultAction, defaultSrvName, balanceMode stri
 	}
 }
 
+func (u *UI) catchAllDisplayLabel(defaultAction, defaultSrvName, balanceMode string, srvNames []string) string {
+	if len(srvNames) == 1 {
+		switch normalizeProfileDefaultAction(defaultAction) {
+		case profiles.RouteActionDirect:
+			return u.t("routes.catchAllDirect")
+		case profiles.RouteActionBlock:
+			return u.t("routes.catchAllBlock")
+		default:
+			return u.t("routes.catchAllVPNPlain")
+		}
+	}
+	return u.catchAllActionLabel(defaultAction, defaultSrvName, balanceMode, srvNames)
+}
+
 func (u *UI) layoutRoutesCatchAllRow(
 	gtx layout.Context,
 	padH, lockY, innerW int,
@@ -2149,7 +2315,20 @@ func (u *UI) layoutRoutesCatchAllRow(
 	hairline int,
 ) image.Rectangle {
 	inH := gtx.Dp(36)
-	fallbackLbl := u.catchAllActionLabel(u.routesPage.defaultRouteAction, u.routesPage.defaultRouteServerName, balanceMode, srvNames)
+	fallbackLbl := u.catchAllDisplayLabel(u.routesPage.defaultRouteAction, u.routesPage.defaultRouteServerName, balanceMode, srvNames)
+	if compact && len(srvNames) > 1 {
+		switch normalizeProfileDefaultAction(u.routesPage.defaultRouteAction) {
+		case "":
+			switch strings.ToLower(strings.TrimSpace(balanceMode)) {
+			case "site":
+				fallbackLbl = u.t("routes.catchAllSiteShort")
+			case "random":
+				fallbackLbl = u.t("routes.catchAllRandomShort")
+			default:
+				fallbackLbl = u.t("routes.catchAllSingleShort")
+			}
+		}
+	}
 
 	// Subtle top separator above the catch-all footer row.
 	fillRect(gtx.Ops, image.Rect(padH, lockY-gtx.Dp(4), padH+innerW, lockY-gtx.Dp(4)+hairline), u.pal.Line)
@@ -2347,11 +2526,17 @@ func (u *UI) layoutRoutesDropdownPopovers(gtx layout.Context, snap core.Snapshot
 			opt := opts[i]
 			btn := &r.targetOptionClicks[i]
 			if btn.Clicked(gtx) {
-				activeRow.action = opt.action
-				activeRow.serverID = opt.serverID
-				activeRow.serverName = opt.serverName
-				r.rulesDirty = true
-				u.closeRoutesDropdowns()
+				if opt.action == profiles.RouteActionProxy && activeRow.action == profiles.RouteActionServer &&
+					len(u.currentProfileServers(snap)) <= 1 && (activeRow.serverID != "" || activeRow.serverName != "") {
+					// Keep existing per-rule server pin when the profile has no choice.
+					u.closeRoutesDropdowns()
+				} else {
+					activeRow.action = opt.action
+					activeRow.serverID = opt.serverID
+					activeRow.serverName = opt.serverName
+					r.rulesDirty = true
+					u.closeRoutesDropdowns()
+				}
 			}
 			isSel := activeRow.action == opt.action && (opt.action != profiles.RouteActionServer || activeRow.serverName == opt.serverName)
 			og := gtx
@@ -2409,40 +2594,58 @@ func (u *UI) currentProfileServers(snap core.Snapshot) []profiles.ServerMeta {
 		byID[s.ID] = s
 		byName[s.Name] = s
 	}
-	var out []profiles.ServerMeta
-	seen := make(map[string]bool)
-	for _, p := range u.profiles {
-		if p.ID == u.routesPage.profileID {
-			for _, sid := range p.ServerIDs {
-				if s, ok := byID[sid]; ok && !seen[s.Name] {
-					seen[s.Name] = true
-					out = append(out, s)
-				}
-			}
-			for _, sn := range p.ServerNames {
-				if seen[sn] {
-					continue
-				}
-				seen[sn] = true
-				if s, ok := byName[sn]; ok {
-					out = append(out, s)
-				} else {
-					out = append(out, profiles.ServerMeta{Name: sn})
-				}
-			}
+	var profCopy *ProfileSummary
+	for i := range u.profiles {
+		if u.profiles[i].ID == u.routesPage.profileID {
+			profCopy = &u.profiles[i]
 			break
 		}
 	}
-	for _, s := range all {
-		if !seen[s.Name] {
-			seen[s.Name] = true
-			out = append(out, s)
+	var out []profiles.ServerMeta
+	seenID := make(map[string]bool)
+	seenName := make(map[string]bool)
+	addSrv := func(s profiles.ServerMeta) {
+		if s.ID != "" && seenID[s.ID] {
+			return
+		}
+		if s.Name != "" && seenName[strings.ToLower(s.Name)] {
+			return
+		}
+		if s.ID != "" {
+			seenID[s.ID] = true
+		}
+		if s.Name != "" {
+			seenName[strings.ToLower(s.Name)] = true
+		}
+		out = append(out, s)
+	}
+	if profCopy != nil {
+		for _, sid := range profCopy.ServerIDs {
+			if s, ok := byID[sid]; ok {
+				addSrv(s)
+			}
+		}
+		for _, sn := range profCopy.ServerNames {
+			if s, ok := byName[sn]; ok {
+				addSrv(s)
+			} else {
+				addSrv(profiles.ServerMeta{Name: sn})
+			}
+		}
+		if len(out) > 0 {
+			return out
 		}
 	}
+	// Fallback only when the selected profile has no explicit server list yet:
+	// keep the previously known list so legacy fixtures and partially loaded
+	// profiles still render. Never append unrelated library servers to a
+	// profile that already declared its servers.
+	for _, s := range all {
+		addSrv(s)
+	}
 	for _, s := range snap.Servers {
-		if !seen[s.Name] {
-			seen[s.Name] = true
-			out = append(out, profiles.ServerMeta{Name: s.Name})
+		if !seenName[strings.ToLower(s.Name)] {
+			addSrv(profiles.ServerMeta{Name: s.Name})
 		}
 	}
 	return out
@@ -2450,16 +2653,20 @@ func (u *UI) currentProfileServers(snap core.Snapshot) []profiles.ServerMeta {
 
 func (u *UI) buildRouteTargetOptions(snap core.Snapshot, query string) []routeTargetOption {
 	q := strings.ToLower(strings.TrimSpace(query))
-	all := []routeTargetOption{
-		{action: profiles.RouteActionProxy, label: u.t("routes.proxyDefault")},
-	}
-	for _, s := range u.currentProfileServers(snap) {
-		all = append(all, routeTargetOption{
-			action:     profiles.RouteActionServer,
-			serverID:   s.ID,
-			serverName: s.Name,
-			label:      s.Name,
-		})
+	srvs := u.currentProfileServers(snap)
+	var all []routeTargetOption
+	if len(srvs) <= 1 {
+		all = append(all, routeTargetOption{action: profiles.RouteActionProxy, label: u.t("routes.viaVPN")})
+	} else {
+		all = append(all, routeTargetOption{action: profiles.RouteActionProxy, label: u.t("routes.proxyDefault")})
+		for _, s := range srvs {
+			all = append(all, routeTargetOption{
+				action:     profiles.RouteActionServer,
+				serverID:   s.ID,
+				serverName: s.Name,
+				label:      s.Name,
+			})
+		}
 	}
 	all = append(all,
 		routeTargetOption{action: profiles.RouteActionDirect, label: u.t("conn.direct")},
@@ -2501,8 +2708,14 @@ func (u *UI) ruleTargetLabel(row *routeRowDraft) string {
 	case profiles.RouteActionBlock:
 		return u.t("conn.blocked")
 	case profiles.RouteActionProxy:
+		if u.routesPage.singleServer {
+			return u.t("routes.viaVPN")
+		}
 		return u.t("routes.proxyDefault")
 	default:
+		if u.routesPage.singleServer {
+			return u.t("routes.viaVPN")
+		}
 		if row.serverName != "" {
 			return row.serverName
 		}
@@ -2661,8 +2874,16 @@ func (u *UI) buildRoutingConfigFromDraft(snap core.Snapshot, balanceMode string)
 	if strings.TrimSpace(balanceMode) != "" {
 		meta.BalanceMode = balanceMode
 	}
-	if srvs := u.currentProfileServerNames(snap); len(srvs) > 0 {
-		meta.ServerNames = srvs
+	if profSrvs := u.currentProfileServers(snap); len(profSrvs) > 0 {
+		names := make([]string, 0, len(profSrvs))
+		for _, srv := range profSrvs {
+			if strings.TrimSpace(srv.Name) != "" {
+				names = append(names, srv.Name)
+			}
+		}
+		if len(names) > 0 {
+			meta.ServerNames = names
+		}
 	}
 	// Overlay unsaved DefaultRouteAction, DefaultRouteServer, RoutingRules, and AppSplit from UI drafts.
 	meta.DefaultRouteAction = normalizeProfileDefaultAction(u.routesPage.defaultRouteAction)
@@ -2791,171 +3012,6 @@ func (u *UI) saveRoutesDraft(now time.Time) {
 	}
 }
 
-// layoutRoutesBypassTab renders the global Domains & networks (split tunneling) list.
-func (u *UI) layoutRoutesBypassTab(gtx layout.Context) {
-	w := gtx.Constraints.Max.X
-	h := gtx.Constraints.Max.Y
-	r := &u.routesPage
-	padH := gtx.Dp(PanelInset)
-	innerW := max(120, w-2*padH)
-	hairline := max(1, gtx.Dp(1))
-
-	st := u.prefs.SplitTunnel
-	modes := [3]string{"disabled", "exclude", "include"}
-	modeLabels := [3]string{u.t("split.disabled"), u.t("split.exclude"), u.t("split.include")}
-	for i := 0; i < 3; i++ {
-		if r.bypassModeBtns[i].Clicked(gtx) {
-			next := st.Clone()
-			next.Mode = modes[i]
-			if u.saveBypassSplitTunnel(next) {
-				st = u.prefs.SplitTunnel
-			}
-			gtx.Execute(op.InvalidateCmd{})
-		}
-	}
-	addDom := r.bypassDomAdd.Clicked(gtx)
-	for {
-		ev, ok := r.bypassDomEd.Update(gtx)
-		if !ok {
-			break
-		}
-		if _, ok := ev.(widget.SubmitEvent); ok {
-			addDom = true
-		}
-	}
-	if addDom {
-		if raw := strings.TrimSpace(r.bypassDomEd.Text()); raw != "" {
-			if d, ok := normalizeDomainEntry(raw); !ok {
-				r.bypassErr = u.t("set.invalidDomain")
-			} else if splitDomainExists(st.Domains, d) {
-				r.bypassErr = u.t("set.duplicate")
-			} else {
-				next := st.Clone()
-				next.Domains = append(next.Domains, d)
-				if u.saveBypassSplitTunnel(next) {
-					r.bypassDomEd.SetText("")
-					st = u.prefs.SplitTunnel
-				}
-			}
-		}
-	}
-	addCIDR := r.bypassCIDRAdd.Clicked(gtx)
-	for {
-		ev, ok := r.bypassCIDREd.Update(gtx)
-		if !ok {
-			break
-		}
-		if _, ok := ev.(widget.SubmitEvent); ok {
-			addCIDR = true
-		}
-	}
-	if addCIDR {
-		if raw := strings.TrimSpace(r.bypassCIDREd.Text()); raw != "" {
-			if c, ok := normalizeCIDREntry(raw); !ok {
-				r.bypassErr = u.t("set.invalidCIDR")
-			} else if splitCIDRExists(st.CIDRs, c) {
-				r.bypassErr = u.t("set.duplicate")
-			} else {
-				next := st.Clone()
-				next.CIDRs = append(next.CIDRs, c)
-				if u.saveBypassSplitTunnel(next) {
-					r.bypassCIDREd.SetText("")
-					st = u.prefs.SplitTunnel
-				}
-			}
-		}
-	}
-
-	cardH := min(h, gtx.Dp(476))
-	drawPanelCard(gtx, u.pal, image.Rect(0, 0, w, cardH))
-	cl := clip.Rect(image.Rect(0, 0, w, cardH)).Push(gtx.Ops)
-	lg := gtx
-	lg.Constraints = layout.Exact(image.Pt(w, cardH))
-	r.bypassList.Layout(lg, 1, func(gtx layout.Context, _ int) layout.Dimensions {
-		gtx.Constraints = layout.Constraints{Min: image.Pt(w, 0), Max: image.Pt(w, 1<<20)}
-		y := gtx.Dp(20)
-
-		o1 := op.Offset(image.Pt(padH, y)).Push(gtx.Ops)
-		layoutStyledText(gtx, u.shaper, pmStylePanelTitle, u.pal.Text, text.Start, 1, u.t("routes.tabBypass"))
-		o1.Pop()
-		y += gtx.Dp(38)
-
-		// Mode pills.
-		mx := padH
-		for i, lbl := range modeLabels {
-			mw := measureStyledText(gtx, u.shaper, pmStyleButtonSec, 1, lbl).Size.X + gtx.Dp(24)
-			if mx+mw > padH+innerW && mx > padH {
-				mx = padH
-				y += gtx.Dp(42)
-			}
-			mo := op.Offset(image.Pt(mx, y)).Push(gtx.Ops)
-			mg := gtx
-			mg.Constraints = layout.Exact(image.Pt(mw, gtx.Dp(36)))
-			isSel := st.Mode == modes[i] || (st.Mode == "" && i == 0)
-			r.bypassModeBtns[i].Layout(mg, func(gtx layout.Context) layout.Dimensions {
-				pointer.CursorPointer.Add(gtx.Ops)
-				if isSel {
-					drawGradBorderedRRect(gtx.Ops, image.Rect(0, 0, mw, gtx.Dp(36)), gtx.Dp(ToolRadius), hairline, u.pal.AccentEdge, u.pal.ActiveTop, u.pal.ActiveBottom)
-				} else {
-					drawBorderedRRect(gtx.Ops, image.Rect(0, 0, mw, gtx.Dp(36)), gtx.Dp(ToolRadius), hairline, u.pal.Strong, u.pal.Deep)
-				}
-				col := u.pal.Muted
-				if isSel {
-					col = u.pal.Accent
-				}
-				lo := op.Offset(image.Pt(gtx.Dp(12), gtx.Dp(8))).Push(gtx.Ops)
-				layoutStyledText(gtx, u.shaper, pmStyleButtonSec, col, text.Start, 1, lbl)
-				lo.Pop()
-				return layout.Dimensions{Size: image.Pt(mw, gtx.Dp(36))}
-			})
-			mo.Pop()
-			mx += mw + gtx.Dp(8)
-		}
-		y += gtx.Dp(44)
-
-		// Clear dynamic explanation right below the mode pills describing what the list does.
-		bypassDesc := u.t("split.descDisabled")
-		switch st.Mode {
-		case "exclude":
-			bypassDesc = u.t("split.descExclude")
-		case "include":
-			bypassDesc = u.t("split.descInclude")
-		}
-		bdo := op.Offset(image.Pt(padH, y)).Push(gtx.Ops)
-		bdg := gtx
-		bdg.Constraints = layout.Constraints{Max: image.Pt(innerW, gtx.Dp(54))}
-		bdDims := layoutStyledText(bdg, u.shaper, pmStyleSmall, u.pal.Muted, text.Start, 3, bypassDesc)
-		bdo.Pop()
-		y += max(gtx.Dp(18), bdDims.Size.Y) + gtx.Dp(12)
-
-		// Domain add row.
-		y = u.layoutBypassInputRow(gtx, padH, y, innerW, u.t("split.domains"), &r.bypassDomEd, "example.com / .ru / .рф", &r.bypassDomAdd, st.Domains, &r.bypassDomDel, func(idx int) {
-			next := st.Clone()
-			next.Domains = slices.Delete(next.Domains, idx, idx+1)
-			u.saveBypassSplitTunnel(next)
-		})
-		y += gtx.Dp(16)
-
-		// CIDR add row.
-		y = u.layoutBypassInputRow(gtx, padH, y, innerW, u.t("split.cidrs"), &r.bypassCIDREd, "10.0.0.0/8", &r.bypassCIDRAdd, st.CIDRs, &r.bypassCIDRDel, func(idx int) {
-			next := st.Clone()
-			next.CIDRs = slices.Delete(next.CIDRs, idx, idx+1)
-			u.saveBypassSplitTunnel(next)
-		})
-
-		if r.bypassErr != "" {
-			eo := op.Offset(image.Pt(padH, y+gtx.Dp(10))).Push(gtx.Ops)
-			eg := gtx
-			eg.Constraints = layout.Constraints{Max: image.Pt(innerW, gtx.Dp(40))}
-			ed := layoutStyledText(eg, u.shaper, pmStyleCaption, u.pal.Error, text.Start, 2, r.bypassErr)
-			eo.Pop()
-			y += gtx.Dp(10) + ed.Size.Y
-		}
-		return layout.Dimensions{Size: image.Pt(w, y+gtx.Dp(16))}
-	})
-	cl.Pop()
-}
-
 // saveBypassSplitTunnel persists a Domains tab change and reports any error inline.
 func (u *UI) saveBypassSplitTunnel(next settings.SplitTunnelSettings) bool {
 	if err := u.backend.SetSplitTunnel(next); err != nil {
@@ -2991,77 +3047,6 @@ func splitCIDRExists(items []string, normalized string) bool {
 		}
 	}
 	return false
-}
-
-func (u *UI) layoutBypassInputRow(
-	gtx layout.Context,
-	padH, y, innerW int,
-	label string,
-	ed *widget.Editor,
-	hint string,
-	addBtn *widget.Clickable,
-	items []string,
-	delBtns *[]widget.Clickable,
-	onDelete func(int),
-) int {
-	hairline := max(1, gtx.Dp(1))
-	lo := op.Offset(image.Pt(padH, y)).Push(gtx.Ops)
-	layoutStyledText(gtx, u.shaper, pmStyleCaption, u.pal.Muted, text.Start, 1, label)
-	lo.Pop()
-	y += gtx.Dp(22)
-
-	addLbl := u.t("common.add")
-	aw := measureStyledText(gtx, u.shaper, pmStyleButtonSec, 1, addLbl).Size.X + gtx.Dp(28)
-	inH := gtx.Dp(38)
-	edW := max(120, min(gtx.Dp(420), innerW-aw-gtx.Dp(10)))
-	drawBorderedRRect(gtx.Ops, image.Rect(padH, y, padH+edW, y+inH), gtx.Dp(ToolRadius), hairline, u.pal.Strong, u.pal.Deep)
-	eo := op.Offset(image.Pt(padH+gtx.Dp(12), y+gtx.Dp(9))).Push(gtx.Ops)
-	eg := gtx
-	eg.Constraints = layout.Exact(image.Pt(max(40, edW-gtx.Dp(24)), inH-gtx.Dp(14)))
-	med := theme.StyledEditor(u.mtheme, u.pal, ed, hint)
-	med.Font = theme.MonoRegular
-	med.TextSize = 13
-	med.Color = u.pal.Text
-	med.HintColor = u.pal.Axis
-	med.Layout(eg)
-	eo.Pop()
-
-	ao := op.Offset(image.Pt(padH+edW+gtx.Dp(8), y)).Push(gtx.Ops)
-	ag := gtx
-	ag.Constraints = layout.Exact(image.Pt(aw, inH))
-	drawSecondaryGradButton(ag, u.shaper, u.pal, addBtn, "", addLbl, true, false)
-	ao.Pop()
-	y += inH + gtx.Dp(10)
-
-	// Wrapped chips of added entries (scrollable via parent list, never silently hidden).
-	for len(*delBtns) < len(items) {
-		*delBtns = append(*delBtns, widget.Clickable{})
-	}
-	cx, cy := padH, y
-	chipH := gtx.Dp(26)
-	rowStep := gtx.Dp(32)
-	for i, it := range items {
-		if (*delBtns)[i].Clicked(gtx) {
-			onDelete(i)
-			break
-		}
-		chipLbl := it + "  ×"
-		cw := measureStyledText(gtx, u.shaper, pmStyleMonoSmall, 1, chipLbl).Size.X + gtx.Dp(18)
-		if cw > innerW {
-			cw = innerW
-		}
-		if cx > padH && cx+cw > padH+innerW {
-			cx = padH
-			cy += rowStep
-		}
-		co := op.Offset(image.Pt(cx, cy)).Push(gtx.Ops)
-		cg := gtx
-		cg.Constraints = layout.Exact(image.Pt(cw, chipH))
-		drawSecondaryGradButton(cg, u.shaper, u.pal, &(*delBtns)[i], "", chipLbl, true, false)
-		co.Pop()
-		cx += cw + gtx.Dp(6)
-	}
-	return cy + rowStep
 }
 
 func fetchRemoteRuleSetPreview(ctx context.Context, base profiles.RuleSet, rawURL string, currentText string, mirror string) (*remoteRuleSetPreview, error) {
@@ -3141,876 +3126,6 @@ func (u *UI) ruleSetStatusForUI(rs profiles.RuleSet, activeMeta profiles.Profile
 	default:
 		return st, u.t("sets.statusNotAttached")
 	}
-}
-
-// layoutRoutesSetsTab renders reusable Rule Sets with synchronized attachment
-// status (Bug 2), 1-click Attach/Detach + Enabled toggle, mirror selector for
-// GitHub/jsDelivr remote GeoIP/GeoSite/AntiZapret DB updates, honest coverage
-// badges, and .txt/.lst/.json/.srs local import.
-func (u *UI) layoutRoutesSetsTab(gtx layout.Context, bp windowBreakpoint) {
-	w := gtx.Constraints.Max.X
-	h := gtx.Constraints.Max.Y
-	r := &u.routesPage
-	compact := bp == bpCompact || w < gtx.Dp(580)
-	padH := gtx.Dp(PanelInset)
-	if compact {
-		padH = gtx.Dp(10)
-	}
-	innerW := max(120, w-2*padH)
-	hairline := max(1, gtx.Dp(1))
-
-	sets := u.backendListRuleSets()
-	var activeMeta profiles.ProfileMeta
-	if p, ok := u.activeRoutesProfile(); ok {
-		activeMeta = profileSummaryToMeta(p)
-	}
-
-	// Keep selectedSetBase synced if stored set changed externally.
-	if !r.creatingSet && r.selectedSetID != "" {
-		for _, rs := range sets {
-			if rs.ID == r.selectedSetID {
-				r.selectedSetBase.Enabled = rs.Enabled
-				r.selectedSetBase.RemoteURLs = slices.Clone(rs.RemoteURLs)
-				r.selectedSetBase.LastFetchedAt = rs.LastFetchedAt
-				r.selectedSetBase.CoverageNote = rs.CoverageNote
-				break
-			}
-		}
-	}
-
-	selectedStatus := profiles.RuleSetAttachmentStatus(r.selectedSetBase, activeMeta)
-	selectedAttached := selectedStatus == profiles.RuleSetStatusActive || selectedStatus == profiles.RuleSetStatusAttachedDisabled
-
-	if r.setAttachBtn.Clicked(gtx) && !r.creatingSet && r.selectedSetID != "" && r.profileID != "" {
-		nextAttach := !selectedAttached
-		if _, updatedRS, err := u.backendAttachRuleSetToProfile(r.profileID, r.selectedSetID, nextAttach); err != nil {
-			r.setErr = profiles.RedactError(err)
-			u.showToast(gtx.Now, r.setErr)
-		} else {
-			r.setErr = ""
-			u.RefreshProfiles()
-			u.loadRuleSetIntoEditor(updatedRS)
-			if p, ok := u.activeRoutesProfile(); ok {
-				r.rulesLoadedVer = p.SecretVer
-				activeMeta = profileSummaryToMeta(p)
-				selectedStatus = profiles.RuleSetAttachmentStatus(r.selectedSetBase, activeMeta)
-				selectedAttached = selectedStatus == profiles.RuleSetStatusActive || selectedStatus == profiles.RuleSetStatusAttachedDisabled
-			}
-			if nextAttach {
-				u.showToast(gtx.Now, u.tf("sets.attachedToast", updatedRS.Name))
-			} else {
-				u.showToast(gtx.Now, u.tf("sets.detachedToast", updatedRS.Name))
-			}
-			sets = u.backendListRuleSets()
-		}
-	}
-
-	if r.setToggleBtn.Clicked(gtx) && !r.creatingSet && r.selectedSetID != "" {
-		nextEnabled := !r.selectedSetBase.Enabled
-		if updatedRS, err := u.backendSetRuleSetEnabled(r.selectedSetID, nextEnabled); err != nil {
-			r.setErr = profiles.RedactError(err)
-			u.showToast(gtx.Now, r.setErr)
-		} else {
-			r.setErr = ""
-			r.selectedSetBase.Enabled = updatedRS.Enabled
-			selectedStatus = profiles.RuleSetAttachmentStatus(r.selectedSetBase, activeMeta)
-			selectedAttached = selectedStatus == profiles.RuleSetStatusActive || selectedStatus == profiles.RuleSetStatusAttachedDisabled
-			sets = u.backendListRuleSets()
-		}
-	}
-
-	if r.setMirrorBtn.Clicked(gtx) {
-		nextMirror := nextRuleSetMirror(u.prefs.RuleSetMirror)
-		u.updatePrefs(func(s *settings.Settings) {
-			s.RuleSetMirror = nextMirror
-		})
-	}
-
-	if r.setPasteBtn.Clicked(gtx) {
-		gtx.Execute(clipboard.ReadCmd{Tag: &u.clipboardTag})
-	}
-	if r.setFileBtn.Clicked(gtx) && !r.setFileBusy {
-		r.setFileBusy = true
-		r.setErr = ""
-		title := u.t("sets.importFile")
-		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-			data, _, err := u.backendOpenRuleSetFile(ctx, title)
-			cancel()
-			u.frameMu.Lock()
-			u.routesPage.setFileBusy = false
-			if err != nil {
-				if !errors.Is(err, platform.ErrDialogCancelled) {
-					u.routesPage.setErr = profiles.RedactError(err)
-				}
-			} else if len(data) > 0 {
-				if report, perr := profiles.ParseRuleSetPayload(data); perr == nil && report.Entries.EntryCount() > 0 {
-					tmp := profiles.RuleSet{
-						Domains:  report.Entries.Domains,
-						Suffixes: report.Entries.Suffixes,
-						Keywords: report.Entries.Keywords,
-						CIDRs:    report.Entries.CIDRs,
-					}
-					u.routesPage.setLinesEd.SetText(tmp.FormatLines())
-					u.routesPage.selectedSetBase.Source = profiles.RuleSetSourceFile
-				} else if perr != nil {
-					u.routesPage.setErr = profiles.RedactError(perr)
-				} else {
-					u.routesPage.setLinesEd.SetText(string(data))
-					u.routesPage.selectedSetBase.Source = profiles.RuleSetSourceFile
-				}
-			}
-			u.frameMu.Unlock()
-			u.invalidate()
-		}()
-	}
-	if r.setDedupBtn.Clicked(gtx) {
-		cleaned, _ := profiles.DeduplicateRuleSetLines(r.setLinesEd.Text())
-		r.setLinesEd.SetText(cleaned)
-	}
-	hasRemote := strings.TrimSpace(r.setRemoteURLEd.Text()) != "" || len(r.selectedSetBase.EffectiveRemoteURLs()) > 0
-	if r.setRemoteCheckBtn.Clicked(gtx) && !r.setRemoteBusy && hasRemote {
-		rawURL := strings.TrimSpace(r.setRemoteURLEd.Text())
-		curText := r.setLinesEd.Text()
-		base := r.selectedSetBase.Clone()
-		mirror := settings.NormalizeRuleSetMirror(u.prefs.RuleSetMirror)
-		r.setRemoteBusy = true
-		r.setRemoteErr = ""
-		r.setRemotePreview = nil
-		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-			prev, err := fetchRemoteRuleSetPreview(ctx, base, rawURL, curText, mirror)
-			cancel()
-			u.frameMu.Lock()
-			u.routesPage.setRemoteBusy = false
-			if err != nil {
-				u.routesPage.setRemoteErr = u.tf("sets.remoteFallback", profiles.RedactError(err))
-			} else {
-				u.routesPage.setRemotePreview = prev
-			}
-			u.frameMu.Unlock()
-			u.invalidate()
-		}()
-	}
-	if r.setRemoteApplyBtn.Clicked(gtx) && r.setRemotePreview != nil {
-		r.setLinesEd.SetText(r.setRemotePreview.linesText)
-		if !r.setRemotePreview.fetchedAt.IsZero() {
-			r.selectedSetBase.LastFetchedAt = r.setRemotePreview.fetchedAt
-		} else {
-			r.selectedSetBase.LastFetchedAt = time.Now().UTC()
-		}
-		if r.setRemotePreview.sourceVersion != "" {
-			r.selectedSetBase.SourceVersion = r.setRemotePreview.sourceVersion
-		}
-		if r.setRemotePreview.sourceLicense != "" {
-			r.selectedSetBase.SourceLicense = r.setRemotePreview.sourceLicense
-		}
-		if r.setRemotePreview.coverageNote != "" {
-			r.selectedSetBase.CoverageNote = r.setRemotePreview.coverageNote
-		}
-		r.setRemotePreview = nil
-		r.setRemoteErr = ""
-	}
-	if r.setRemoteCancelBtn.Clicked(gtx) {
-		r.setRemotePreview = nil
-		r.setRemoteErr = ""
-	}
-	if r.setCancelBtn.Clicked(gtx) {
-		r.creatingSet = false
-		r.setPendingConfirm = false
-		r.setRemotePreview = nil
-		r.setRemoteErr = ""
-		r.setErr = ""
-		for _, rs := range sets {
-			if rs.ID == r.selectedSetID {
-				u.loadRuleSetIntoEditor(rs)
-				break
-			}
-		}
-	}
-
-	commitRuleSetSave := func() {
-		name := strings.TrimSpace(r.setNameEd.Text())
-		if name == "" {
-			r.setErr = u.t("profiles.errNameRequired")
-			return
-		}
-		entries, errs := profiles.ParseRuleSetLines(r.setLinesEd.Text())
-		if len(errs) > 0 {
-			r.setErr = fmt.Sprintf("%s %d: %s", u.t("import.line"), errs[0].Line, profiles.SanitizeText(errs[0].Message))
-			return
-		}
-		base := r.selectedSetBase
-		if base.Source == "" {
-			base.Source = profiles.RuleSetSourceManual
-		}
-		if base.DefaultAction == "" {
-			base.DefaultAction = profiles.RouteActionDirect
-		}
-		enabled := base.Enabled
-		if r.creatingSet {
-			enabled = true
-		}
-		rs := profiles.RuleSet{
-			ID:            r.selectedSetID,
-			Name:          name,
-			Description:   base.Description,
-			CoverageNote:  base.CoverageNote,
-			Source:        base.Source,
-			TemplateKey:   base.TemplateKey,
-			RemoteURL:     strings.TrimSpace(r.setRemoteURLEd.Text()),
-			RemoteURLs:    slices.Clone(base.RemoteURLs),
-			SourceVersion: base.SourceVersion,
-			SourceLicense: base.SourceLicense,
-			LastFetchedAt: base.LastFetchedAt,
-			BuiltIn:       base.BuiltIn,
-			Enabled:       enabled,
-			DefaultAction: base.DefaultAction,
-			Domains:       entries.Domains,
-			Suffixes:      entries.Suffixes,
-			Keywords:      entries.Keywords,
-			CIDRs:         entries.CIDRs,
-		}
-		if saved, err := u.backendUpsertRuleSet(rs); err != nil {
-			r.setErr = profiles.RedactError(err)
-		} else {
-			r.setErr = ""
-			r.creatingSet = false
-			r.setPendingConfirm = false
-			r.selectedSetID = saved.ID
-			r.selectedSetBase = saved.Clone()
-			u.showToast(gtx.Now, u.t("toast.saved"))
-		}
-	}
-
-	if r.setSaveBtn.Clicked(gtx) {
-		if len(r.setImpactProfiles) > 0 && !r.creatingSet && !r.setPendingConfirm {
-			r.setPendingConfirm = true
-		} else {
-			commitRuleSetSave()
-		}
-	}
-	if r.setConfirmSaveBtn.Clicked(gtx) {
-		commitRuleSetSave()
-	}
-
-	// R2/R3: Duplicate rule set for personal editing, Level-1 Throne index sync, and legacy AntiZapret migration.
-	if r.setDupBtn.Clicked(gtx) && !r.creatingSet && r.selectedSetID != "" {
-		if dup, err := u.backendDuplicateRuleSetForEdit(r.selectedSetID, r.selectedSetBase.Name+" (copy)"); err != nil {
-			r.setErr = profiles.RedactError(err)
-			u.showToast(gtx.Now, r.setErr)
-		} else {
-			r.setErr = ""
-			u.loadRuleSetIntoEditor(dup)
-			sets = u.backendListRuleSets()
-			u.showToast(gtx.Now, u.t("toast.duplicated"))
-		}
-	}
-	if r.setSyncIndexBtn.Clicked(gtx) && !r.setSyncIndexBusy {
-		r.setSyncIndexBusy = true
-		r.setSyncIndexNote = ""
-		mirror := settings.NormalizeRuleSetMirror(u.prefs.RuleSetMirror)
-		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-			res, err := u.backendSyncThroneProfileIndex(ctx, "russia", profiles.ThroneIndexSyncOptions{Mirror: mirror})
-			cancel()
-			u.frameMu.Lock()
-			u.routesPage.setSyncIndexBusy = false
-			if err != nil {
-				u.routesPage.setSyncIndexNote = profiles.RedactError(err)
-			} else {
-				u.routesPage.setSyncIndexNote = fmt.Sprintf("Throne index (%s): %d profiles", res.Country, len(res.Profiles))
-			}
-			u.frameMu.Unlock()
-			u.invalidate()
-		}()
-	}
-	if r.setMigrateAZBtn.Clicked(gtx) {
-		if migrated, err := u.backendMigrateLegacyAntiZapret("antizapret"); err != nil {
-			r.setErr = profiles.RedactError(err)
-		} else {
-			u.loadRuleSetIntoEditor(migrated)
-			sets = u.backendListRuleSets()
-			u.showToast(gtx.Now, u.t("toast.saved"))
-		}
-	}
-	if r.setMigrateRFBtn.Clicked(gtx) {
-		if migrated, err := u.backendMigrateLegacyAntiZapret("refilter"); err != nil {
-			r.setErr = profiles.RedactError(err)
-		} else {
-			u.loadRuleSetIntoEditor(migrated)
-			sets = u.backendListRuleSets()
-			u.showToast(gtx.Now, u.t("toast.saved"))
-		}
-	}
-
-	// R2: Searchable catalog bar (searches presets, installed RuleSets, and GeoSite/GeoIP service groups).
-	searchH := gtx.Dp(34)
-	syncLbl := u.t("routes.syncThroneIdx")
-	if r.setSyncIndexBusy {
-		syncLbl = u.t("routes.syncingIdx")
-	}
-	syncW := min(innerW/2, measureSecondaryButtonWidth(gtx, u.shaper, "refresh", syncLbl))
-	searchW := max(120, w-syncW-gtx.Dp(8))
-	drawBorderedRRect(gtx.Ops, image.Rect(0, 0, searchW, searchH), gtx.Dp(ToolRadius), hairline, u.pal.Strong, u.pal.Deep)
-	cso := op.Offset(image.Pt(gtx.Dp(10), gtx.Dp(7))).Push(gtx.Ops)
-	csg := gtx
-	csg.Constraints = layout.Exact(image.Pt(max(40, searchW-gtx.Dp(20)), searchH-gtx.Dp(12)))
-	csed := theme.StyledEditor(u.mtheme, u.pal, &r.catalogSearchEd, u.t("routes.catalogSearch"))
-	csed.Font = theme.SansRegular
-	csed.TextSize = 13
-	csed.Color = u.pal.Text
-	csed.HintColor = u.pal.Axis
-	csed.Layout(csg)
-	cso.Pop()
-
-	syo := op.Offset(image.Pt(w-syncW, 0)).Push(gtx.Ops)
-	syg := gtx
-	syg.Constraints = layout.Exact(image.Pt(syncW, searchH))
-	drawSecondaryGradButton(syg, u.shaper, u.pal, &r.setSyncIndexBtn, "refresh", syncLbl, !r.setSyncIndexBusy, false)
-	syo.Pop()
-
-	tableTop := searchH + gtx.Dp(8)
-	catalogQuery := strings.TrimSpace(r.catalogSearchEd.Text())
-	filteredSets := sets
-	if catalogQuery != "" {
-		matches := profiles.SearchRoutingCatalog(catalogQuery, sets)
-		matchedIDs := make(map[string]bool, len(matches))
-		for _, m := range matches {
-			matchedIDs[strings.ToLower(m.ID)] = true
-			if m.InstalledRuleSetID != "" {
-				matchedIDs[strings.ToLower(m.InstalledRuleSetID)] = true
-			}
-		}
-		var outSets []profiles.RuleSet
-		for _, rs := range sets {
-			if matchedIDs[strings.ToLower(rs.ID)] || strings.Contains(strings.ToLower(rs.Name+" "+rs.Description), strings.ToLower(catalogQuery)) {
-				outSets = append(outSets, rs)
-			}
-		}
-		filteredSets = outSets
-	}
-
-	// Top card: Rule Sets table (Name | Source | Action | Status).
-	tableH := min(gtx.Dp(196), max(gtx.Dp(108), (h-tableTop)*31/100))
-	if compact {
-		tableH = min(gtx.Dp(126), max(gtx.Dp(86), (h-tableTop)*26/100))
-	}
-	drawPanelCard(gtx, u.pal, image.Rect(0, tableTop, w, tableTop+tableH))
-	hdrH := gtx.Dp(38)
-
-	var cSrc, cAct, cSt int
-	if compact {
-		cSrc = -1
-		cAct = int(float32(innerW) * 0.44)
-		cSt = int(float32(innerW) * 0.66)
-	} else {
-		cSrc = int(float32(innerW) * 0.34)
-		cAct = int(float32(innerW) * 0.50)
-		cSt = int(float32(innerW) * 0.70)
-	}
-
-	ho := op.Offset(image.Pt(padH, tableTop+gtx.Dp(11))).Push(gtx.Ops)
-	layoutStyledText(gtx, u.shaper, pmStyleCaption, u.pal.Muted, text.Start, 1, u.t("sets.colName"))
-	if cSrc >= 0 {
-		o := op.Offset(image.Pt(cSrc, 0)).Push(gtx.Ops)
-		layoutStyledText(gtx, u.shaper, pmStyleCaption, u.pal.Muted, text.Start, 1, u.t("sets.colSource"))
-		o.Pop()
-	}
-	o := op.Offset(image.Pt(cAct, 0)).Push(gtx.Ops)
-	layoutStyledText(gtx, u.shaper, pmStyleCaption, u.pal.Muted, text.Start, 1, u.t("sets.colAction"))
-	o.Pop()
-	o = op.Offset(image.Pt(cSt, 0)).Push(gtx.Ops)
-	layoutStyledText(gtx, u.shaper, pmStyleCaption, u.pal.Muted, text.Start, 1, u.t("sets.colStatus"))
-	o.Pop()
-	ho.Pop()
-	fillRect(gtx.Ops, image.Rect(padH, tableTop+hdrH, w-padH, tableTop+hdrH+hairline), u.pal.Line)
-
-	listBox := image.Rect(padH, tableTop+hdrH+hairline, padH+innerW, tableTop+tableH-gtx.Dp(6))
-	lClip := clip.Rect(listBox).Push(gtx.Ops)
-	lo := op.Offset(listBox.Min).Push(gtx.Ops)
-	lg := gtx
-	lg.Constraints = layout.Exact(image.Pt(innerW, max(36, listBox.Dy())))
-	r.setsList.Layout(lg, len(filteredSets), func(gtx layout.Context, i int) layout.Dimensions {
-		rs := filteredSets[i]
-		btn := ensureClickMap(r.setRowClicks, rs.ID)
-		if btn.Clicked(gtx) {
-			u.loadRuleSetIntoEditor(rs)
-		}
-		rowH := gtx.Dp(42)
-		rg := gtx
-		rg.Constraints = layout.Exact(image.Pt(innerW, rowH))
-		btn.Layout(rg, func(gtx layout.Context) layout.Dimensions {
-			pointer.CursorPointer.Add(gtx.Ops)
-			if r.selectedSetID == rs.ID || btn.Hovered() {
-				fillRRect(gtx.Ops, image.Rect(0, gtx.Dp(2), innerW, rowH-gtx.Dp(2)), gtx.Dp(ToolRadius), u.pal.Raised)
-			}
-			ty := gtx.Dp(11)
-			nameLimit := cAct - gtx.Dp(8)
-			if cSrc >= 0 {
-				nameLimit = cSrc - gtx.Dp(8)
-			}
-			o1 := op.Offset(image.Pt(gtx.Dp(4), ty)).Push(gtx.Ops)
-			g1 := gtx
-			g1.Constraints = layout.Constraints{Max: image.Pt(max(40, nameLimit), gtx.Dp(20))}
-			layoutStyledText(g1, u.shaper, pmStyleTableBold, u.pal.Text, text.Start, 1, rs.Name)
-			o1.Pop()
-
-			if cSrc >= 0 {
-				srcLbl := u.t("srv.sourceManual")
-				if rs.BuiltIn || rs.Source == profiles.RuleSetSourceBuiltin {
-					srcLbl = u.t("sets.sourceCatalog")
-				} else if rs.Source == profiles.RuleSetSourceFile {
-					srcLbl = u.t("sets.sourceFile")
-				} else if len(rs.EffectiveRemoteURLs()) > 0 {
-					srcLbl = u.t("sets.sourceRemote")
-				}
-				o2 := op.Offset(image.Pt(cSrc, ty)).Push(gtx.Ops)
-				g2 := gtx
-				g2.Constraints = layout.Constraints{Max: image.Pt(max(40, cAct-cSrc-gtx.Dp(8)), gtx.Dp(20))}
-				layoutStyledText(g2, u.shaper, pmStyleTable, u.pal.Muted, text.Start, 1, srcLbl)
-				o2.Pop()
-			}
-
-			actLbl := u.ruleSetActionLabel(rs.DefaultAction)
-			o3 := op.Offset(image.Pt(cAct, ty)).Push(gtx.Ops)
-			g3 := gtx
-			g3.Constraints = layout.Constraints{Max: image.Pt(max(40, cSt-cAct-gtx.Dp(8)), gtx.Dp(20))}
-			layoutStyledText(g3, u.shaper, pmStyleTable, u.pal.Muted, text.Start, 1, actLbl)
-			o3.Pop()
-
-			statusKey, stLbl := u.ruleSetStatusForUI(rs, activeMeta)
-			stCol := u.pal.Muted
-			switch statusKey {
-			case profiles.RuleSetStatusActive:
-				stCol = u.pal.Accent
-			case profiles.RuleSetStatusAttachedDisabled:
-				stCol = u.pal.Warn
-			}
-			o4 := op.Offset(image.Pt(cSt, ty)).Push(gtx.Ops)
-			g4 := gtx
-			g4.Constraints = layout.Constraints{Max: image.Pt(max(40, innerW-cSt-gtx.Dp(4)), gtx.Dp(20))}
-			layoutStyledText(g4, u.shaper, pmStyleTable, stCol, text.Start, 1, stLbl)
-			o4.Pop()
-			return layout.Dimensions{Size: image.Pt(innerW, rowH)}
-		})
-		if i < len(filteredSets)-1 {
-			fillRect(gtx.Ops, image.Rect(0, rowH-hairline, innerW, rowH), u.pal.Line)
-		}
-		return layout.Dimensions{Size: image.Pt(innerW, rowH)}
-	})
-	lo.Pop()
-	lClip.Pop()
-
-	// Bottom card: Selected Rule Set controls, Mirror + Update DB, Coverage, and multiline editor.
-	ey := tableTop + tableH + gtx.Dp(PanelGap)
-	eh := max(gtx.Dp(180), h-ey-gtx.Dp(48))
-	drawPanelCard(gtx, u.pal, image.Rect(0, ey, w, ey+eh))
-
-	// Row 1: Editable set name input (left) + 1-click Attach/Detach + Enabled switch (right).
-	topY := ey + gtx.Dp(12)
-	row1H := gtx.Dp(34)
-	showSyncControls := !r.creatingSet && r.selectedSetID != ""
-
-	var nameW int
-	if showSyncControls && !compact {
-		enLbl := u.t("sets.enabledToggle")
-		enLblW := measureStyledText(gtx, u.shaper, pmStyleCaption, 1, enLbl).Size.X
-		switchW := gtx.Dp(42) + gtx.Dp(8) + enLblW
-		attLbl := u.t("sets.attach")
-		if selectedAttached {
-			attLbl = u.t("sets.detach")
-		}
-		attW := max(gtx.Dp(148), measureStyledText(gtx, u.shaper, pmStyleButton, 1, attLbl).Size.X+gtx.Dp(32))
-		controlsW := attW + gtx.Dp(14) + switchW
-		nameW = max(gtx.Dp(140), min(gtx.Dp(280), innerW-controlsW-gtx.Dp(12)))
-
-		// Attach / Detach button.
-		attX := w - padH - switchW - gtx.Dp(14) - attW
-		ao := op.Offset(image.Pt(attX, topY)).Push(gtx.Ops)
-		ag := gtx
-		ag.Constraints = layout.Exact(image.Pt(attW, row1H))
-		if !selectedAttached {
-			drawCreamPrimaryButton(ag, u.shaper, u.pal, &r.setAttachBtn, "", attLbl, true, u.pal.Panel)
-		} else {
-			drawSecondaryGradButton(ag, u.shaper, u.pal, &r.setAttachBtn, "", attLbl, true, false)
-		}
-		ao.Pop()
-
-		// Enabled switch + label.
-		swX := w - padH - switchW
-		so := op.Offset(image.Pt(swX, topY+gtx.Dp(5))).Push(gtx.Ops)
-		drawPMSwitch(gtx, u.pal, &r.setToggleBtn, r.selectedSetBase.Enabled, true, enLbl)
-		so.Pop()
-		lo2 := op.Offset(image.Pt(swX+gtx.Dp(50), topY+gtx.Dp(8))).Push(gtx.Ops)
-		layoutStyledText(gtx, u.shaper, pmStyleCaption, u.pal.Text, text.Start, 1, enLbl)
-		lo2.Pop()
-	} else {
-		nameW = innerW
-		if !compact {
-			nameW = min(gtx.Dp(280), innerW)
-		}
-	}
-
-	drawBorderedRRect(gtx.Ops, image.Rect(padH, topY, padH+nameW, topY+row1H), gtx.Dp(8), hairline, u.pal.Strong, u.pal.Deep)
-	no := op.Offset(image.Pt(padH+gtx.Dp(10), topY+gtx.Dp(7))).Push(gtx.Ops)
-	ng := gtx
-	ng.Constraints = layout.Exact(image.Pt(max(40, nameW-gtx.Dp(20)), gtx.Dp(22)))
-	ned := theme.StyledEditor(u.mtheme, u.pal, &r.setNameEd, u.t("routes.createSet"))
-	ned.Font = theme.SansSemiBold
-	ned.TextSize = 14
-	ned.Color = u.pal.Text
-	ned.HintColor = u.pal.Axis
-	ned.Layout(ng)
-	no.Pop()
-
-	curY := topY + row1H + gtx.Dp(8)
-
-	// On compact width, place Attach/Detach + Enabled switch neatly on their own row.
-	if showSyncControls && compact {
-		enLbl := u.t("sets.enabledToggle")
-		enLblW := measureStyledText(gtx, u.shaper, pmStyleCaption, 1, enLbl).Size.X
-		switchW := gtx.Dp(42) + gtx.Dp(6) + enLblW
-		attLbl := u.t("sets.attach")
-		if selectedAttached {
-			attLbl = u.t("sets.detach")
-		}
-		attW := max(gtx.Dp(110), min(innerW-switchW-gtx.Dp(10), measureStyledText(gtx, u.shaper, pmStyleButton, 1, attLbl).Size.X+gtx.Dp(30)))
-		ao := op.Offset(image.Pt(padH, curY)).Push(gtx.Ops)
-		ag := gtx
-		ag.Constraints = layout.Exact(image.Pt(attW, gtx.Dp(32)))
-		if !selectedAttached {
-			drawCreamPrimaryButton(ag, u.shaper, u.pal, &r.setAttachBtn, "", attLbl, true, u.pal.Panel)
-		} else {
-			drawSecondaryGradButton(ag, u.shaper, u.pal, &r.setAttachBtn, "", attLbl, true, false)
-		}
-		ao.Pop()
-
-		swX := w - padH - switchW
-		so := op.Offset(image.Pt(swX, curY+gtx.Dp(4))).Push(gtx.Ops)
-		drawPMSwitch(gtx, u.pal, &r.setToggleBtn, r.selectedSetBase.Enabled, true, enLbl)
-		so.Pop()
-		lo2 := op.Offset(image.Pt(swX+gtx.Dp(48), curY+gtx.Dp(7))).Push(gtx.Ops)
-		layoutStyledText(gtx, u.shaper, pmStyleCaption, u.pal.Text, text.Start, 1, enLbl)
-		lo2.Pop()
-		curY += gtx.Dp(38)
-	}
-
-	// Row 2: Remote URL + Mirror selector + "Update DB" button.
-	mirrorLbl := u.t("sets.mirrorLabel") + ": " + u.ruleSetMirrorLabel(u.prefs.RuleSetMirror)
-	mw := measureSecondaryButtonWidth(gtx, u.shaper, "", mirrorLbl)
-	chkLbl := u.t("sets.updateDB")
-	if r.setRemoteBusy {
-		chkLbl = u.t("sets.updatingDB")
-	}
-	cw := measureSecondaryButtonWidth(gtx, u.shaper, "refresh", chkLbl)
-	remoteRowH := gtx.Dp(32)
-	if !compact && innerW > mw+cw+gtx.Dp(160) {
-		urlW := max(100, innerW-mw-cw-gtx.Dp(16))
-		drawBorderedRRect(gtx.Ops, image.Rect(padH, curY, padH+urlW, curY+remoteRowH), gtx.Dp(8), hairline, u.pal.Strong, u.pal.Deep)
-		uo := op.Offset(image.Pt(padH+gtx.Dp(10), curY+gtx.Dp(6))).Push(gtx.Ops)
-		ug := gtx
-		ug.Constraints = layout.Exact(image.Pt(max(40, urlW-gtx.Dp(20)), gtx.Dp(20)))
-		ued := theme.StyledEditor(u.mtheme, u.pal, &r.setRemoteURLEd, u.t("sets.remoteURLLabel"))
-		ued.Font = theme.MonoRegular
-		ued.TextSize = 12
-		ued.Color = u.pal.Text
-		ued.HintColor = u.pal.Axis
-		ued.Layout(ug)
-		uo.Pop()
-
-		mo := op.Offset(image.Pt(padH+urlW+gtx.Dp(8), curY)).Push(gtx.Ops)
-		mg := gtx
-		mg.Constraints = layout.Exact(image.Pt(mw, remoteRowH))
-		drawSecondaryGradButton(mg, u.shaper, u.pal, &r.setMirrorBtn, "", mirrorLbl, true, false)
-		mo.Pop()
-
-		co := op.Offset(image.Pt(w-padH-cw, curY)).Push(gtx.Ops)
-		cg := gtx
-		cg.Constraints = layout.Exact(image.Pt(cw, remoteRowH))
-		drawSecondaryGradButton(cg, u.shaper, u.pal, &r.setRemoteCheckBtn, "refresh", chkLbl, !r.setRemoteBusy && hasRemote, false)
-		co.Pop()
-		curY += remoteRowH + gtx.Dp(8)
-	} else {
-		// Compact: Mirror selector + Update DB button side by side.
-		mw2 := min(innerW/2-gtx.Dp(4), mw)
-		cw2 := min(innerW-mw2-gtx.Dp(8), max(gtx.Dp(110), cw))
-		mo := op.Offset(image.Pt(padH, curY)).Push(gtx.Ops)
-		mg := gtx
-		mg.Constraints = layout.Exact(image.Pt(mw2, remoteRowH))
-		drawSecondaryGradButton(mg, u.shaper, u.pal, &r.setMirrorBtn, "", mirrorLbl, true, false)
-		mo.Pop()
-
-		co := op.Offset(image.Pt(padH+mw2+gtx.Dp(8), curY)).Push(gtx.Ops)
-		cg := gtx
-		cg.Constraints = layout.Exact(image.Pt(cw2, remoteRowH))
-		drawSecondaryGradButton(cg, u.shaper, u.pal, &r.setRemoteCheckBtn, "refresh", chkLbl, !r.setRemoteBusy && hasRemote, false)
-		co.Pop()
-		curY += remoteRowH + gtx.Dp(6)
-	}
-
-	if r.selectedSetBase.MigrationHint == "legacy_antizapret_refilter" {
-		mLbl := u.t("routes.migrateAZHint")
-		azLbl := u.t("routes.migrateUseAZ")
-		rfLbl := u.t("routes.migrateUseRF")
-		azW := measureSecondaryButtonWidth(gtx, u.shaper, "", azLbl)
-		rfW := measureSecondaryButtonWidth(gtx, u.shaper, "", rfLbl)
-		mo := op.Offset(image.Pt(padH, curY+gtx.Dp(4))).Push(gtx.Ops)
-		mg := gtx
-		mg.Constraints = layout.Constraints{Max: image.Pt(max(80, innerW-azW-rfW-gtx.Dp(20)), gtx.Dp(22))}
-		layoutStyledText(mg, u.shaper, pmStyleCaption, u.pal.Warn, text.Start, 1, mLbl)
-		mo.Pop()
-		ao := op.Offset(image.Pt(w-padH-rfW-gtx.Dp(6)-azW, curY)).Push(gtx.Ops)
-		ag := gtx
-		ag.Constraints = layout.Exact(image.Pt(azW, gtx.Dp(26)))
-		drawSecondaryGradButton(ag, u.shaper, u.pal, &r.setMigrateAZBtn, "", azLbl, true, false)
-		ao.Pop()
-		ro := op.Offset(image.Pt(w-padH-rfW, curY)).Push(gtx.Ops)
-		rg := gtx
-		rg.Constraints = layout.Exact(image.Pt(rfW, gtx.Dp(26)))
-		drawSecondaryGradButton(rg, u.shaper, u.pal, &r.setMigrateRFBtn, "", rfLbl, true, false)
-		ro.Pop()
-		curY += gtx.Dp(32)
-	}
-
-	// Row 3: Honest Coverage Summary + Offline Starter vs Downloaded DB badge.
-	remoteURLs := r.selectedSetBase.EffectiveRemoteURLs()
-	hintTxt := u.t("sets.editorHint")
-	hintCol := u.pal.Muted
-	if cov := strings.TrimSpace(r.selectedSetBase.CoverageSummary(u.langCode())); cov != "" {
-		dbBadge := u.t("sets.offlineStarter")
-		hintCol = u.pal.Warn
-		if !r.selectedSetBase.LastFetchedAt.IsZero() {
-			dbBadge = u.t("sets.downloadedDB")
-			hintCol = u.pal.Info
-		} else if len(remoteURLs) == 0 {
-			dbBadge = ""
-			hintCol = u.pal.Muted
-		}
-		if len(remoteURLs) > 0 {
-			srcBadge := u.tf("sets.remoteSourcesCnt", len(remoteURLs))
-			hintTxt = fmt.Sprintf("%s · %s — %s", dbBadge, srcBadge, cov)
-		} else if dbBadge != "" {
-			hintTxt = fmt.Sprintf("%s — %s", dbBadge, cov)
-		} else {
-			hintTxt = cov
-		}
-	} else if len(remoteURLs) > 0 {
-		dbBadge := u.t("sets.offlineStarter")
-		if !r.selectedSetBase.LastFetchedAt.IsZero() {
-			dbBadge = u.t("sets.downloadedDB")
-		}
-		hintTxt = fmt.Sprintf("%s · %s", dbBadge, u.tf("sets.remoteSourcesCnt", len(remoteURLs)))
-		hintCol = u.pal.Info
-	}
-	eso := op.Offset(image.Pt(padH, curY)).Push(gtx.Ops)
-	esg := gtx
-	esg.Constraints = layout.Constraints{Max: image.Pt(innerW, gtx.Dp(20))}
-	layoutStyledText(esg, u.shaper, pmStyleSmall, hintCol, text.Start, 1, hintTxt)
-	eso.Pop()
-
-	boxY := curY + gtx.Dp(22)
-	boxH := max(gtx.Dp(68), ey+eh-boxY-gtx.Dp(12))
-	boxW := int(float32(innerW) * 0.56)
-	compactHasFeedback := compact && (r.setRemotePreview != nil || r.setRemoteErr != "" || r.setErr != "")
-	if compact {
-		boxW = innerW
-		reserve := gtx.Dp(74)
-		if compactHasFeedback {
-			reserve = gtx.Dp(108)
-		}
-		boxH = max(gtx.Dp(36), ey+eh-boxY-reserve)
-	}
-	drawBorderedRRect(gtx.Ops, image.Rect(padH, boxY, padH+boxW, boxY+boxH), gtx.Dp(InputRadius), hairline, u.pal.Strong, u.pal.Deep)
-	eo := op.Offset(image.Pt(padH+gtx.Dp(10), boxY+gtx.Dp(8))).Push(gtx.Ops)
-	eg := gtx
-	eg.Constraints = layout.Exact(image.Pt(max(40, boxW-gtx.Dp(20)), max(36, boxH-gtx.Dp(16))))
-	ed := theme.StyledEditor(u.mtheme, u.pal, &r.setLinesEd, ".ru\n.рф\nexact:api.example.org\nkeyword:video\n10.0.0.0/8")
-	ed.Font = theme.MonoRegular
-	ed.TextSize = 13
-	ed.Color = u.pal.Text
-	ed.HintColor = u.pal.Axis
-	ed.Layout(eg)
-	eo.Pop()
-
-	// Right column (or below on compact): entry count + errors + File/Paste + Remote preview + Impact.
-	rx := padH + boxW + gtx.Dp(14)
-	rw := max(100, w-padH-rx)
-	ry := boxY
-	if compact {
-		rx = padH
-		rw = innerW
-		ry = boxY + boxH + gtx.Dp(6)
-	}
-	linesText := r.setLinesEd.Text()
-	report := profiles.InspectRuleSetLines(linesText)
-	parsed, errs := report.Entries, report.Errors
-	dups := len(report.Duplicates)
-	cnt := parsed.EntryCount()
-	stLine := u.tf("sets.validCount", cnt)
-	stCol := u.pal.Muted
-	if len(errs) > 0 {
-		var parts []string
-		for k, e := range errs {
-			if k >= 2 {
-				parts = append(parts, fmt.Sprintf("+%d", len(errs)-k))
-				break
-			}
-			parts = append(parts, fmt.Sprintf("%s %d: %s", u.t("import.line"), e.Line, profiles.SanitizeText(e.Message)))
-		}
-		stLine = strings.Join(parts, "; ")
-		stCol = u.pal.Error
-	} else if dups > 0 {
-		stLine += " · " + u.tf("sets.duplicatesFound", dups)
-		stCol = u.pal.Warn
-	}
-	ro := op.Offset(image.Pt(rx, ry)).Push(gtx.Ops)
-	rg := gtx
-	rg.Constraints = layout.Constraints{Max: image.Pt(rw, gtx.Dp(24))}
-	layoutStyledText(rg, u.shaper, pmStyleCaption, stCol, text.Start, 1, stLine)
-	ro.Pop()
-	ry += gtx.Dp(24)
-
-	// "From file" (.txt/.lst/.json/.srs) + "Paste" buttons.
-	fileLbl := u.t("sets.importFile")
-	pasteLbl := u.t("import.paste")
-	fw := measureSecondaryButtonWidth(gtx, u.shaper, "folder", fileLbl)
-	pw := measureSecondaryButtonWidth(gtx, u.shaper, "copy", pasteLbl)
-	fo := op.Offset(image.Pt(rx, ry)).Push(gtx.Ops)
-	fg := gtx
-	fg.Constraints = layout.Exact(image.Pt(min(fw, rw), gtx.Dp(32)))
-	drawSecondaryGradButton(fg, u.shaper, u.pal, &r.setFileBtn, "folder", fileLbl, !r.setFileBusy, false)
-	fo.Pop()
-	if fw+gtx.Dp(8)+pw <= rw {
-		po := op.Offset(image.Pt(rx+fw+gtx.Dp(8), ry)).Push(gtx.Ops)
-		pg := gtx
-		pg.Constraints = layout.Exact(image.Pt(pw, gtx.Dp(32)))
-		drawSecondaryGradButton(pg, u.shaper, u.pal, &r.setPasteBtn, "copy", pasteLbl, true, false)
-		po.Pop()
-	}
-	ry += gtx.Dp(38)
-
-	if compact {
-		// Compact 440x680: render remote update diff + Apply button or error cleanly inside the card!
-		if r.setRemotePreview != nil {
-			apLbl := u.t("sets.applyRemote")
-			apw := min(rw/2, measureStyledText(gtx, u.shaper, pmStyleButton, 1, apLbl).Size.X+gtx.Dp(24))
-			diffTxt := u.tf("sets.remoteDiff", r.setRemotePreview.added, r.setRemotePreview.removed)
-			do := op.Offset(image.Pt(rx, ry+gtx.Dp(6))).Push(gtx.Ops)
-			dg := gtx
-			dg.Constraints = layout.Constraints{Max: image.Pt(max(40, rw-apw-gtx.Dp(8)), gtx.Dp(20))}
-			layoutStyledText(dg, u.shaper, pmStyleSmall, u.pal.Info, text.Start, 1, diffTxt)
-			do.Pop()
-
-			ao := op.Offset(image.Pt(rx+rw-apw, ry)).Push(gtx.Ops)
-			ag := gtx
-			ag.Constraints = layout.Exact(image.Pt(apw, gtx.Dp(28)))
-			drawCreamPrimaryButton(ag, u.shaper, u.pal, &r.setRemoteApplyBtn, "", apLbl, true, u.pal.Panel)
-			ao.Pop()
-		} else if r.setRemoteErr != "" {
-			eo := op.Offset(image.Pt(rx, ry+gtx.Dp(2))).Push(gtx.Ops)
-			eg := gtx
-			eg.Constraints = layout.Constraints{Max: image.Pt(rw, gtx.Dp(30))}
-			layoutStyledText(eg, u.shaper, pmStyleSmall, u.pal.Error, text.Start, 2, r.setRemoteErr)
-			eo.Pop()
-		} else if r.setErr != "" {
-			eo2 := op.Offset(image.Pt(rx, ry+gtx.Dp(2))).Push(gtx.Ops)
-			eg2 := gtx
-			eg2.Constraints = layout.Constraints{Max: image.Pt(rw, gtx.Dp(30))}
-			layoutStyledText(eg2, u.shaper, pmStyleSmall, u.pal.Error, text.Start, 2, r.setErr)
-			eo2.Pop()
-		}
-	} else {
-		if dups > 0 {
-			dLbl := u.t("sets.fixDuplicates")
-			dw := min(rw, measureStyledText(gtx, u.shaper, pmStyleSmall, 1, dLbl).Size.X+gtx.Dp(22))
-			do := op.Offset(image.Pt(rx, ry)).Push(gtx.Ops)
-			dg := gtx
-			dg.Constraints = layout.Exact(image.Pt(dw, gtx.Dp(28)))
-			drawSecondaryGradButton(dg, u.shaper, u.pal, &r.setDedupBtn, "", dLbl, true, false)
-			do.Pop()
-			ry += gtx.Dp(34)
-		}
-
-		// Remote HTTPS update preview / fallback error.
-		if r.setRemotePreview != nil {
-			diffTxt := u.tf("sets.remoteDiff", r.setRemotePreview.added, r.setRemotePreview.removed)
-			do := op.Offset(image.Pt(rx, ry)).Push(gtx.Ops)
-			dg := gtx
-			dg.Constraints = layout.Constraints{Max: image.Pt(rw, gtx.Dp(20))}
-			layoutStyledText(dg, u.shaper, pmStyleSmall, u.pal.Info, text.Start, 1, diffTxt)
-			do.Pop()
-			ry += gtx.Dp(22)
-
-			apLbl := u.t("sets.applyRemote")
-			apw := min(rw, measureStyledText(gtx, u.shaper, pmStyleButton, 1, apLbl).Size.X+gtx.Dp(28))
-			ao := op.Offset(image.Pt(rx, ry)).Push(gtx.Ops)
-			ag := gtx
-			ag.Constraints = layout.Exact(image.Pt(apw, gtx.Dp(28)))
-			drawCreamPrimaryButton(ag, u.shaper, u.pal, &r.setRemoteApplyBtn, "", apLbl, true, u.pal.Panel)
-			ao.Pop()
-			ry += gtx.Dp(34)
-		} else if r.setRemoteErr != "" {
-			eo := op.Offset(image.Pt(rx, ry)).Push(gtx.Ops)
-			eg := gtx
-			eg.Constraints = layout.Constraints{Max: image.Pt(rw, gtx.Dp(34))}
-			layoutStyledText(eg, u.shaper, pmStyleSmall, u.pal.Error, text.Start, 2, r.setRemoteErr)
-			eo.Pop()
-			ry += gtx.Dp(36)
-		}
-
-		if r.setImpactWarn != "" && ry+gtx.Dp(24) <= ey+eh {
-			io2 := op.Offset(image.Pt(rx, ry)).Push(gtx.Ops)
-			ig2 := gtx
-			ig2.Constraints = layout.Constraints{Max: image.Pt(rw, gtx.Dp(32))}
-			layoutStyledText(ig2, u.shaper, pmStyleSmall, u.pal.Warn, text.Start, 2, r.setImpactWarn)
-			io2.Pop()
-			ry += gtx.Dp(34)
-		}
-		if r.setErr != "" && ry+gtx.Dp(20) <= ey+eh {
-			eo2 := op.Offset(image.Pt(rx, ry)).Push(gtx.Ops)
-			eg2 := gtx
-			eg2.Constraints = layout.Constraints{Max: image.Pt(rw, gtx.Dp(32))}
-			layoutStyledText(eg2, u.shaper, pmStyleSmall, u.pal.Error, text.Start, 2, r.setErr)
-			eo2.Pop()
-		}
-	}
-
-	// Bottom-left "Duplicate to edit" (R2) + Bottom-right Cancel / Save buttons.
-	by := ey + eh + gtx.Dp(10)
-	bh := gtx.Dp(38)
-	saveLbl, cancelLbl := u.t("common.save"), u.t("common.cancel")
-	saveBtn := &r.setSaveBtn
-	if r.setPendingConfirm && len(r.setImpactProfiles) > 0 {
-		saveLbl = u.tf("routes.confirmSharedSave", strings.Join(r.setImpactProfiles, ", "))
-		saveBtn = &r.setConfirmSaveBtn
-	}
-	sw := min(w-gtx.Dp(120), max(gtx.Dp(122), measurePrimaryButtonWidth(gtx, u.shaper, "", saveLbl)))
-	cancelW := max(gtx.Dp(104), measureSecondaryButtonWidth(gtx, u.shaper, "", cancelLbl))
-
-	if !r.creatingSet && r.selectedSetID != "" {
-		dupLbl := u.t("routes.duplicateSet")
-		dupW := measureSecondaryButtonWidth(gtx, u.shaper, "copy", dupLbl)
-		if dupW+gtx.Dp(12) < w-sw-cancelW-gtx.Dp(10) {
-			do := op.Offset(image.Pt(0, by)).Push(gtx.Ops)
-			dg := gtx
-			dg.Constraints = layout.Exact(image.Pt(dupW, bh))
-			drawSecondaryGradButton(dg, u.shaper, u.pal, &r.setDupBtn, "copy", dupLbl, true, false)
-			do.Pop()
-		}
-	}
-
-	svo := op.Offset(image.Pt(w-sw, by)).Push(gtx.Ops)
-	svg := gtx
-	svg.Constraints = layout.Exact(image.Pt(sw, bh))
-	drawCreamPrimaryButton(svg, u.shaper, u.pal, saveBtn, "", saveLbl, true, u.pal.Bg)
-	svo.Pop()
-
-	cno := op.Offset(image.Pt(w-sw-cancelW-gtx.Dp(10), by)).Push(gtx.Ops)
-	cng := gtx
-	cng.Constraints = layout.Exact(image.Pt(cancelW, bh))
-	drawSecondaryGradButton(cng, u.shaper, u.pal, &r.setCancelBtn, "", cancelLbl, true, false)
-	cno.Pop()
 }
 
 // =============================================================================
@@ -4245,6 +3360,7 @@ func (u *UI) layoutRoutesAppsTab(gtx layout.Context, snap core.Snapshot, bp wind
 	}
 	innerW := max(120, w-2*padH)
 	hairline := max(1, gtx.Dp(1))
+	singleServer := len(u.currentProfileServers(snap)) == 1
 
 	if !r.appsCatalogLoaded && !r.appsCatalogBusy {
 		u.refreshDesktopAppsCatalogAsync()
@@ -4575,10 +3691,15 @@ func (u *UI) layoutRoutesAppsTab(gtx layout.Context, snap core.Snapshot, bp wind
 			}
 			pinX := max(gtx.Dp(120), innerW-pinW-gtx.Dp(4))
 			leftHitW := max(gtx.Dp(80), pinX-gtx.Dp(6))
+			if singleServer {
+				// One server: there is nothing meaningful to pin per app.
+				pinW, pinY, pinX = 0, 0, innerW
+				leftHitW = innerW
+			}
 
 			if checked {
 				fillRRect(gtx.Ops, image.Rect(0, gtx.Dp(2), innerW, rowH-gtx.Dp(2)), gtx.Dp(8), u.pal.Selected)
-			} else if btn.Hovered() || pinBtn.Hovered() {
+			} else if btn.Hovered() || (!singleServer && pinBtn.Hovered()) {
 				fillRRect(gtx.Ops, image.Rect(0, gtx.Dp(2), innerW, rowH-gtx.Dp(2)), gtx.Dp(8), u.pal.Hover)
 			}
 
@@ -4654,64 +3775,66 @@ func (u *UI) layoutRoutesAppsTab(gtx layout.Context, snap core.Snapshot, bp wind
 				return layout.Dimensions{Size: image.Pt(leftHitW, rowH)}
 			})
 
-			// Per-app server pin dropdown trigger on the right.
-			po := op.Offset(image.Pt(pinX, pinY)).Push(gtx.Ops)
-			pg := gtx
-			pg.Constraints = layout.Exact(image.Pt(pinW, pinH))
-			pinBtn.Layout(pg, func(gtx layout.Context) layout.Dimensions {
-				semantic.Button.Add(gtx.Ops)
-				pointer.CursorPointer.Add(gtx.Ops)
-				box := image.Rect(0, 0, pinW, pinH)
-				borderCol := u.pal.Strong
-				bgCol := u.pal.Deep
-				txtCol := u.pal.Muted
-				if isPinned {
-					borderCol = u.pal.AccentEdge
-					bgCol = u.pal.ActiveTop
-					txtCol = u.pal.Accent
-				} else if pinBtn.Hovered() {
-					borderCol = u.pal.Edge
-					bgCol = u.pal.Hover
-					txtCol = u.pal.Text
-				}
-				drawBorderedRRect(gtx.Ops, box, gtx.Dp(ToolRadius), hairline, borderCol, bgCol)
-				lo2 := op.Offset(image.Pt(gtx.Dp(9), (pinH-gtx.Dp(16))/2)).Push(gtx.Ops)
-				lg2 := gtx
-				lg2.Constraints = layout.Constraints{Max: image.Pt(max(24, pinW-gtx.Dp(28)), pinH)}
-				layoutStyledText(lg2, u.shaper, pmStyleSmall, txtCol, text.Start, 1, pinLbl)
-				lo2.Pop()
-				co := op.Offset(image.Pt(pinW-gtx.Dp(19), (pinH-gtx.Dp(12))/2)).Push(gtx.Ops)
-				drawPMIcon(gtx, "down", unit.Dp(12), txtCol)
-				co.Pop()
-				return layout.Dimensions{Size: image.Pt(pinW, pinH)}
-			})
-			po.Pop()
+			// Per-app server pin dropdown trigger on the right (hidden for single-server profiles).
+			if !singleServer {
+				po := op.Offset(image.Pt(pinX, pinY)).Push(gtx.Ops)
+				pg := gtx
+				pg.Constraints = layout.Exact(image.Pt(pinW, pinH))
+				pinBtn.Layout(pg, func(gtx layout.Context) layout.Dimensions {
+					semantic.Button.Add(gtx.Ops)
+					pointer.CursorPointer.Add(gtx.Ops)
+					box := image.Rect(0, 0, pinW, pinH)
+					borderCol := u.pal.Strong
+					bgCol := u.pal.Deep
+					txtCol := u.pal.Muted
+					if isPinned {
+						borderCol = u.pal.AccentEdge
+						bgCol = u.pal.ActiveTop
+						txtCol = u.pal.Accent
+					} else if pinBtn.Hovered() {
+						borderCol = u.pal.Edge
+						bgCol = u.pal.Hover
+						txtCol = u.pal.Text
+					}
+					drawBorderedRRect(gtx.Ops, box, gtx.Dp(ToolRadius), hairline, borderCol, bgCol)
+					lo2 := op.Offset(image.Pt(gtx.Dp(9), (pinH-gtx.Dp(16))/2)).Push(gtx.Ops)
+					lg2 := gtx
+					lg2.Constraints = layout.Constraints{Max: image.Pt(max(24, pinW-gtx.Dp(28)), pinH)}
+					layoutStyledText(lg2, u.shaper, pmStyleSmall, txtCol, text.Start, 1, pinLbl)
+					lo2.Pop()
+					co := op.Offset(image.Pt(pinW-gtx.Dp(19), (pinH-gtx.Dp(12))/2)).Push(gtx.Ops)
+					drawPMIcon(gtx, "down", unit.Dp(12), txtCol)
+					co.Pop()
+					return layout.Dimensions{Size: image.Pt(pinW, pinH)}
+				})
+				po.Pop()
 
-			if u.openDropdownID == dropID {
-				rowTopLocal := listRect.Min.Y + (i-r.appsList.Position.First)*rowH - r.appsList.Position.Offset
-				pinAnchorLocal := image.Rect(listRect.Min.X+pinX, rowTopLocal+pinY, listRect.Min.X+pinX+pinW, rowTopLocal+pinY+pinH)
-				capturedApp := app
-				items := []pmDropdownItem{
-					{
-						Label:    u.t("apps.pinServerDefault"),
-						Selected: !isPinned,
-						OnSelect: func() {
-							u.setAppPinnedServer(gtx.Now, capturedApp, "", "")
+				if u.openDropdownID == dropID {
+					rowTopLocal := listRect.Min.Y + (i-r.appsList.Position.First)*rowH - r.appsList.Position.Offset
+					pinAnchorLocal := image.Rect(listRect.Min.X+pinX, rowTopLocal+pinY, listRect.Min.X+pinX+pinW, rowTopLocal+pinY+pinH)
+					capturedApp := app
+					items := []pmDropdownItem{
+						{
+							Label:    u.t("apps.pinServerDefault"),
+							Selected: !isPinned,
+							OnSelect: func() {
+								u.setAppPinnedServer(gtx.Now, capturedApp, "", "")
+							},
 						},
-					},
+					}
+					for _, srv := range u.currentProfileServers(snap) {
+						s := srv
+						sel := isPinned && ((pinnedID != "" && pinnedID == s.ID) || strings.EqualFold(pinnedName, s.Name))
+						items = append(items, pmDropdownItem{
+							Label:    u.tf("routes.catchAllServer", s.Name),
+							Selected: sel,
+							OnSelect: func() {
+								u.setAppPinnedServer(gtx.Now, capturedApp, s.ID, s.Name)
+							},
+						})
+					}
+					u.registerDropdownOverlay(dropID, pinAnchorLocal.Add(bodyOrigin), true, pinW, items)
 				}
-				for _, srv := range u.currentProfileServers(snap) {
-					s := srv
-					sel := isPinned && ((pinnedID != "" && pinnedID == s.ID) || strings.EqualFold(pinnedName, s.Name))
-					items = append(items, pmDropdownItem{
-						Label:    u.tf("routes.catchAllServer", s.Name),
-						Selected: sel,
-						OnSelect: func() {
-							u.setAppPinnedServer(gtx.Now, capturedApp, s.ID, s.Name)
-						},
-					})
-				}
-				u.registerDropdownOverlay(dropID, pinAnchorLocal.Add(bodyOrigin), true, pinW, items)
 			}
 
 			if i < len(filtered)-1 {

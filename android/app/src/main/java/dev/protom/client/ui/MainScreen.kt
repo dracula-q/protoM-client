@@ -35,10 +35,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
@@ -57,15 +59,13 @@ private data class NavTabSpec(
 
 private val APP_NAV_TABS = listOf(
     NavTabSpec(AppSection.OVERVIEW, R.drawable.ic_pm_overview, R.string.nav_overview),
-    NavTabSpec(AppSection.PROFILES, R.drawable.ic_pm_profiles, R.string.nav_profiles),
-    NavTabSpec(AppSection.SERVERS, R.drawable.ic_pm_servers, R.string.nav_servers),
     NavTabSpec(AppSection.RULES, R.drawable.ic_pm_routes, R.string.nav_rules),
     NavTabSpec(AppSection.MORE, R.drawable.ic_pm_more, R.string.nav_more),
 )
 
 /**
  * Responsive root shell for protoM Android:
- * - Phone (<600dp or short <480dp height): 5-tab bottom navigation bar
+ * - Phone (<600dp or short <480dp height): 3-tab bottom navigation bar
  * - Medium tablet (>=600dp wide, >=480dp tall, <840dp): Left navigation rail + 2-pane content
  * - Expanded (>=840dp wide, >=480dp tall): Left navigation rail + 2-column & dockable split monitoring panels
  */
@@ -92,13 +92,18 @@ fun ProtomAppShell(
         onHandleBack()
     }
 
+    // Draft holders live above the section switch so leaving a tab (which disposes
+    // the screen) never drops unsaved profile/routing edits.
+    val profilesScreenState = remember { ProfilesScreenState() }
+    val routesScreenState = remember { RoutesScreenState() }
+
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .background(PmColor.BgBase),
     ) {
         // Short landscape windows keep the bottom tabs and a single scrollable pane;
-        // the vertical navigation rail would clip its five tabs below ~480dp height.
+        // the vertical navigation rail would clip the tabs below ~480dp height.
         val hasWideHeight = maxHeight >= 480.dp
         val isMedium = hasWideHeight && maxWidth >= 600.dp && maxWidth < 840.dp
         val isExpanded = hasWideHeight && maxWidth >= 840.dp
@@ -133,10 +138,13 @@ fun ProtomAppShell(
                         routesCallbacks = routesCallbacks,
                         settingsActions = settingsActions,
                         diagnosticsActions = diagnosticsActions,
+                        onSelectSection = onSelectSection,
                         onSelectMorePage = onSelectMorePage,
                         isMediumWidth = isMedium,
                         isExpandedWidth = isExpanded,
                         gutter = gutter,
+                        profilesScreenState = profilesScreenState,
+                        routesScreenState = routesScreenState,
                     )
                     if (!uiState.toastMessage.isNullOrEmpty()) {
                         PmToast(
@@ -164,10 +172,13 @@ fun ProtomAppShell(
                         routesCallbacks = routesCallbacks,
                         settingsActions = settingsActions,
                         diagnosticsActions = diagnosticsActions,
+                        onSelectSection = onSelectSection,
                         onSelectMorePage = onSelectMorePage,
                         isMediumWidth = false,
                         isExpandedWidth = false,
                         gutter = gutter,
+                        profilesScreenState = profilesScreenState,
+                        routesScreenState = routesScreenState,
                     )
                     if (!uiState.toastMessage.isNullOrEmpty()) {
                         PmToast(
@@ -210,11 +221,15 @@ private fun ActiveSectionContent(
     routesCallbacks: RoutesScreenCallbacks,
     settingsActions: SettingsActions,
     diagnosticsActions: DiagnosticsActions,
+    onSelectSection: (AppSection) -> Unit,
     onSelectMorePage: (MorePage) -> Unit,
     isMediumWidth: Boolean,
     isExpandedWidth: Boolean,
     gutter: androidx.compose.ui.unit.Dp,
+    profilesScreenState: ProfilesScreenState,
+    routesScreenState: RoutesScreenState,
 ) {
+    val backToMore = { onSelectSection(AppSection.MORE) }
     when (uiState.activeSection) {
         AppSection.OVERVIEW -> OverviewScreen(
             uiState = uiState,
@@ -228,22 +243,27 @@ private fun ActiveSectionContent(
             callbacks = profilesCallbacks,
             isWide = isMediumWidth || isExpandedWidth,
             gutter = gutter,
+            state = profilesScreenState,
+            onBack = backToMore,
         )
         AppSection.SERVERS -> ServersScreen(
             uiState = uiState,
             callbacks = serversCallbacks,
             gutter = gutter,
+            onBack = backToMore,
         )
         AppSection.RULES -> RoutesScreen(
             uiState = uiState,
             callbacks = routesCallbacks,
             gutter = gutter,
+            state = routesScreenState,
         )
         AppSection.MORE -> MoreScreen(
             uiState = uiState,
             settingsActions = settingsActions,
             diagnosticsActions = diagnosticsActions,
             onSelectPage = onSelectMorePage,
+            onSelectSection = onSelectSection,
             isWide = isMediumWidth || isExpandedWidth,
             gutter = gutter,
         )
@@ -251,15 +271,17 @@ private fun ActiveSectionContent(
 }
 
 /**
- * 5-tab bottom navigation bar matching design-handoff/layout/android-home.svg:
+ * Strict 3-tab bottom navigation bar (Overview / Routing rules / More):
  * #111111 fill, 1dp #2A2A2A top border, 60x34dp #232323 rounded-12dp active indicator pill,
  * 22dp icon, 12sp Medium label, minimum 48dp touch height, OS gesture bar insets handled natively.
+ * The middle tab gets extra width and two lines so "Правила маршрутизации" is never truncated.
  */
 @Composable
 private fun PmBottomNavigationBar(
     activeSection: AppSection,
     onSelectSection: (AppSection) -> Unit,
 ) {
+    val selectedTab = AndroidNavigation.selectedTab(activeSection)
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -275,11 +297,11 @@ private fun PmBottomNavigationBar(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             APP_NAV_TABS.forEach { tab ->
-                val isSelected = tab.section == activeSection
+                val isSelected = tab.section == selectedTab
                 val tint = if (isSelected) PmColor.AccentBase else PmColor.TextSecondary
                 Column(
                     modifier = Modifier
-                        .weight(1f)
+                        .weight(if (tab.section == AppSection.RULES) 1.5f else 1f)
                         .defaultMinSize(minHeight = PmSize.TouchTargetMin)
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
@@ -287,7 +309,8 @@ private fun PmBottomNavigationBar(
                             role = Role.Tab,
                             onClick = { onSelectSection(tab.section) },
                         )
-                        .semantics { selected = isSelected },
+                        .semantics { selected = isSelected }
+                        .testTag("nav_tab_${tab.section.name.lowercase()}"),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {
@@ -309,7 +332,8 @@ private fun PmBottomNavigationBar(
                     Text(
                         text = stringResource(tab.labelRes),
                         style = PmType.NavLabel.copy(color = tint),
-                        maxLines = 1,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
@@ -326,6 +350,7 @@ private fun PmNavigationRail(
     activeSection: AppSection,
     onSelectSection: (AppSection) -> Unit,
 ) {
+    val selectedTab = AndroidNavigation.selectedTab(activeSection)
     Column(
         modifier = Modifier
             .width(PmSize.NavRailWidth)
@@ -337,7 +362,7 @@ private fun PmNavigationRail(
         verticalArrangement = Arrangement.spacedBy(PmSpace.s3),
     ) {
         APP_NAV_TABS.forEach { tab ->
-            val isSelected = tab.section == activeSection
+            val isSelected = tab.section == selectedTab
             val tint = if (isSelected) PmColor.AccentBase else PmColor.TextSecondary
             Column(
                 modifier = Modifier
@@ -350,7 +375,8 @@ private fun PmNavigationRail(
                         onClick = { onSelectSection(tab.section) },
                     )
                     .semantics { selected = isSelected }
-                    .padding(vertical = PmSpace.s2),
+                    .testTag("nav_tab_${tab.section.name.lowercase()}")
+                    .padding(horizontal = 2.dp, vertical = PmSpace.s2),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Box(
@@ -371,7 +397,8 @@ private fun PmNavigationRail(
                 Text(
                     text = stringResource(tab.labelRes),
                     style = PmType.NavLabel.copy(color = tint),
-                    maxLines = 1,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }

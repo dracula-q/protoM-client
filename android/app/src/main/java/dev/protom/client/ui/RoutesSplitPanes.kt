@@ -63,183 +63,121 @@ import kotlinx.coroutines.withContext
 import java.util.Locale
 
 /**
- * Explicit "Domains" / "Домены" tab: desktop-parity split-tunnel editing for
- * domain and CIDR bypass lists (plus shared mode), with real add/remove and
- * validation. Saving preserves the per-app selection from the Apps tab.
+ * Split-tunnel domains & CIDR section rendered inside the combined "Domains & sets" tab.
+ * State is hoisted by RoutesScreen so switching tabs never loses an unsaved draft.
  */
 @Composable
-internal fun RoutesDomainsPane(
+internal fun RoutesDomainsSectionContent(
     uiState: ClientUiState,
     callbacks: RoutesScreenCallbacks,
     gutter: Dp,
+    draft: SplitDomainsDraft,
+    onDraftChange: (SplitDomainsDraft) -> Unit,
     imeVisible: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val persisted = uiState.settings.splitTunnel
-    var draftMode by remember(persisted.mode) { mutableStateOf(persisted.mode) }
-    var draftDomains by remember(persisted.domains) { mutableStateOf(persisted.domains) }
-    var draftCidrs by remember(persisted.cidrs) { mutableStateOf(persisted.cidrs) }
-
     val modes = listOf(SplitTunnelMode.DISABLED, SplitTunnelMode.EXCLUDE, SplitTunnelMode.INCLUDE)
     val modeLabels = listOf(
         stringResource(R.string.routes_split_mode_disabled),
         stringResource(R.string.routes_split_mode_exclude),
         stringResource(R.string.routes_split_mode_include),
     )
-    val selectedModeIndex = modes.indexOf(draftMode).coerceAtLeast(0)
-    val modeDescription = when (draftMode) {
+    val selectedModeIndex = modes.indexOf(draft.mode).coerceAtLeast(0)
+    val modeDescription = when (draft.mode) {
         SplitTunnelMode.DISABLED -> stringResource(R.string.routes_split_desc_disabled)
         SplitTunnelMode.EXCLUDE -> stringResource(R.string.routes_split_desc_exclude)
         SplitTunnelMode.INCLUDE -> stringResource(R.string.routes_split_desc_include)
     }
-    val hasUnsaved = draftMode != persisted.mode ||
-        draftDomains != persisted.domains ||
-        draftCidrs != persisted.cidrs
-
-    Column(modifier = modifier.fillMaxWidth()) {
-        LazyColumn(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth(),
-            contentPadding = PaddingValues(
-                start = gutter,
-                end = gutter,
-                top = if (imeVisible) PmSpace.s2 else PmSpace.s3,
-                bottom = PmSpace.s4,
-            ),
-            verticalArrangement = Arrangement.spacedBy(PmSpace.s3),
-        ) {
-            item(key = "domains-mode") {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(PmSpace.s2),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.routes_domains_mode_label),
-                            style = PmType.Caption,
-                        )
-                        PmCompactDropdown(
-                            selectedText = modeLabels[selectedModeIndex],
-                            options = modeLabels,
-                            onSelect = { idx -> draftMode = modes[idx] },
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(PmSpace.s2))
-                    Text(
-                        text = modeDescription,
-                        style = PmType.Caption,
-                    )
-                }
-            }
-
-            item(key = "domains-list") {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = stringResource(R.string.routes_domains_section),
-                            style = PmType.SectionSmall,
-                            modifier = Modifier.weight(1f),
-                        )
-                        PmMonoBadge(text = draftDomains.size.toString(), color = PmColor.TextSecondary)
-                    }
-                    Spacer(modifier = Modifier.height(PmSpace.s1))
-                    Text(
-                        text = stringResource(R.string.routes_domains_hint),
-                        style = PmType.CaptionSmall,
-                    )
-                    Spacer(modifier = Modifier.height(PmSpace.s2))
-                    RoutesListEditor(
-                        items = draftDomains,
-                        placeholder = stringResource(R.string.routes_domains_placeholder),
-                        emptyText = stringResource(R.string.routes_domains_empty),
-                        invalidText = stringResource(R.string.routes_domains_invalid),
-                        duplicateText = stringResource(R.string.routes_domains_duplicate),
-                        normalize = RoutesSplitTunnelLogic::normalizeDomainEntry,
-                        duplicateKey = RoutesSplitTunnelLogic::domainDuplicateKey,
-                        onAdd = { draftDomains = draftDomains + it },
-                        onRemove = { item -> draftDomains = draftDomains - item },
-                        testTagPrefix = "routes_domains",
-                    )
-                }
-            }
-
-            item(key = "cidrs-list") {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = stringResource(R.string.routes_cidrs_section),
-                            style = PmType.SectionSmall,
-                            modifier = Modifier.weight(1f),
-                        )
-                        PmMonoBadge(text = draftCidrs.size.toString(), color = PmColor.TextSecondary)
-                    }
-                    Spacer(modifier = Modifier.height(PmSpace.s2))
-                    RoutesListEditor(
-                        items = draftCidrs,
-                        placeholder = stringResource(R.string.routes_cidrs_placeholder),
-                        emptyText = stringResource(R.string.routes_cidrs_empty),
-                        invalidText = stringResource(R.string.routes_cidrs_invalid),
-                        duplicateText = stringResource(R.string.routes_cidrs_duplicate),
-                        normalize = RoutesSplitTunnelLogic::normalizeCidrEntry,
-                        duplicateKey = RoutesSplitTunnelLogic::cidrDuplicateKey,
-                        onAdd = { draftCidrs = draftCidrs + it },
-                        onRemove = { item -> draftCidrs = draftCidrs - item },
-                        testTagPrefix = "routes_cidrs",
-                    )
-                }
-            }
-
-            item(key = "domains-apply-hint") {
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(PmSpace.s2),
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(PmSpace.s2),
+            ) {
                 Text(
-                    text = stringResource(R.string.routes_domains_apply_next),
+                    text = stringResource(R.string.routes_domains_mode_label),
                     style = PmType.Caption,
                 )
+                PmCompactDropdown(
+                    selectedText = modeLabels[selectedModeIndex],
+                    options = modeLabels,
+                    onSelect = { idx -> onDraftChange(draft.copy(mode = modes[idx])) },
+                )
             }
+            Spacer(modifier = Modifier.height(PmSpace.s2))
+            Text(
+                text = modeDescription,
+                style = PmType.Caption,
+            )
         }
 
-        PmHairlineDivider(color = PmColor.LineDefault)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = gutter, vertical = PmSpace.s1),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.routes_domains_section),
+                    style = PmType.SectionSmall,
+                    modifier = Modifier.weight(1f),
+                )
+                PmMonoBadge(text = draft.domains.size.toString(), color = PmColor.TextSecondary)
+            }
+            Spacer(modifier = Modifier.height(PmSpace.s1))
             Text(
-                text = if (hasUnsaved) {
-                    stringResource(R.string.routes_unsaved_changes)
-                } else {
-                    stringResource(R.string.routes_domains_summary, draftDomains.size, draftCidrs.size)
-                },
-                style = PmType.Caption.copy(
-                    color = if (hasUnsaved) PmColor.AccentBase else PmColor.TextSecondary,
-                ),
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
+                text = stringResource(R.string.routes_domains_hint),
+                style = PmType.CaptionSmall,
             )
-            Spacer(modifier = Modifier.width(PmSpace.s2))
-            PmPrimaryButton(
-                label = stringResource(R.string.action_save),
-                onClick = {
-                    callbacks.onSaveSplitTunnel(
-                        RoutesSplitTunnelLogic.mergeDomainsDraft(
-                            persisted = persisted,
-                            mode = draftMode,
-                            domains = draftDomains,
-                            cidrs = draftCidrs,
-                        )
-                    )
-                },
+            Spacer(modifier = Modifier.height(PmSpace.s2))
+            RoutesListEditor(
+                items = draft.domains,
+                placeholder = stringResource(R.string.routes_domains_placeholder),
+                emptyText = stringResource(R.string.routes_domains_empty),
+                invalidText = stringResource(R.string.routes_domains_invalid),
+                duplicateText = stringResource(R.string.routes_domains_duplicate),
+                normalize = RoutesSplitTunnelLogic::normalizeDomainEntry,
+                duplicateKey = RoutesSplitTunnelLogic::domainDuplicateKey,
+                onAdd = { onDraftChange(draft.copy(domains = draft.domains + it)) },
+                onRemove = { item -> onDraftChange(draft.copy(domains = draft.domains - item)) },
+                testTagPrefix = "routes_domains",
             )
         }
+
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.routes_cidrs_section),
+                    style = PmType.SectionSmall,
+                    modifier = Modifier.weight(1f),
+                )
+                PmMonoBadge(text = draft.cidrs.size.toString(), color = PmColor.TextSecondary)
+            }
+            Spacer(modifier = Modifier.height(PmSpace.s2))
+            RoutesListEditor(
+                items = draft.cidrs,
+                placeholder = stringResource(R.string.routes_cidrs_placeholder),
+                emptyText = stringResource(R.string.routes_cidrs_empty),
+                invalidText = stringResource(R.string.routes_cidrs_invalid),
+                duplicateText = stringResource(R.string.routes_cidrs_duplicate),
+                normalize = RoutesSplitTunnelLogic::normalizeCidrEntry,
+                duplicateKey = RoutesSplitTunnelLogic::cidrDuplicateKey,
+                onAdd = { onDraftChange(draft.copy(cidrs = draft.cidrs + it)) },
+                onRemove = { item -> onDraftChange(draft.copy(cidrs = draft.cidrs - item)) },
+                testTagPrefix = "routes_cidrs",
+            )
+        }
+
+        Text(
+            text = stringResource(R.string.routes_domains_apply_next),
+            style = PmType.Caption,
+        )
     }
 }
 
@@ -362,14 +300,22 @@ internal fun AppsSplitPane(
     callbacks: RoutesScreenCallbacks,
     gutter: Dp,
     imeVisible: Boolean,
+    appsDraft: SplitAppsDraft? = null,
+    onAppsDraftChange: (SplitAppsDraft?) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val persisted = uiState.settings.splitTunnel
-    var draftMode by remember(persisted.mode) { mutableStateOf(persisted.mode) }
-    var draftApps by remember(persisted.apps) { mutableStateOf(persisted.apps) }
+    val effectiveDraft = appsDraft ?: SplitAppsDraft(persisted.mode, persisted.apps)
+    val draftMode = effectiveDraft.mode
+    val draftApps = effectiveDraft.apps
+    val hasUnsaved = effectiveDraft.mode != persisted.mode || effectiveDraft.apps != persisted.apps
+    fun updateDraft(nextMode: SplitTunnelMode = draftMode, nextApps: List<String> = draftApps) {
+        val next = SplitAppsDraft(nextMode, nextApps)
+        onAppsDraftChange(if (next.matches(persisted)) null else next)
+    }
     var query by remember { mutableStateOf("") }
     var selectedFirst by remember { mutableStateOf(false) }
-    var showDetails by remember { mutableStateOf(true) }
+    var showDetails by remember { mutableStateOf(false) }
     val sideListState = rememberLazyListState()
     val portraitListState = rememberLazyListState()
 
@@ -478,11 +424,11 @@ internal fun AppsSplitPane(
                             modes = modes,
                             modeLabels = modeLabels,
                             selectedModeIndex = selectedModeIndex,
-                            onSelectMode = { draftMode = it },
+                            onSelectMode = { updateDraft(nextMode = it) },
                             selectedFirst = selectedFirst,
                             onToggleSelectedFirst = { selectedFirst = !selectedFirst },
                             hasSelection = draftApps.isNotEmpty(),
-                            onClearSelection = { draftApps = emptyList() },
+                            onClearSelection = { updateDraft(nextApps = emptyList()) },
                             showDetails = showDetails,
                             onToggleDetails = { showDetails = !showDetails },
                             caption = caption,
@@ -493,6 +439,7 @@ internal fun AppsSplitPane(
                     Spacer(modifier = Modifier.height(PmSpace.s2))
                     AppsFooter(
                         draftApps = draftApps,
+                        hasUnsaved = hasUnsaved,
                         onSave = saveDraft,
                         stacked = true,
                     )
@@ -509,13 +456,15 @@ internal fun AppsSplitPane(
                         uninstalledSelected = uninstalledSelected,
                         filtered = filtered,
                         selectedSet = selectedSet,
-                        onRemoveUninstalled = { pkg -> draftApps = draftApps - pkg },
+                        onRemoveUninstalled = { pkg -> updateDraft(nextApps = draftApps - pkg) },
                         onToggleApp = { pkg, nextChecked ->
-                            draftApps = if (nextChecked) {
-                                if (pkg in draftApps) draftApps else draftApps + pkg
-                            } else {
-                                draftApps - pkg
-                            }
+                            updateDraft(
+                                nextApps = if (nextChecked) {
+                                    if (pkg in draftApps) draftApps else draftApps + pkg
+                                } else {
+                                    draftApps - pkg
+                                }
+                            )
                         },
                     )
                 }
@@ -554,11 +503,11 @@ internal fun AppsSplitPane(
                                 modes = modes,
                                 modeLabels = modeLabels,
                                 selectedModeIndex = selectedModeIndex,
-                                onSelectMode = { draftMode = it },
+                                onSelectMode = { updateDraft(nextMode = it) },
                                 selectedFirst = selectedFirst,
                                 onToggleSelectedFirst = { selectedFirst = !selectedFirst },
                                 hasSelection = draftApps.isNotEmpty(),
-                                onClearSelection = { draftApps = emptyList() },
+                                onClearSelection = { updateDraft(nextApps = emptyList()) },
                                 showDetails = showDetails,
                                 onToggleDetails = { showDetails = !showDetails },
                                 caption = caption,
@@ -572,19 +521,22 @@ internal fun AppsSplitPane(
                         uninstalledSelected = uninstalledSelected,
                         filtered = filtered,
                         selectedSet = selectedSet,
-                        onRemoveUninstalled = { pkg -> draftApps = draftApps - pkg },
+                        onRemoveUninstalled = { pkg -> updateDraft(nextApps = draftApps - pkg) },
                         onToggleApp = { pkg, nextChecked ->
-                            draftApps = if (nextChecked) {
-                                if (pkg in draftApps) draftApps else draftApps + pkg
-                            } else {
-                                draftApps - pkg
-                            }
+                            updateDraft(
+                                nextApps = if (nextChecked) {
+                                    if (pkg in draftApps) draftApps else draftApps + pkg
+                                } else {
+                                    draftApps - pkg
+                                }
+                            )
                         },
                     )
                 }
                 PmHairlineDivider(color = PmColor.LineDefault)
                 AppsFooter(
                     draftApps = draftApps,
+                    hasUnsaved = hasUnsaved,
                     onSave = saveDraft,
                     stacked = false,
                 )
@@ -708,6 +660,7 @@ private fun AppsControls(
 @Composable
 private fun AppsFooter(
     draftApps: List<String>,
+    hasUnsaved: Boolean,
     onSave: () -> Unit,
     stacked: Boolean,
 ) {
@@ -716,7 +669,8 @@ private fun AppsFooter(
     } else {
         pluralStringResource(R.plurals.apps_selected, draftApps.size, draftApps.size)
     }
-    val summary = "$countText · ${stringResource(R.string.profile_after_reconnect)}"
+    val prefix = if (hasUnsaved) "${stringResource(R.string.routes_unsaved_changes)} · " else ""
+    val summary = "$prefix$countText · ${stringResource(R.string.profile_after_reconnect)}"
     if (stacked) {
         Column(
             modifier = Modifier.fillMaxWidth(),

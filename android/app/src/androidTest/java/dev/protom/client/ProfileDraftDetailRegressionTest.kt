@@ -12,6 +12,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -24,6 +25,7 @@ import dev.protom.client.state.ProfileDetailUi
 import dev.protom.client.state.ProfileMetaUi
 import dev.protom.client.state.ServerLibraryItemUi
 import dev.protom.client.ui.ProfilesScreen
+import dev.protom.client.ui.ProfilesScreenState
 import dev.protom.client.ui.ProfilesScreenCallbacks
 import dev.protom.client.ui.ProtomTheme
 import dev.protom.client.ui.THEME_DARK
@@ -100,6 +102,10 @@ class ProfileDraftDetailRegressionTest {
         }
         composeRule.waitForIdle()
 
+        // Phone list opens the editor on click.
+        composeRule.onNodeWithText("Home").performClick()
+        composeRule.waitForIdle()
+
         // Without editingProfileDetail the metadata fallback shows assigned servers.
         composeRule.onNodeWithText("Warsaw").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithContentDescription("Add server").performScrollTo().performClick()
@@ -148,6 +154,8 @@ class ProfileDraftDetailRegressionTest {
         }
         composeRule.waitForIdle()
 
+        composeRule.onNodeWithText("Home").performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithContentDescription("More").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Remove").performClick()
@@ -236,4 +244,130 @@ class ProfileDraftDetailRegressionTest {
         assertEquals(listOf("s2", "s3"), saved?.serverIds)
         assertEquals(listOf("Amsterdam", "Berlin"), saved?.serverNames)
     }
+
+    @Test
+    fun phoneProfileListOpensEditorBackReturnsToListAndPreservesDraft() {
+        var saved: ProfileDetailUi? = null
+        val state = ClientUiState(
+            activeSection = AppSection.PROFILES,
+            profiles = listOf(meta("p1", "Home", "s1", "Warsaw")),
+            serversLibrary = listOf(ServerLibraryItemUi(id = "s1", name = "Warsaw")),
+            activeProfileId = "p1",
+        )
+        composeRule.setContent {
+            ProtomTheme(theme = THEME_DARK) {
+                ProfilesScreen(
+                    uiState = state,
+                    callbacks = callbacks(onSaveProfileDetail = { saved = it }),
+                    isWide = false,
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Only needed information in the list: name, server count and Active badge.
+        composeRule.onNodeWithText("Home").assertIsDisplayed()
+        composeRule.onNodeWithText("Active").assertIsDisplayed()
+        composeRule.onNodeWithTag("profile_name_input").assertDoesNotExist()
+
+        composeRule.onNodeWithText("Home").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("profile_name_input").assertIsDisplayed()
+        composeRule.onNode(hasSetTextAction()).performTextReplacement("Home Draft")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("profile_unsaved_marker").performScrollTo().assertIsDisplayed()
+
+        // Back returns to the list and keeps the unsaved draft.
+        composeRule.onNodeWithTag("profile_editor_back").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("profile_name_input").assertDoesNotExist()
+        composeRule.onNodeWithText("Home").assertIsDisplayed()
+
+        composeRule.onNodeWithText("Home").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNode(hasSetTextAction()).assert(
+            SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("Home Draft")),
+        )
+        composeRule.onNodeWithTag("profile_save").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertEquals("Home Draft", saved?.name)
+        assertEquals(listOf("s1"), saved?.serverIds)
+    }
+
+    @Test
+    fun profileDraftSurvivesScreenDisposal() {
+        val draftState = ProfilesScreenState()
+        var visible by mutableStateOf(true)
+        val state = ClientUiState(
+            activeSection = AppSection.PROFILES,
+            profiles = listOf(meta("p1", "Home", "s1", "Warsaw")),
+            serversLibrary = listOf(ServerLibraryItemUi(id = "s1", name = "Warsaw")),
+            activeProfileId = "p1",
+        )
+        composeRule.setContent {
+            ProtomTheme(theme = THEME_DARK) {
+                if (visible) {
+                    ProfilesScreen(
+                        uiState = state,
+                        callbacks = callbacks(),
+                        isWide = false,
+                        state = draftState,
+                    )
+                } else {
+                    androidx.compose.material3.Text("elsewhere")
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("Home").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNode(hasSetTextAction()).performTextReplacement("Home Persisted")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("profile_unsaved_marker").performScrollTo().assertIsDisplayed()
+
+        visible = false
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("elsewhere").assertIsDisplayed()
+
+        visible = true
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("profile_name_input").assertIsDisplayed()
+        composeRule.onNode(hasSetTextAction()).assert(
+            SemanticsMatcher.expectValue(
+                SemanticsProperties.EditableText,
+                AnnotatedString("Home Persisted"),
+            ),
+        )
+        composeRule.onNodeWithTag("profile_unsaved_marker").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun phoneCreateProfileOpensEditorAndBackReturnsToList() {
+        val state = ClientUiState(
+            activeSection = AppSection.PROFILES,
+            profiles = listOf(meta("p1", "Home", "s1", "Warsaw")),
+            serversLibrary = listOf(ServerLibraryItemUi(id = "s1", name = "Warsaw")),
+            activeProfileId = "p1",
+        )
+        composeRule.setContent {
+            ProtomTheme(theme = THEME_DARK) {
+                ProfilesScreen(
+                    uiState = state,
+                    callbacks = callbacks(),
+                    isWide = false,
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("profile_add").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("New profile name").assertIsDisplayed()
+        composeRule.onNodeWithTag("profile_editor_back").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("profile_name_input").assertDoesNotExist()
+        composeRule.onNodeWithText("Home").assertIsDisplayed()
+    }
+
 }

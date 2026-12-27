@@ -105,6 +105,20 @@ object SplitTunnelBuilderHelper {
     }
 }
 
+/**
+ * Policy for protecting outbound sockets created by Go diagnostics/probes:
+ * - With no established VPN interface (before connect, or after stop), there
+ *   is no VPN to leak around and VpnService.protect() may be unavailable; allow.
+ * - With an established VPN or Kill Switch blocking interface, protection is
+ *   mandatory and any rejection/exception fails closed (never bypasses protect).
+ */
+object VpnSocketProtectionPolicy {
+    fun evaluate(interfaceEstablished: Boolean, protect: () -> Boolean): Boolean {
+        if (!interfaceEstablished) return true
+        return runCatching(protect).getOrDefault(false)
+    }
+}
+
 enum class KillSwitchStatus {
     INACTIVE,
     ACTIVE,

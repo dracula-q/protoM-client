@@ -9,9 +9,8 @@ import (
 	"github.com/dracula-q/protoM-client/internal/settings"
 )
 
-// TestDomainsTabLocalization verifies that the desktop tab previously called
-// "Обход VPN" / "Bypass VPN" is now clearly named "Домены" / "Domains" while
-// direct-routing semantics and unrelated app-exclusion wording stay intact.
+// TestDomainsTabLocalization verifies the three desktop routing tabs (mirroring
+// Android), the combined Domains & sets page labels, and direct-routing wording.
 func TestDomainsTabLocalization(t *testing.T) {
 	cases := []struct {
 		lang Lang
@@ -20,7 +19,10 @@ func TestDomainsTabLocalization(t *testing.T) {
 		{
 			lang: LangRU,
 			want: map[string]string{
-				"routes.tabBypass":       "Домены",
+				"routes.tabRules":        "Личные правила",
+				"routes.tabLists":        "Домены и наборы",
+				"routes.tabApps":         "Приложения",
+				"routes.domainsTitle":    "Домены и сети",
 				"routes.domainsSubtitle": "Общий список доменов и сетей для всех профилей.",
 				"routes.reasonBypassVPN": "Домены и сети",
 				"routes.quickZones":      "Домены — напрямую:",
@@ -35,7 +37,10 @@ func TestDomainsTabLocalization(t *testing.T) {
 		{
 			lang: LangEN,
 			want: map[string]string{
-				"routes.tabBypass":       "Domains",
+				"routes.tabRules":        "Personal rules",
+				"routes.tabLists":        "Domains & sets",
+				"routes.tabApps":         "Apps",
+				"routes.domainsTitle":    "Domains & networks",
 				"routes.domainsSubtitle": "Global domain and network list for all profiles.",
 				"routes.reasonBypassVPN": "Domains & networks",
 				"routes.quickZones":      "Domains — direct:",
@@ -79,7 +84,7 @@ func TestDomainsTabValidatesNormalizesAndDedupes(t *testing.T) {
 	}
 	ui.SetReducedMotion(true)
 	ui.Navigate(PageRoutes)
-	ui.routesPage.tab = routesTabBypass
+	ui.routesPage.tab = routesTabLists
 	_ = layoutFrame(ui, 1280, 800, 1.0)
 
 	// Invalid domain is rejected with a visible error.
@@ -190,7 +195,7 @@ func TestDomainsTabDeleteFailureReported(t *testing.T) {
 	}
 	ui.SetReducedMotion(true)
 	ui.Navigate(PageRoutes)
-	ui.routesPage.tab = routesTabBypass
+	ui.routesPage.tab = routesTabLists
 	_ = layoutFrame(ui, 1280, 800, 1.0)
 	if len(ui.routesPage.bypassDomDel) != 1 {
 		t.Fatalf("expected 1 domain chip clickable, got %d", len(ui.routesPage.bypassDomDel))
@@ -224,8 +229,8 @@ func TestDomainsRenamePreservesRuleSetDirectAction(t *testing.T) {
 		if got := ui.ruleSetActionLabel(profiles.RouteActionDirect); got != tc.want {
 			t.Fatalf("[%s] direct RuleSet action = %q, want %q", tc.lang, got, tc.want)
 		}
-		if got := ui.ruleSetActionLabel(profiles.RouteActionDirect); got == ui.t("routes.tabBypass") {
-			t.Fatalf("[%s] RuleSet direct action must not reuse tab label %q", tc.lang, ui.t("routes.tabBypass"))
+		if got := ui.ruleSetActionLabel(profiles.RouteActionDirect); got == ui.t("routes.tabLists") {
+			t.Fatalf("[%s] RuleSet direct action must not reuse tab label %q", tc.lang, ui.t("routes.tabLists"))
 		}
 	}
 }

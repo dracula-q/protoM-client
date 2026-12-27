@@ -18,12 +18,12 @@ import (
 	"gioui.org/op"
 	"gioui.org/unit"
 
-	config "github.com/dracula-q/protoM/apis/profile"
 	"github.com/dracula-q/protoM-client/core"
 	"github.com/dracula-q/protoM-client/internal/gui/theme"
 	"github.com/dracula-q/protoM-client/internal/logbuf"
 	"github.com/dracula-q/protoM-client/internal/profiles"
 	"github.com/dracula-q/protoM-client/internal/settings"
+	config "github.com/dracula-q/protoM/apis/profile"
 )
 
 func buildRedesignDemoUIWithTheme(lang, themeID string, connected bool) (*UI, error) {
@@ -209,8 +209,12 @@ func TestF02_LosslessProfileAndRoutesEditing(t *testing.T) {
 	if ui.profilesPage.activeCount != 0 {
 		t.Fatalf("F02: expected loaded activeCount=0 (All), got %d", ui.profilesPage.activeCount)
 	}
-	if len(ui.profilesPage.ruleSetIDs) != 2 || ui.profilesPage.ruleSetIDs[0] != initRuleSets[0] || ui.profilesPage.ruleSetIDs[1] != initRuleSets[1] {
-		t.Fatalf("F02: expected both RuleSetIDs in order, got %v", ui.profilesPage.ruleSetIDs)
+	metaBefore, err := lb.store.GetMeta(ps.ID)
+	if err != nil {
+		t.Fatalf("GetMeta before save: %v", err)
+	}
+	if len(metaBefore.RuleSetIDs) != 2 || metaBefore.RuleSetIDs[0] != initRuleSets[0] || metaBefore.RuleSetIDs[1] != initRuleSets[1] {
+		t.Fatalf("F02: expected both RuleSetIDs in order before save, got %v", metaBefore.RuleSetIDs)
 	}
 
 	// Change ONLY Name and save through the real UI saveProfileDraft path.
@@ -309,7 +313,7 @@ func TestF03_Scrollable100RulesAt440x680AndDropdowns(t *testing.T) {
 		t.Fatal(err)
 	}
 	ui.Navigate(PageRoutes)
-	ui.routesPage.tab = routesTabServer
+	ui.routesPage.tab = routesTabRules
 
 	ui.routesPage.rules = nil
 	for i := 0; i < 100; i++ {
@@ -477,12 +481,12 @@ func TestF06_ShorohFreeRoamingOverlayAndClickPassthrough(t *testing.T) {
 }
 
 // TestT01_T04_LightThemeLiveSwitch10xAndZeroLoss verifies:
-// 1. Saved light theme loads BEFORE first frame (zero dark flash).
-// 2. Unknown/missing theme defaults to dark.
-// 3. 10x live theme switches during an active VPN session preserve SessionID,
-//    counters, active page, dock layout, unsaved route draft & editor text.
-// 4. Disk save error reverts theme selection and surfaces visible error.
-// 5. Memory-only mode switches theme without writing any file to disk.
+//  1. Saved light theme loads BEFORE first frame (zero dark flash).
+//  2. Unknown/missing theme defaults to dark.
+//  3. 10x live theme switches during an active VPN session preserve SessionID,
+//     counters, active page, dock layout, unsaved route draft & editor text.
+//  4. Disk save error reverts theme selection and surfaces visible error.
+//  5. Memory-only mode switches theme without writing any file to disk.
 func TestT01_T04_LightThemeLiveSwitch10xAndZeroLoss(t *testing.T) {
 	// 1. Saved light theme applies before first frame.
 	mb := newMockBackend()
@@ -515,7 +519,7 @@ func TestT01_T04_LightThemeLiveSwitch10xAndZeroLoss(t *testing.T) {
 	origRx := ui.backend.Snapshot().Counters.PayloadRxBytes
 	ui.dock.HidePanel(PanelLogs)
 	ui.Navigate(PageRoutes)
-	ui.routesPage.tab = routesTabServer
+	ui.routesPage.tab = routesTabRules
 	ui.routesPage.rules[0].valueEd.SetText("unsaved-draft.example.org")
 	ui.routesPage.testEd.SetText("cursor-check.example.org")
 	_ = layoutFrame(ui, 1440, 900, 1.0)

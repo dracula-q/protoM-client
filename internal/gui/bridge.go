@@ -819,8 +819,10 @@ func (u *UI) backendEvaluateActiveRoute(target core.RouteTarget) (core.RouteDeci
 }
 
 func (u *UI) backendSyncThroneProfileIndex(ctx context.Context, country string, opts profiles.ThroneIndexSyncOptions) (profiles.ThroneIndexSyncResult, error) {
-	if ext := u.routingV2Backend(); ext != nil {
-		return ext.SyncThroneProfileIndex(ctx, country, opts)
+	if sb, ok := u.backend.(interface {
+		SyncThroneProfileIndex(context.Context, string, profiles.ThroneIndexSyncOptions) (profiles.ThroneIndexSyncResult, error)
+	}); ok {
+		return sb.SyncThroneProfileIndex(ctx, country, opts)
 	}
 	return profiles.ThroneIndexSyncResult{}, fmt.Errorf("throne index sync unavailable")
 }
@@ -872,6 +874,18 @@ func (u *UI) backendSetRuleSetEnabled(ruleSetID string, enabled bool) (profiles.
 		return rext.SetRuleSetEnabled(ruleSetID, enabled)
 	}
 	return profiles.RuleSet{}, fmt.Errorf("rule set toggle unavailable")
+}
+
+func (u *UI) backendSetProfileRuleSetLink(profileID string, link profiles.ProfileRuleSetLink) (ProfileSummary, error) {
+	if ext := u.routingV2Backend(); ext != nil {
+		return ext.SetProfileRuleSetLink(profileID, link)
+	}
+	// Fallback for lightweight test backends: attach/detach via legacy RuleSetIDs.
+	if rext := u.routingExtBackend(); rext != nil {
+		sum, _, err := rext.AttachRuleSetToProfile(profileID, link.RuleSetID, link.Enabled)
+		return sum, err
+	}
+	return ProfileSummary{}, fmt.Errorf("rule set link unavailable")
 }
 
 func (u *UI) backendOpenRuleSetFile(ctx context.Context, title string) ([]byte, string, error) {

@@ -30,6 +30,7 @@ import dev.protom.client.state.Formatters
 import dev.protom.client.state.LifecycleEventUi
 import dev.protom.client.state.LocaleHelper
 import dev.protom.client.state.MobileJsonParser
+import dev.protom.client.state.MtuRules
 import dev.protom.client.state.SessionState
 import dev.protom.client.state.SplitTunnelUi
 import dev.protom.client.state.SubscriptionSyncWorker
@@ -87,6 +88,10 @@ class ProtomVpnService : VpnService() {
     private val powerReceiverRegistered = AtomicBoolean(false)
     private val stopping = AtomicBoolean(false)
     private val stopGeneration = AtomicLong(0L)
+    // True only while protoM owns an established normal VPN interface. Diagnostics
+    // before connect (or after stop) must not call VpnService.protect(), which
+    // returns false when no VPN interface exists.
+    private val normalTunActive = AtomicBoolean(false)
     private val startCoordinator = VpnStartCoordinator()
     private val killSwitchManager = KillSwitchStateMachine()
 
@@ -119,12 +124,14 @@ class ProtomVpnService : VpnService() {
                 killSwitchManager.disengage()
                 return false
             }
+            normalTunActive.set(false)
             _killSwitchActive.value = held
             return held
         }
 
         override fun protectFD(fd: Int): Boolean {
-            return protect(fd)
+            val interfaceEstablished = normalTunActive.get() || killSwitchManager.hasBlockingTun
+            return VpnSocketProtectionPolicy.evaluate(interfaceEstablished) { protect(fd) }
         }
 
         override fun resolveHost(host: String?): String {
@@ -337,6 +344,7 @@ class ProtomVpnService : VpnService() {
             controller = null
             secretBridge?.clearMemory()
         }
+        normalTunActive.set(false)
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         serviceScope.cancel()
         super.onDestroy()
@@ -398,6 +406,7 @@ class ProtomVpnService : VpnService() {
             val ctrl = ensureController()
             val settings = runCatching { MobileJsonParser.parseSettings(ctrl.getSettingsJSON()) }
                 .getOrDefault(dev.protom.client.state.SettingsUi())
+            val effectiveMtu = MtuRules.sanitize(settings.mtu)
             lastStartedProfileId = profileId
 
             val outcome = startCoordinator.tryStart(
@@ -429,9 +438,10 @@ class ProtomVpnService : VpnService() {
                     // unprotected gap if establish() fails or is slow.
                 },
                 establish = {
-                    buildVpnInterface(settings.splitTunnel)?.let {
+                    buildVpnInterface(settings.splitTunnel, effectiveMtu)?.let {
                         // establish() replaced the previous interface. Only release
                         // its descriptor here, before Go can signal a new failure.
+                        normalTunActive.set(true)
                         killSwitchManager.disengage()
                         _killSwitchActive.value = false
                         ParcelTunDescriptor(it)
@@ -441,7 +451,7 @@ class ProtomVpnService : VpnService() {
                     ctrl.startVPN(
                         profileId,
                         fd,
-                        DEFAULT_MTU,
+                        effectiveMtu,
                         TUN_IPV4_CIDR,
                         TUN_DNS_ADDR,
                         IPV6_POLICY_BLOCK,
@@ -497,6 +507,7 @@ class ProtomVpnService : VpnService() {
                 controller?.snapshotJSON()?.let { MobileJsonParser.parseSnapshot(it) }
             }.getOrNull()
             if (snap == null || snap.state == SessionState.IDLE || snap.state == SessionState.FAILED) {
+                normalTunActive.set(false)
                 unregisterPowerReceiver()
                 unregisterPhysicalNetworkCallback()
                 runCatching {
@@ -533,6 +544,7 @@ class ProtomVpnService : VpnService() {
                     stopSelf()
                 }
             } finally {
+                normalTunActive.set(false)
                 stopping.set(false)
                 updateQuickSettingsTile(
                     sessionState = SessionState.IDLE,
@@ -583,6 +595,8 @@ class ProtomVpnService : VpnService() {
             return false
         }
         if (engaged) {
+            // The blocking TUN replaced any previous session interface.
+            normalTunActive.set(false)
             _killSwitchActive.value = true
             showBlockingNotification()
             return true
@@ -590,6 +604,7 @@ class ProtomVpnService : VpnService() {
 
         // Failed to establish a blocking VPN interface: never report active Kill Switch.
         _killSwitchActive.value = false
+        normalTunActive.set(false)
         val errMsg = killSwitchManager.lastError ?: "Failed to establish blocking Kill Switch VPN"
         runCatching { controller?.reportKillSwitchFailure(errMsg) }
         runCatching {
@@ -657,10 +672,10 @@ class ProtomVpnService : VpnService() {
         worker.start()
     }
 
-    private fun buildVpnInterface(splitTunnel: SplitTunnelUi): ParcelFileDescriptor? {
+    private fun buildVpnInterface(splitTunnel: SplitTunnelUi, mtu: Int): ParcelFileDescriptor? {
         val builder = Builder()
             .setSession("protoM")
-            .setMtu(DEFAULT_MTU)
+            .setMtu(mtu)
             .addAddress(TUN_IPV4_ADDR, TUN_IPV4_PREFIX)
             .addRoute("0.0.0.0", 0)
             // Capture IPv6 into TUN so gVisor netstack blocks it cleanly (zero silent IPv6 leak).

@@ -59,6 +59,21 @@ func layoutStyledText(
 	return lbl.Layout(gtx, shaper, st.Font, st.Size, str, mat)
 }
 
+// measureWrappedTextHeight measures the full wrapped height of str at width
+// without drawing anything. It is used to reserve enough vertical space so
+// hints and notes are never clipped on narrow layouts.
+func measureWrappedTextHeight(gtx layout.Context, shaper *text.Shaper, st theme.TextStyle, width int, str string) int {
+	if str == "" {
+		return 0
+	}
+	m := op.Record(gtx.Ops)
+	ng := gtx
+	ng.Constraints = layout.Constraints{Max: image.Pt(max(20, width), 1<<20)}
+	d := layoutStyledText(ng, shaper, st, st.Color, text.Start, 0, str)
+	_ = m.Stop()
+	return d.Size.Y
+}
+
 func measureStyledText(
 	gtx layout.Context,
 	shaper *text.Shaper,

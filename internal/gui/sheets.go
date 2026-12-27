@@ -1074,6 +1074,8 @@ func (u *UI) triggerOrCancelDiagnose(profileID string, serverIndex int) {
 	}
 	loc := u.loc
 	dctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	start := time.Now()
+	run := newDiagRunTracker(start)
 	u.diagRunning = true
 	u.diagCancel = cancel
 	u.diagStep = 1
@@ -1081,22 +1083,47 @@ func (u *UI) triggerOrCancelDiagnose(profileID string, serverIndex int) {
 	u.diagStepName = "handshake"
 	u.diagLines = nil
 	u.diagRawCopy = ""
+	u.diagStages = run.liveStages(start)
+	u.diagOutcome = diagOutcomeRunning
+	u.diagStartedAt = start
+	u.diagFinishedAt = time.Time{}
+	u.diagElapsedMs = 0
 	u.asyncMu.Unlock()
 
 	go func() {
 		defer cancel()
 		onStep := func(step, total int, label string) {
+			now := time.Now()
 			u.asyncMu.Lock()
+			run.applyStep(step, total, label, now)
 			u.diagStep = step
 			u.diagTotal = total
 			u.diagStepName = label
+			u.diagStages = run.liveStages(now)
 			u.asyncMu.Unlock()
 			u.invalidate()
 		}
-		res, err := u.backend.DiagnoseServer(dctx, profileID, serverIndex, onStep)
+		onLine := func(line string) {
+			now := time.Now()
+			u.asyncMu.Lock()
+			run.applyLine(line, now)
+			u.diagStages = run.liveStages(now)
+			u.asyncMu.Unlock()
+			u.invalidate()
+		}
+		var res core.DiagnoseResult
+		var err error
+		if sb, ok := u.backend.(interface {
+			DiagnoseServerStream(context.Context, string, int, func(int, int, string), func(string)) (core.DiagnoseResult, error)
+		}); ok {
+			res, err = sb.DiagnoseServerStream(dctx, profileID, serverIndex, onStep, onLine)
+		} else {
+			res, err = u.backend.DiagnoseServer(dctx, profileID, serverIndex, onStep)
+		}
 		cancelled := errors.Is(err, context.Canceled)
 		lines, raw := loc.formatDiagnoseLines(res, cancelled)
-
+		end := time.Now()
+		outcome, elapsed, stages := run.finish(res, err, cancelled, loc, end)
 		u.asyncMu.Lock()
 		u.diagRunning = false
 		u.diagCancel = nil
@@ -1108,6 +1135,10 @@ func (u *UI) triggerOrCancelDiagnose(profileID string, serverIndex int) {
 		}
 		u.diagLines = lines
 		u.diagRawCopy = raw
+		u.diagStages = stages
+		u.diagOutcome = outcome
+		u.diagFinishedAt = end
+		u.diagElapsedMs = elapsed
 		u.asyncMu.Unlock()
 		u.invalidate()
 	}()

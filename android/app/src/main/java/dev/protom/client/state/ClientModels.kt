@@ -76,6 +76,7 @@ data class SettingsUi(
     val startOnBoot: Boolean = false,
     val autoConnect: Boolean = false,
     val killSwitch: Boolean = false,
+    val mtu: Int = MtuRules.DEFAULT,
     val language: String = "auto",
     val theme: String = "dark",
     val splitTunnel: SplitTunnelUi = SplitTunnelUi(),
@@ -541,6 +542,13 @@ data class DiagnoseResultUi(
     val report: String,
     val error: String = "",
     val cancelled: Boolean = false,
+    val cut: Boolean = false,
+    val cutDownload: Long = 0L,
+    val cutUpload: Long = 0L,
+    val udpDirect: Boolean = false,
+    val udpAnswered: Int = 0,
+    val udpSent: Int = 0,
+    val udpRttMs: Long = 0L,
 )
 
 // Navigation & layout enums for the 5-tab Android redesign.
@@ -690,6 +698,7 @@ data class SettingsActions(
     val onSetWideSplitPanels: (Boolean) -> Unit = {},
     val onRetryStorage: () -> Unit = {},
     val onInstallUpdateNotice: () -> Unit = {},
+    val onSetMtu: (Int) -> Unit = {},
 )
 
 /**
@@ -727,11 +736,14 @@ data class DiagnosticsUiState(
     val probeResults: Map<Int, ProbeResultUi> = emptyMap(),
     val diagnoseRunning: Boolean = false,
     val diagnoseStep: Int = 0,
-    val diagnoseTotal: Int = 6,
+    val diagnoseTotal: Int = 10,
     val diagnoseStepLabel: String = "",
     val diagnoseReport: String = "",
     val diagnosePassed: Boolean? = null,
     val diagnoseCancelled: Boolean = false,
+    val diagnoseCancelling: Boolean = false,
+    val diagnoseStages: List<String> = emptyList(),
+    val diagnoseResult: DiagnoseResultUi? = null,
 )
 
 data class RouteDraftUi(

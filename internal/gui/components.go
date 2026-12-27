@@ -1291,7 +1291,6 @@ func (u *UI) closeAllPopups() {
 		u.dock.menuOpen = ""
 		u.dock.ctxOpen = false
 	}
-	u.profilesPage.ruleSetMenuOpen = false
 	u.profilesPage.addServerOpen = false
 	u.closeRoutesDropdowns()
 }

@@ -120,6 +120,10 @@ class RoutesUiRegressionTest {
             ),
         )
         setRoutes(state, routesCallbacks(onSaveSplit = { saved = it }))
+        // First open stays compact: split-tunnel editor is behind an explicit disclosure.
+        composeRule.onNodeWithTag("routes_domains_input").assertDoesNotExist()
+        composeRule.onNodeWithTag("routes_domains_section_toggle").performClick()
+        composeRule.waitForIdle()
 
         composeRule.onNodeWithText("Mode").assertIsDisplayed()
         composeRule.onNodeWithText("old.example").assertIsDisplayed()
@@ -153,6 +157,8 @@ class RoutesUiRegressionTest {
             splitTunnel = SplitTunnelUi(mode = SplitTunnelMode.EXCLUDE, domains = listOf("example.com")),
         )
         setRoutes(state, routesCallbacks(onSaveSplit = { saved = it }))
+        composeRule.onNodeWithTag("routes_domains_section_toggle").performClick()
+        composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("routes_domains_input").performTextInput("bad domain")
         composeRule.onNodeWithTag("routes_domains_add").performClick()
@@ -217,6 +223,8 @@ class RoutesUiRegressionTest {
             splitTunnel = SplitTunnelUi(mode = SplitTunnelMode.EXCLUDE, domains = listOf("example.com")),
         )
         setRoutes(state, routesCallbacks(), width = 640, height = 300)
+        composeRule.onNodeWithTag("routes_domains_section_toggle").performClick()
+        composeRule.waitForIdle()
 
         composeRule.onNodeWithText("Mode").assertIsDisplayed()
         composeRule.onNodeWithText("Save").assertIsDisplayed()

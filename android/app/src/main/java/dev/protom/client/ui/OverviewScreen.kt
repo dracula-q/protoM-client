@@ -49,6 +49,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -138,24 +139,19 @@ fun OverviewScreen(
             .background(PmColor.BgBase),
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-        // Top header bar matching android-home.png: "protoM" wordmark + optional update chip.
-        // Settings lives in the More hub to avoid a duplicate gear.
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(PmSize.TopBarHeight)
-                .padding(horizontal = gutter),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = stringResource(R.string.app_name),
-                style = PmType.Wordmark,
-                maxLines = 1,
-                modifier = Modifier.semantics { heading() },
-            )
-            Spacer(modifier = Modifier.weight(1f))
-            val release = uiState.updateState.release
-            if (uiState.showUpdatePill && release != null) {
+        // Keep the Overview focused on the active profile and connection; no
+        // repeated wordmark or duplicate gear. Only an available update chip is
+        // shown as a compact top-right affordance.
+        val release = uiState.updateState.release
+        if (uiState.showUpdatePill && release != null) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = gutter)
+                    .padding(top = PmSpace.s3),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 PmUpdateChip(
                     version = release.version,
                     onClick = callbacks.onOpenUpdates,
@@ -345,25 +341,34 @@ private fun OverviewHeroHeader(
         else -> PmColor.TextSecondary
     }
 
-    Column(modifier = Modifier.fillMaxWidth()) {
-        // Status + profile name use the full header width.
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        // Centered hierarchy: status/uptime, profile selector, connect action.
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = PmSpace.s3, bottom = PmSpace.s3),
+                .padding(top = PmSpace.s4, bottom = PmSpace.s4),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            // Status + uptime row.
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(PmSpace.s3),
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(PmSpace.s3, Alignment.CenterHorizontally),
+                verticalArrangement = Arrangement.spacedBy(PmSpace.s2),
             ) {
-                PmStatusDot(kind = statusDot, size = 8.dp)
-                Text(
-                    text = statusText,
-                    style = PmType.State.copy(color = statusColor),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(PmSpace.s3),
+                ) {
+                    PmStatusDot(kind = statusDot, size = 8.dp)
+                    Text(
+                        text = statusText,
+                        style = PmType.State.copy(color = statusColor),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
                 if (snap.state == SessionState.RUNNING) {
                     Text(
                         text = Formatters.formatUptime(snap.uptimeSec),
@@ -376,9 +381,10 @@ private fun OverviewHeroHeader(
             Spacer(modifier = Modifier.height(PmSpace.s4))
 
             // Profile name + chevron selector (click = list, long-press = quick detail card).
-            Box {
+            Box(modifier = Modifier.fillMaxWidth()) {
                 Row(
                     modifier = Modifier
+                        .fillMaxWidth()
                         .defaultMinSize(minHeight = PmSize.TouchTargetMin)
                         .combinedClickable(
                             interactionSource = remember { MutableInteractionSource() },
@@ -393,6 +399,7 @@ private fun OverviewHeroHeader(
                             },
                             onLongClick = onLongPressProfile,
                         ),
+                    horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
@@ -402,6 +409,7 @@ private fun OverviewHeroHeader(
                         ),
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
                         modifier = Modifier.weight(1f, fill = false),
                     )
                     Spacer(modifier = Modifier.width(PmSpace.s3))
@@ -499,27 +507,17 @@ private fun OverviewHeroHeader(
 
         Spacer(modifier = Modifier.height(PmSpace.s4))
 
-        // Primary 48dp Connect/Disconnect button + Android VPN badge matching android-home.png.
-        // U5: FlowRow wraps cleanly on narrow screens or 200% font scale without clipping.
-        FlowRow(
+        // Centered primary Connect/Disconnect action (no duplicate Android VPN
+        // badge or empty trailing space on the right).
+        Box(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(PmSpace.s5),
-            verticalArrangement = Arrangement.spacedBy(PmSpace.s3),
+            contentAlignment = Alignment.Center,
         ) {
             PmConnectKey(
                 state = snap.state,
                 hasProfile = displayedProfile != null,
                 onClick = onConnectClick,
             )
-            Box(
-                modifier = Modifier.defaultMinSize(minHeight = PmSize.ConnectKeyHeight),
-                contentAlignment = Alignment.CenterStart,
-            ) {
-                PmAndroidVpnBadge(
-                    active = snap.state == SessionState.RUNNING,
-                    killSwitchActive = killSwitchActive,
-                )
-            }
         }
     }
 }
@@ -678,7 +676,7 @@ private fun SessionStatsCard(
             )
             Spacer(modifier = Modifier.height(PmSpace.s2))
             Text(
-                text = "MTU ${snap.mtu} · DNS ${snap.dnsAddr} · ${
+                text = "DNS ${snap.dnsAddr} · ${
                     stringResource(if (snap.ipv6Policy == "tunnel") R.string.tel_ipv6_tunnelled else R.string.tel_ipv6_blocked)
                 }",
                 style = PmType.MonoSmall,
@@ -866,9 +864,10 @@ private fun ChartsPanelCard(
     } else {
         activeSample?.txBps ?: 0.0
     }
+    var optionsExpanded by remember { mutableStateOf(false) }
 
     PmPanelCard {
-        // Header: "Трафик" + period dropdown + pause + expand.
+        // Header: title + period + overflow (secondary chart controls live in the menu) + expand.
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -882,11 +881,93 @@ private fun ChartsPanelCard(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
+            if (uiState.chartsPaused) {
+                PmMonoBadge(text = stringResource(R.string.badge_paused), color = PmColor.LevelWarn)
+                Spacer(modifier = Modifier.width(PmSpace.s1))
+            }
             PmCompactDropdown(
                 selectedText = periodLabel(uiState.chartPeriod),
                 options = periodLabels,
                 onSelect = { idx -> callbacks.onSetChartPeriod(periodOptions[idx]) },
             )
+            Box {
+                PmIconButton(
+                    iconRes = R.drawable.ic_pm_more,
+                    contentDescription = stringResource(R.string.action_more),
+                    active = optionsExpanded,
+                    onClick = { optionsExpanded = true },
+                    iconSize = 18.dp,
+                )
+                DropdownMenu(
+                    expanded = optionsExpanded,
+                    onDismissRequest = { optionsExpanded = false },
+                    containerColor = PmColor.SurfacePopover,
+                    shape = RoundedCornerShape(PmRadius.Md),
+                ) {
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = stringResource(
+                                    if (uiState.chartShowStreams) R.string.chart_mode_traffic else R.string.chart_mode_streams
+                                ),
+                                style = PmType.BodySmall,
+                            )
+                        },
+                        onClick = {
+                            optionsExpanded = false
+                            callbacks.onSetChartShowStreams(!uiState.chartShowStreams)
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = stringResource(
+                                    if (uiState.chartsPaused) R.string.action_resume else R.string.action_pause
+                                ),
+                                style = PmType.BodySmall,
+                            )
+                        },
+                        onClick = {
+                            optionsExpanded = false
+                            callbacks.onToggleChartsPaused()
+                        },
+                    )
+                    if (serverNames.isNotEmpty()) {
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = stringResource(R.string.chart_all_servers),
+                                    style = PmType.BodySmall.copy(
+                                        color = if (uiState.chartServerFilter.isEmpty()) PmColor.AccentBase else PmColor.TextPrimary
+                                    ),
+                                )
+                            },
+                            onClick = {
+                                optionsExpanded = false
+                                callbacks.onSetChartServerFilter("")
+                            },
+                        )
+                        serverNames.forEach { name ->
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = name,
+                                        style = PmType.BodySmall.copy(
+                                            color = if (uiState.chartServerFilter == name) PmColor.AccentBase else PmColor.TextPrimary
+                                        ),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                },
+                                onClick = {
+                                    optionsExpanded = false
+                                    callbacks.onSetChartServerFilter(name)
+                                },
+                            )
+                        }
+                    }
+                }
+            }
             if (!isFullscreen) {
                 PmIconButton(
                     iconRes = R.drawable.ic_pm_expand,
@@ -947,36 +1028,6 @@ private fun ChartsPanelCard(
             chartHeight = if (isFullscreen) 280.dp else 156.dp,
             onInspectIndex = { inspectedIdx = it },
         )
-
-        Spacer(modifier = Modifier.height(PmSpace.s3))
-
-        // Compact secondary controls: Traffic/Streams toggle, server filter, pause.
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(PmSpace.s2),
-            verticalArrangement = Arrangement.spacedBy(PmSpace.s2),
-        ) {
-            PmGhostButton(
-                label = stringResource(if (uiState.chartShowStreams) R.string.chart_mode_traffic else R.string.chart_mode_streams),
-                onClick = { callbacks.onSetChartShowStreams(!uiState.chartShowStreams) },
-            )
-            if (serverNames.isNotEmpty()) {
-                val filterOptions = listOf(stringResource(R.string.chart_all_servers)) + serverNames
-                val currentFilter = uiState.chartServerFilter.ifEmpty { stringResource(R.string.chart_all_servers) }
-                PmCompactDropdown(
-                    selectedText = currentFilter,
-                    options = filterOptions,
-                    onSelect = { idx ->
-                        callbacks.onSetChartServerFilter(if (idx == 0) "" else serverNames[idx - 1])
-                    },
-                )
-            }
-            PmGhostButton(
-                label = stringResource(if (uiState.chartsPaused) R.string.action_resume else R.string.action_pause),
-                active = uiState.chartsPaused,
-                onClick = callbacks.onToggleChartsPaused,
-            )
-        }
     }
 }
 
@@ -1011,6 +1062,7 @@ private fun ConnectionsPanelCard(
         }
     }
 
+    var menuExpanded by remember { mutableStateOf(false) }
     PmPanelCard {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1023,6 +1075,10 @@ private fun ConnectionsPanelCard(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
+            if (uiState.connectionsPaused) {
+                PmMonoBadge(text = stringResource(R.string.badge_paused), color = PmColor.LevelWarn)
+                Spacer(modifier = Modifier.width(PmSpace.s1))
+            }
             PmIconButton(
                 iconRes = R.drawable.ic_pm_search,
                 contentDescription = stringResource(R.string.action_search),
@@ -1030,13 +1086,53 @@ private fun ConnectionsPanelCard(
                 onClick = { showSearch = !showSearch },
                 iconSize = 20.dp,
             )
-            if (!isFullscreen) {
+            Box {
                 PmIconButton(
-                    iconRes = R.drawable.ic_pm_expand,
-                    contentDescription = stringResource(R.string.action_fullscreen),
-                    onClick = { callbacks.onSetFullscreenTab(OverviewMonitorTab.CONNECTIONS) },
+                    iconRes = R.drawable.ic_pm_more,
+                    contentDescription = stringResource(R.string.action_more),
+                    active = menuExpanded,
+                    onClick = { menuExpanded = true },
                     iconSize = 18.dp,
                 )
+                DropdownMenu(
+                    expanded = menuExpanded,
+                    onDismissRequest = { menuExpanded = false },
+                    containerColor = PmColor.SurfacePopover,
+                    shape = RoundedCornerShape(PmRadius.Md),
+                ) {
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = stringResource(
+                                    if (uiState.connectionsPaused) R.string.action_resume else R.string.action_pause
+                                ),
+                                style = PmType.BodySmall,
+                            )
+                        },
+                        onClick = {
+                            menuExpanded = false
+                            callbacks.onToggleConnectionsPaused()
+                        },
+                    )
+                    if (uiState.connections.closedCount > 0) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.action_clear), style = PmType.BodySmall) },
+                            onClick = {
+                                menuExpanded = false
+                                callbacks.onClearClosedConnections()
+                            },
+                        )
+                    }
+                    if (!isFullscreen) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.action_fullscreen), style = PmType.BodySmall) },
+                            onClick = {
+                                menuExpanded = false
+                                callbacks.onSetFullscreenTab(OverviewMonitorTab.CONNECTIONS)
+                            },
+                        )
+                    }
+                }
             }
         }
 
@@ -1105,24 +1201,6 @@ private fun ConnectionsPanelCard(
             }
         }
 
-        Spacer(modifier = Modifier.height(PmSpace.s3))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            PmGhostButton(
-                label = stringResource(if (uiState.connectionsPaused) R.string.action_resume else R.string.action_pause),
-                active = uiState.connectionsPaused,
-                onClick = callbacks.onToggleConnectionsPaused,
-            )
-            Spacer(modifier = Modifier.weight(1f))
-            if (uiState.connections.closedCount > 0) {
-                PmGhostButton(
-                    label = stringResource(R.string.action_clear),
-                    onClick = callbacks.onClearClosedConnections,
-                )
-            }
-        }
     }
 }
 
@@ -1233,13 +1311,8 @@ private fun LogsPanelCard(
         }
     }
 
-    val headerLabel = when (level) {
-        "info" -> stringResource(R.string.log_filter_info)
-        "debug" -> stringResource(R.string.log_filter_debug)
-        "warn" -> stringResource(R.string.log_filter_warn)
-        "error" -> stringResource(R.string.log_filter_error)
-        else -> stringResource(R.string.logs_all_levels)
-    }
+    val headerLabel = overviewLogLevelLabel(level)
+    var menuExpanded by remember { mutableStateOf(false) }
 
     PmPanelCard {
         Row(
@@ -1253,6 +1326,10 @@ private fun LogsPanelCard(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
+            if (uiState.logsPaused) {
+                PmMonoBadge(text = stringResource(R.string.badge_paused), color = PmColor.LevelWarn)
+                Spacer(modifier = Modifier.width(PmSpace.s1))
+            }
             PmIconButton(
                 iconRes = R.drawable.ic_pm_filter,
                 contentDescription = stringResource(R.string.action_filter),
@@ -1260,6 +1337,77 @@ private fun LogsPanelCard(
                 onClick = { showFilters = !showFilters },
                 iconSize = 20.dp,
             )
+            Box {
+                PmIconButton(
+                    iconRes = R.drawable.ic_pm_more,
+                    contentDescription = stringResource(R.string.action_more),
+                    active = menuExpanded,
+                    onClick = { menuExpanded = true },
+                    iconSize = 18.dp,
+                )
+                DropdownMenu(
+                    expanded = menuExpanded,
+                    onDismissRequest = { menuExpanded = false },
+                    containerColor = PmColor.SurfacePopover,
+                    shape = RoundedCornerShape(PmRadius.Md),
+                ) {
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = stringResource(
+                                    if (uiState.logsPaused) R.string.action_resume else R.string.action_pause
+                                ),
+                                style = PmType.BodySmall,
+                            )
+                        },
+                        onClick = {
+                            menuExpanded = false
+                            callbacks.onToggleLogsPaused()
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = stringResource(R.string.action_copy),
+                                style = PmType.BodySmall,
+                            )
+                        },
+                        enabled = entries.isNotEmpty(),
+                        onClick = {
+                            menuExpanded = false
+                            callbacks.onCopyLogs()
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = stringResource(
+                                    if (uiState.exportingBundle) R.string.action_exporting_bundle else R.string.action_export_bundle
+                                ),
+                                style = PmType.BodySmall,
+                            )
+                        },
+                        enabled = !uiState.exportingBundle,
+                        onClick = {
+                            menuExpanded = false
+                            callbacks.onExportBundle()
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = stringResource(R.string.action_clear),
+                                style = PmType.BodySmall,
+                            )
+                        },
+                        enabled = uiState.logs.isNotEmpty(),
+                        onClick = {
+                            menuExpanded = false
+                            callbacks.onClearLogs()
+                        },
+                    )
+                }
+            }
             if (!isFullscreen) {
                 PmIconButton(
                     iconRes = R.drawable.ic_pm_expand,
@@ -1272,18 +1420,19 @@ private fun LogsPanelCard(
 
         if (showFilters) {
             Spacer(modifier = Modifier.height(PmSpace.s3))
-            val levelLabels = listOf(
-                stringResource(R.string.log_filter_all),
-                stringResource(R.string.log_filter_info),
-                stringResource(R.string.log_filter_debug),
-                stringResource(R.string.log_filter_warn),
-                stringResource(R.string.log_filter_error),
-            )
-            PmSegmentedTrack(
-                options = levelLabels,
-                selectedIndex = OVERVIEW_LOG_LEVELS.indexOf(level).coerceAtLeast(0),
-                onSelect = { idx -> callbacks.onSetLogLevel(OVERVIEW_LOG_LEVELS[idx]) },
-            )
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(PmSpace.s2),
+                verticalArrangement = Arrangement.spacedBy(PmSpace.s2),
+            ) {
+                OVERVIEW_LOG_LEVELS.forEach { code ->
+                    PmGhostButton(
+                        label = overviewLogLevelLabel(code),
+                        active = level == code,
+                        onClick = { callbacks.onSetLogLevel(code) },
+                    )
+                }
+            }
             Spacer(modifier = Modifier.height(PmSpace.s3))
             PmTextInput(
                 value = uiState.logQuery,
@@ -1340,36 +1489,16 @@ private fun LogsPanelCard(
             }
         }
 
-        Spacer(modifier = Modifier.height(PmSpace.s3))
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(PmSpace.s2),
-            verticalArrangement = Arrangement.spacedBy(PmSpace.s2),
-        ) {
-            PmGhostButton(
-                label = stringResource(if (uiState.logsPaused) R.string.action_resume else R.string.action_pause),
-                active = uiState.logsPaused,
-                onClick = callbacks.onToggleLogsPaused,
-            )
-            PmGhostButton(
-                label = stringResource(R.string.action_copy),
-                enabled = entries.isNotEmpty(),
-                onClick = callbacks.onCopyLogs,
-            )
-            PmGhostButton(
-                label = stringResource(
-                    if (uiState.exportingBundle) R.string.action_exporting_bundle else R.string.action_export_bundle
-                ),
-                enabled = !uiState.exportingBundle,
-                onClick = callbacks.onExportBundle,
-            )
-            PmGhostButton(
-                label = stringResource(R.string.action_clear),
-                enabled = uiState.logs.isNotEmpty(),
-                onClick = callbacks.onClearLogs,
-            )
-        }
     }
+}
+
+@Composable
+private fun overviewLogLevelLabel(level: String): String = when (level) {
+    "info" -> stringResource(R.string.log_filter_info)
+    "debug" -> stringResource(R.string.log_filter_debug)
+    "warn" -> stringResource(R.string.log_filter_warn)
+    "error" -> stringResource(R.string.log_filter_error)
+    else -> stringResource(R.string.logs_all_levels)
 }
 
 @Composable

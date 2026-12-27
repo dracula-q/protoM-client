@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
@@ -18,6 +19,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -34,6 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -45,6 +49,7 @@ import dev.protom.client.R
 import dev.protom.client.state.ClientUiState
 import dev.protom.client.state.ProfileDetailUi
 import dev.protom.client.state.ProfileMetaUi
+import dev.protom.client.state.RoutingConfigUi
 import dev.protom.client.state.ServerLibraryItemUi
 import kotlinx.coroutines.delay
 
@@ -60,9 +65,38 @@ data class ProfilesScreenCallbacks(
     val onReconnectNow: () -> Unit,
 )
 
+private const val NEW_PROFILE_KEY = "__new_profile__"
+
 /**
- * Profiles management & editor screen matching design-handoff/layout/android-profile.png.
- * Sequential list/editor on phone; side-by-side list + editor on wide screens (>= 600dp).
+ * Screen-level profile selection and drafts. Remembered by the app shell so
+ * switching bottom tabs (which disposes the Profiles screen) keeps drafts.
+ */
+class ProfilesScreenState(initialSelectedId: String = "") {
+    internal val draftStore = HashMap<String, ProfileEditorDraft>()
+    var selectedEditId by mutableStateOf(initialSelectedId)
+    var creatingNew by mutableStateOf(false)
+    var phoneEditing by mutableStateOf(false)
+}
+
+/** Persistent per-profile editor draft so Back / list navigation / metadata refreshes never drop edits. */
+internal class ProfileEditorDraft {
+    var name by mutableStateOf("")
+    var nameEdited by mutableStateOf(false)
+    var balanceMode by mutableStateOf("single")
+    var balanceEdited by mutableStateOf(false)
+    var activeCount by mutableIntStateOf(0)
+    var activeCountEdited by mutableStateOf(false)
+    var failover by mutableStateOf(true)
+    var failoverEdited by mutableStateOf(false)
+    var serverIds by mutableStateOf<List<String>>(emptyList())
+    var serverNames by mutableStateOf<List<String>>(emptyList())
+    var serversEdited by mutableStateOf(false)
+}
+
+/**
+ * Profiles management & editor screen.
+ * Phone: concise profile list; tap opens the editor, Back returns to the list without losing drafts.
+ * Wide (>= 600dp): list + editor side by side, like desktop.
  */
 @Composable
 fun ProfilesScreen(
@@ -71,36 +105,62 @@ fun ProfilesScreen(
     isWide: Boolean,
     gutter: Dp = PmSpace.s5,
     modifier: Modifier = Modifier,
+    state: ProfilesScreenState? = null,
+    onBack: (() -> Unit)? = null,
 ) {
-    var selectedEditId by remember {
-        mutableStateOf(
+    val screenState = state ?: remember {
+        ProfilesScreenState(
             uiState.editingProfileDetail?.id?.takeIf { id -> uiState.profiles.any { it.id == id } }
                 ?: uiState.activeProfile?.id
                 ?: uiState.profiles.firstOrNull()?.id
                 ?: ""
         )
     }
-    var creatingNew by remember { mutableStateOf(false) }
 
     // Keep the user's chosen profile across metadata refreshes; only repair the
     // selection when that profile has disappeared or the list was initially empty.
-    LaunchedEffect(uiState.profiles, uiState.activeProfileId, creatingNew) {
-        if (!creatingNew && uiState.profiles.none { it.id == selectedEditId }) {
-            selectedEditId = uiState.activeProfile?.id
+    LaunchedEffect(uiState.profiles, uiState.activeProfileId, screenState.creatingNew) {
+        if (!screenState.creatingNew && uiState.profiles.none { it.id == screenState.selectedEditId }) {
+            screenState.selectedEditId = uiState.activeProfile?.id
                 ?: uiState.profiles.firstOrNull()?.id
                 ?: ""
+            if (!isWide) screenState.phoneEditing = false
         }
     }
 
-    // Hardware/system Back while composing a new profile returns to the list
-    // instead of leaving the Profiles section and silently dropping the draft.
-    BackHandler(enabled = creatingNew) {
-        creatingNew = false
+    LaunchedEffect(screenState.selectedEditId, screenState.creatingNew) {
+        if (!screenState.creatingNew && screenState.selectedEditId.isNotEmpty()) {
+            callbacks.onLoadProfileDetail(screenState.selectedEditId)
+        }
     }
 
-    LaunchedEffect(selectedEditId, creatingNew) {
-        if (!creatingNew && selectedEditId.isNotEmpty()) {
-            callbacks.onLoadProfileDetail(selectedEditId)
+    val startCreate = {
+        screenState.draftStore.remove(NEW_PROFILE_KEY)
+        screenState.creatingNew = true
+        if (!isWide) screenState.phoneEditing = true
+    }
+    val cancelCreate = {
+        screenState.draftStore.remove(NEW_PROFILE_KEY)
+        screenState.creatingNew = false
+        if (!isWide) screenState.phoneEditing = false
+    }
+    val closePhoneEditor = {
+        if (screenState.creatingNew) {
+            screenState.draftStore.remove(NEW_PROFILE_KEY)
+            screenState.creatingNew = false
+        }
+        screenState.phoneEditing = false
+    }
+
+    // Hardware/system Back inside the phone editor returns to the profile list instead
+    // of leaving the section or silently dropping an unsaved draft.
+    BackHandler(enabled = screenState.creatingNew || (!isWide && screenState.phoneEditing)) {
+        if (screenState.creatingNew) {
+            screenState.draftStore.remove(NEW_PROFILE_KEY)
+            screenState.creatingNew = false
+            if (!isWide) screenState.phoneEditing = false
+        } else if (!isWide && screenState.phoneEditing) {
+            screenState.phoneEditing = false
         }
     }
 
@@ -110,30 +170,69 @@ fun ProfilesScreen(
             .background(PmColor.BgBase)
             .imePadding(),
     ) {
-        // Header: "Профили" + "+" icon matching android-profile.png.
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(PmSize.TopBarHeight)
-                .padding(start = gutter, end = (gutter - 8.dp).coerceAtLeast(8.dp)),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = stringResource(R.string.profiles_title),
-                style = PmType.PageTitle,
+        val showPhoneEditor = !isWide && (screenState.phoneEditing || screenState.creatingNew)
+        if (!isWide && showPhoneEditor) {
+            Row(
                 modifier = Modifier
-                    .weight(1f)
-                    .semantics { heading() },
-            )
-            PmIconButton(
-                iconRes = R.drawable.ic_pm_add,
-                contentDescription = stringResource(R.string.profile_create),
-                onClick = { creatingNew = true },
-                iconSize = 24.dp,
-            )
+                    .fillMaxWidth()
+                    .height(PmSize.TopBarHeight)
+                    .padding(start = gutter - 8.dp, end = gutter),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                PmIconButton(
+                    iconRes = R.drawable.ic_pm_back,
+                    contentDescription = stringResource(R.string.action_back),
+                    onClick = closePhoneEditor,
+                    modifier = Modifier.testTag("profile_editor_back"),
+                )
+                Text(
+                    text = stringResource(
+                        if (screenState.creatingNew) R.string.profile_create else R.string.profile_open_editor
+                    ),
+                    style = PmType.PageTitle,
+                    modifier = Modifier
+                        .weight(1f)
+                        .semantics { heading() },
+                )
+            }
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(PmSize.TopBarHeight)
+                    .padding(
+                        start = if (onBack != null) (gutter - 8.dp).coerceAtLeast(8.dp) else gutter,
+                        end = (gutter - 8.dp).coerceAtLeast(8.dp),
+                    ),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (onBack != null) {
+                    PmIconButton(
+                        iconRes = R.drawable.ic_pm_back,
+                        contentDescription = stringResource(R.string.action_back),
+                        onClick = onBack,
+                        modifier = Modifier.testTag("profile_list_back"),
+                    )
+                    Spacer(modifier = Modifier.width(PmSpace.s2))
+                }
+                Text(
+                    text = stringResource(R.string.profiles_title),
+                    style = PmType.PageTitle,
+                    modifier = Modifier
+                        .weight(1f)
+                        .semantics { heading() },
+                )
+                PmIconButton(
+                    iconRes = R.drawable.ic_pm_add,
+                    contentDescription = stringResource(R.string.profile_create),
+                    onClick = startCreate,
+                    iconSize = 24.dp,
+                    modifier = Modifier.testTag("profile_add"),
+                )
+            }
         }
 
-        if (uiState.profiles.isEmpty() && !creatingNew) {
+        if (uiState.profiles.isEmpty() && !screenState.creatingNew) {
             Column(
                 modifier = Modifier
                     .weight(1f)
@@ -159,7 +258,6 @@ fun ProfilesScreen(
                     .padding(horizontal = gutter, vertical = PmSpace.s3),
                 horizontalArrangement = Arrangement.spacedBy(PmSpace.s5),
             ) {
-                // Left pane: profile list.
                 Column(
                     modifier = Modifier
                         .weight(0.38f)
@@ -167,41 +265,53 @@ fun ProfilesScreen(
                 ) {
                     uiState.profiles.forEachIndexed { idx, p ->
                         val isRunning = uiState.isSessionActive && uiState.snapshot.profileId == p.id
-                        val selected = !creatingNew && p.id == selectedEditId
+                        val isActive = p.id == uiState.activeProfileId
+                        val selected = !screenState.creatingNew && p.id == screenState.selectedEditId
                         ProfileListRow(
                             profile = p,
                             selected = selected,
+                            isActive = isActive,
                             isRunning = isRunning,
+                            showChevron = false,
                             onClick = {
-                                creatingNew = false
-                                selectedEditId = p.id
+                                screenState.creatingNew = false
+                                screenState.selectedEditId = p.id
+                                callbacks.onLoadProfileDetail(p.id)
                             },
                         )
-                        if (idx < uiState.profiles.lastIndex) PmHairlineDivider()
+                        if (idx < uiState.profiles.lastIndex) PmHairlineDivider(color = PmColor.LineSubtle)
                     }
                 }
-                // Right pane: editor.
                 Column(
                     modifier = Modifier
                         .weight(0.62f)
                         .verticalScroll(rememberScrollState())
                         .padding(bottom = PmSpace.s7),
                 ) {
+                    val draftKey = if (screenState.creatingNew) NEW_PROFILE_KEY else screenState.selectedEditId
+                    val draft = remember(draftKey) {
+                        screenState.draftStore.getOrPut(draftKey) { ProfileEditorDraft() }
+                    }
                     ProfileEditorBody(
                         uiState = uiState,
-                        selectedId = selectedEditId,
-                        creatingNew = creatingNew,
-                        showSelectorDropdown = false,
-                        onSelectEditId = {
-                            creatingNew = false
-                            selectedEditId = it
+                        selectedId = screenState.selectedEditId,
+                        creatingNew = screenState.creatingNew,
+                        showCancelButton = true,
+                        draft = draft,
+                        onCancelCreate = cancelCreate,
+                        onDeleted = { id ->
+                            screenState.draftStore.remove(id)
+                            screenState.creatingNew = false
                         },
-                        onCancelCreate = { creatingNew = false },
+                        onSavedNew = {
+                            screenState.draftStore.remove(NEW_PROFILE_KEY)
+                            screenState.creatingNew = false
+                        },
                         callbacks = callbacks,
                     )
                 }
             }
-        } else {
+        } else if (showPhoneEditor) {
             Column(
                 modifier = Modifier
                     .weight(1f)
@@ -210,18 +320,63 @@ fun ProfilesScreen(
                     .padding(horizontal = gutter)
                     .padding(top = PmSpace.s3, bottom = PmSpace.s7),
             ) {
+                val draftKey = if (screenState.creatingNew) NEW_PROFILE_KEY else screenState.selectedEditId
+                val draft = remember(draftKey) {
+                    screenState.draftStore.getOrPut(draftKey) { ProfileEditorDraft() }
+                }
                 ProfileEditorBody(
                     uiState = uiState,
-                    selectedId = selectedEditId,
-                    creatingNew = creatingNew,
-                    showSelectorDropdown = true,
-                    onSelectEditId = {
-                        creatingNew = false
-                        selectedEditId = it
+                    selectedId = screenState.selectedEditId,
+                    creatingNew = screenState.creatingNew,
+                    showCancelButton = false,
+                    draft = draft,
+                    onCancelCreate = closePhoneEditor,
+                    onDeleted = { id ->
+                        screenState.draftStore.remove(id)
+                        screenState.creatingNew = false
+                        screenState.phoneEditing = false
                     },
-                    onCancelCreate = { creatingNew = false },
+                    onSavedNew = {
+                        screenState.draftStore.remove(NEW_PROFILE_KEY)
+                        screenState.creatingNew = false
+                        screenState.phoneEditing = false
+                    },
                     callbacks = callbacks,
                 )
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentPadding = PaddingValues(
+                    start = gutter,
+                    end = gutter,
+                    top = PmSpace.s3,
+                    bottom = PmSpace.s7,
+                ),
+                verticalArrangement = Arrangement.spacedBy(PmSpace.s1),
+            ) {
+                itemsIndexed(uiState.profiles, key = { _, p -> p.id }) { idx, p ->
+                    val isRunning = uiState.isSessionActive && uiState.snapshot.profileId == p.id
+                    val isActive = p.id == uiState.activeProfileId
+                    ProfileListRow(
+                        profile = p,
+                        selected = p.id == screenState.selectedEditId,
+                        isActive = isActive,
+                        isRunning = isRunning,
+                        showChevron = true,
+                        onClick = {
+                            screenState.creatingNew = false
+                            screenState.selectedEditId = p.id
+                            screenState.phoneEditing = true
+                            callbacks.onLoadProfileDetail(p.id)
+                        },
+                    )
+                    if (idx < uiState.profiles.lastIndex) {
+                        PmHairlineDivider(color = PmColor.LineSubtle)
+                    }
+                }
             }
         }
     }
@@ -231,7 +386,9 @@ fun ProfilesScreen(
 private fun ProfileListRow(
     profile: ProfileMetaUi,
     selected: Boolean,
+    isActive: Boolean,
     isRunning: Boolean,
+    showChevron: Boolean,
     onClick: () -> Unit,
 ) {
     val shape = RoundedCornerShape(PmRadius.Md)
@@ -253,17 +410,50 @@ private fun ProfileListRow(
         PmStatusDot(kind = if (isRunning) DotKind.OK else DotKind.UNKNOWN, size = 6.dp)
         Spacer(modifier = Modifier.width(PmSpace.s3))
         Column(modifier = Modifier.weight(1f)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(PmSpace.s2),
+            ) {
+                Text(
+                    text = profile.name,
+                    style = PmType.Body.copy(color = if (selected) PmColor.AccentBase else PmColor.TextPrimary),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                if (isActive) {
+                    PmMonoBadge(
+                        text = stringResource(R.string.routes_profile_active_badge),
+                        color = PmColor.AccentBase,
+                    )
+                }
+                if (isRunning) {
+                    PmMonoBadge(
+                        text = stringResource(R.string.routes_profile_running_badge),
+                        color = PmColor.StatusOk,
+                    )
+                }
+            }
             Text(
-                text = profile.name,
-                style = PmType.Body.copy(color = if (selected) PmColor.AccentBase else PmColor.TextPrimary),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = "${serversLabel(profile.serverCount)} · ${balanceModeLabel(profile.balanceMode)}",
+                text = buildString {
+                    append(serversLabel(profile.serverCount))
+                    if (profile.balanceMode != "single") {
+                        append(" · ")
+                        append(balanceModeLabel(profile.balanceMode))
+                    }
+                },
                 style = PmType.CaptionSmall,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (showChevron) {
+            Spacer(modifier = Modifier.width(PmSpace.s2))
+            PmIcon(
+                resId = R.drawable.ic_pm_right,
+                contentDescription = null,
+                tint = PmColor.TextSecondary,
+                size = 18.dp,
             )
         }
     }
@@ -275,9 +465,11 @@ private fun ProfileEditorBody(
     uiState: ClientUiState,
     selectedId: String,
     creatingNew: Boolean,
-    showSelectorDropdown: Boolean,
-    onSelectEditId: (String) -> Unit,
+    showCancelButton: Boolean,
+    draft: ProfileEditorDraft,
     onCancelCreate: () -> Unit,
+    onDeleted: (String) -> Unit,
+    onSavedNew: () -> Unit,
     callbacks: ProfilesScreenCallbacks,
 ) {
     val meta = uiState.profiles.firstOrNull { it.id == selectedId }
@@ -292,33 +484,6 @@ private fun ProfileEditorBody(
     val sourceServerNames = loadedDetail?.serverNames?.ifEmpty { null } ?: meta?.serverNames ?: emptyList()
     val sourceRuleSetIds = loadedDetail?.ruleSetIds ?: meta?.ruleSetIds ?: emptyList()
 
-    var nameDraft by remember(selectedId, creatingNew) {
-        mutableStateOf(if (creatingNew) "" else sourceName)
-    }
-    var nameEdited by remember(selectedId, creatingNew) { mutableStateOf(false) }
-    var balanceMode by remember(selectedId, creatingNew) {
-        mutableStateOf(if (creatingNew) "single" else sourceBalanceMode)
-    }
-    var balanceEdited by remember(selectedId, creatingNew) { mutableStateOf(false) }
-    var activeCount by remember(selectedId, creatingNew) {
-        mutableIntStateOf(if (creatingNew) 0 else sourceActiveCount)
-    }
-    var activeCountEdited by remember(selectedId, creatingNew) { mutableStateOf(false) }
-    var failover by remember(selectedId, creatingNew) {
-        mutableStateOf(if (creatingNew) true else sourceFailover)
-    }
-    var failoverEdited by remember(selectedId, creatingNew) { mutableStateOf(false) }
-    var serverIds by remember(selectedId, creatingNew) {
-        mutableStateOf(if (creatingNew) emptyList() else sourceServerIds)
-    }
-    var serverNames by remember(selectedId, creatingNew) {
-        mutableStateOf(if (creatingNew) emptyList() else sourceServerNames)
-    }
-    var serversEdited by remember(selectedId, creatingNew) { mutableStateOf(false) }
-    var ruleSetIds by remember(selectedId, creatingNew) {
-        mutableStateOf(if (creatingNew) emptyList() else sourceRuleSetIds)
-    }
-    var ruleSetEdited by remember(selectedId, creatingNew) { mutableStateOf(false) }
     var showAddServerMenu by remember(selectedId, creatingNew) { mutableStateOf(false) }
     var confirmingDelete by remember(selectedId, creatingNew) { mutableStateOf(false) }
 
@@ -326,15 +491,28 @@ private fun ProfileEditorBody(
     // has not edited so manual edits and an explicit empty server draft survive.
     LaunchedEffect(selectedId, creatingNew, loadedDetail, meta) {
         if (creatingNew) return@LaunchedEffect
-        if (!nameEdited) nameDraft = sourceName
-        if (!balanceEdited) balanceMode = sourceBalanceMode
-        if (!activeCountEdited) activeCount = sourceActiveCount
-        if (!failoverEdited) failover = sourceFailover
-        if (!serversEdited) {
-            serverIds = sourceServerIds
-            serverNames = sourceServerNames
+        val matchesLoaded = loadedDetail != null &&
+            draft.name == loadedDetail.name &&
+            draft.balanceMode == loadedDetail.balanceMode &&
+            draft.activeCount == loadedDetail.activeCount &&
+            draft.failover == loadedDetail.failover &&
+            draft.serverIds == loadedDetail.serverIds &&
+            draft.serverNames == loadedDetail.serverNames
+        if (matchesLoaded) {
+            draft.nameEdited = false
+            draft.balanceEdited = false
+            draft.activeCountEdited = false
+            draft.failoverEdited = false
+            draft.serversEdited = false
         }
-        if (!ruleSetEdited) ruleSetIds = sourceRuleSetIds
+        if (!draft.nameEdited) draft.name = sourceName
+        if (!draft.balanceEdited) draft.balanceMode = sourceBalanceMode
+        if (!draft.activeCountEdited) draft.activeCount = sourceActiveCount
+        if (!draft.failoverEdited) draft.failover = sourceFailover
+        if (!draft.serversEdited) {
+            draft.serverIds = sourceServerIds
+            draft.serverNames = sourceServerNames
+        }
     }
 
     LaunchedEffect(confirmingDelete) {
@@ -344,15 +522,14 @@ private fun ProfileEditorBody(
         }
     }
 
-    if (showSelectorDropdown && !creatingNew && uiState.profiles.isNotEmpty()) {
-        PmDropdownField(
-            label = stringResource(R.string.profile_editing_label),
-            selectedText = meta?.name ?: uiState.profiles.first().name,
-            options = uiState.profiles.map { it.name },
-            onSelect = { idx -> onSelectEditId(uiState.profiles[idx].id) },
+    val isDirty = !creatingNew && (
+        draft.name != sourceName ||
+            draft.balanceMode != sourceBalanceMode ||
+            draft.activeCount != sourceActiveCount ||
+            draft.failover != sourceFailover ||
+            draft.serverIds != sourceServerIds ||
+            draft.serverNames != sourceServerNames
         )
-        Spacer(modifier = Modifier.height(PmSpace.s3))
-    }
 
     // Profile name input + quick Duplicate / Delete / Set active row.
     Text(
@@ -361,12 +538,13 @@ private fun ProfileEditorBody(
     )
     Spacer(modifier = Modifier.height(PmSpace.s2))
     PmTextInput(
-        value = nameDraft,
+        value = draft.name,
         onValueChange = {
-            nameEdited = true
-            nameDraft = it
+            draft.nameEdited = true
+            draft.name = it
         },
         placeholder = stringResource(R.string.profile_name_placeholder),
+        modifier = Modifier.testTag("profile_name_input"),
     )
 
     if (!creatingNew && meta != null) {
@@ -388,6 +566,7 @@ private fun ProfileEditorBody(
                         label = stringResource(R.string.action_delete),
                         onClick = {
                             confirmingDelete = false
+                            onDeleted(meta.id)
                             callbacks.onDeleteProfile(meta.id)
                         },
                     )
@@ -431,27 +610,27 @@ private fun ProfileEditorBody(
     val balanceLabels = balanceModes.map { balanceModeLabel(it) }
     PmDropdownField(
         label = stringResource(R.string.profile_distribution),
-        selectedText = balanceModeLabel(balanceMode),
+        selectedText = balanceModeLabel(draft.balanceMode),
         options = balanceLabels,
         onSelect = { idx ->
-            balanceEdited = true
-            balanceMode = balanceModes[idx]
+            draft.balanceEdited = true
+            draft.balanceMode = balanceModes[idx]
         },
     )
 
-    if (balanceMode != "single" && serverNames.size > 1) {
+    if (draft.balanceMode != "single" && draft.serverNames.size > 1) {
         Spacer(modifier = Modifier.height(PmSpace.s4))
-        val countOptions = listOf(0) + (1..serverNames.size).toList()
+        val countOptions = listOf(0) + (1..draft.serverNames.size).toList()
         val countLabels = countOptions.map { c ->
             if (c == 0) stringResource(R.string.profile_active_all) else c.toString()
         }
         PmDropdownField(
             label = stringResource(R.string.profile_active_count),
-            selectedText = if (activeCount <= 0) stringResource(R.string.profile_active_all) else activeCount.toString(),
+            selectedText = if (draft.activeCount <= 0) stringResource(R.string.profile_active_all) else draft.activeCount.toString(),
             options = countLabels,
             onSelect = { idx ->
-                activeCountEdited = true
-                activeCount = countOptions[idx]
+                draft.activeCountEdited = true
+                draft.activeCount = countOptions[idx]
             },
         )
     }
@@ -460,10 +639,10 @@ private fun ProfileEditorBody(
     PmToggleRow(
         title = stringResource(R.string.profile_failover),
         caption = stringResource(R.string.profile_failover_caption),
-        checked = failover,
+        checked = draft.failover,
         onCheckedChange = {
-            failoverEdited = true
-            failover = it
+            draft.failoverEdited = true
+            draft.failover = it
         },
     )
 
@@ -479,7 +658,7 @@ private fun ProfileEditorBody(
             style = PmType.Section,
             modifier = Modifier.weight(1f),
         )
-        val availableServers = uiState.serversLibrary.filter { srv -> srv.id !in serverIds }
+        val availableServers = uiState.serversLibrary.filter { srv -> srv.id !in draft.serverIds }
         Box {
             PmIconButton(
                 iconRes = R.drawable.ic_pm_add,
@@ -504,10 +683,10 @@ private fun ProfileEditorBody(
                         text = { Text(text = srv.name, style = PmType.Body) },
                         onClick = {
                             showAddServerMenu = false
-                            if (srv.id !in serverIds) {
-                                serversEdited = true
-                                serverIds = serverIds + srv.id
-                                serverNames = serverNames + srv.name
+                            if (srv.id !in draft.serverIds) {
+                                draft.serversEdited = true
+                                draft.serverIds = draft.serverIds + srv.id
+                                draft.serverNames = draft.serverNames + srv.name
                             }
                         },
                     )
@@ -533,7 +712,7 @@ private fun ProfileEditorBody(
 
     Spacer(modifier = Modifier.height(PmSpace.s2))
 
-    if (serverNames.isEmpty()) {
+    if (draft.serverNames.isEmpty()) {
         PmHairlineDivider()
         Text(
             text = stringResource(R.string.profile_no_servers),
@@ -541,79 +720,77 @@ private fun ProfileEditorBody(
             modifier = Modifier.padding(vertical = PmSpace.s4),
         )
     } else {
-        serverNames.forEachIndexed { idx, srvName ->
+        draft.serverNames.forEachIndexed { idx, srvName ->
             PmHairlineDivider()
             ProfileServerOrderRow(
                 name = srvName,
                 canMoveUp = idx > 0,
-                canMoveDown = idx < serverNames.lastIndex,
+                canMoveDown = idx < draft.serverNames.lastIndex,
                 canRemove = true,
                 onMoveUp = {
-                    serversEdited = true
-                    val newNames = serverNames.toMutableList()
+                    draft.serversEdited = true
+                    val newNames = draft.serverNames.toMutableList()
                     val n = newNames.removeAt(idx)
                     newNames.add(idx - 1, n)
-                    serverNames = newNames
-                    if (idx < serverIds.size && idx - 1 >= 0) {
-                        val newIds = serverIds.toMutableList()
+                    draft.serverNames = newNames
+                    if (idx < draft.serverIds.size && idx - 1 >= 0) {
+                        val newIds = draft.serverIds.toMutableList()
                         val idItem = newIds.removeAt(idx)
                         newIds.add(idx - 1, idItem)
-                        serverIds = newIds
+                        draft.serverIds = newIds
                     }
                 },
                 onMoveDown = {
-                    serversEdited = true
-                    val newNames = serverNames.toMutableList()
+                    draft.serversEdited = true
+                    val newNames = draft.serverNames.toMutableList()
                     val n = newNames.removeAt(idx)
                     newNames.add(idx + 1, n)
-                    serverNames = newNames
-                    if (idx < serverIds.size && idx + 1 < serverIds.size) {
-                        val newIds = serverIds.toMutableList()
+                    draft.serverNames = newNames
+                    if (idx < draft.serverIds.size && idx + 1 < draft.serverIds.size) {
+                        val newIds = draft.serverIds.toMutableList()
                         val idItem = newIds.removeAt(idx)
                         newIds.add(idx + 1, idItem)
-                        serverIds = newIds
+                        draft.serverIds = newIds
                     }
                 },
                 onRemove = {
-                    serversEdited = true
-                    serverNames = serverNames.filterIndexed { i, _ -> i != idx }
-                    if (idx < serverIds.size) {
-                        serverIds = serverIds.filterIndexed { i, _ -> i != idx }
+                    draft.serversEdited = true
+                    draft.serverNames = draft.serverNames.filterIndexed { i, _ -> i != idx }
+                    if (idx < draft.serverIds.size) {
+                        draft.serverIds = draft.serverIds.filterIndexed { i, _ -> i != idx }
                     }
                 },
             )
         }
     }
 
-    Spacer(modifier = Modifier.height(PmSpace.s5))
-
-    // Routing selector matching android-profile.png ("Маршрутизация: Личные правила v"),
-    // preserving multi-set order losslessly unless explicitly changed (F02).
-    val primaryRuleSetId = ruleSetIds.firstOrNull() ?: ""
-    val ruleSetOptions = listOf("" to stringResource(R.string.profile_personal_rules)) +
-        uiState.ruleSets.map { it.id to it.name }
-    val selectedRsLabel = if (ruleSetIds.size > 1) {
-        val names = ruleSetIds.map { id -> uiState.ruleSets.firstOrNull { it.id == id }?.name ?: id }
-        names.joinToString(", ")
-    } else {
-        ruleSetOptions.firstOrNull { it.first == primaryRuleSetId }?.second
-            ?: stringResource(R.string.profile_personal_rules)
-    }
-    PmDropdownField(
-        label = stringResource(R.string.profile_routing_label),
-        selectedText = selectedRsLabel,
-        options = ruleSetOptions.map { it.second },
-        onSelect = { idx ->
-            val picked = ruleSetOptions[idx].first
-            ruleSetEdited = true
-            ruleSetIds = if (picked.isEmpty()) {
-                emptyList()
-            } else {
-                listOf(picked) + ruleSetIds.filter { it != picked }
-            }
-        },
-    )
+    // Routing is not duplicated in Profiles: one read-only summary + one transition
+    // to the dedicated routing screen for this profile (personal rules / ready sets).
     if (!creatingNew && selectedId.isNotEmpty()) {
+        Spacer(modifier = Modifier.height(PmSpace.s5))
+        val links = loadedDetail?.ruleSetLinks.orEmpty()
+        val activeSetNames = buildList {
+            links.filter { it.enabled }.forEach { link ->
+                add(uiState.ruleSets.firstOrNull { it.id == link.ruleSetId }?.name ?: link.ruleSetId)
+            }
+            val linkedIds = links.map { it.ruleSetId }.toSet()
+            sourceRuleSetIds.filter { it !in linkedIds }.forEach { id ->
+                add(uiState.ruleSets.firstOrNull { it.id == id }?.name ?: id)
+            }
+        }.filter { it.isNotBlank() }.distinct()
+        Text(
+            text = stringResource(R.string.profile_routing_label),
+            style = PmType.Section,
+        )
+        Spacer(modifier = Modifier.height(PmSpace.s1))
+        Text(
+            text = if (activeSetNames.isEmpty()) {
+                stringResource(R.string.profile_personal_rules)
+            } else {
+                stringResource(R.string.routes_profile_routing_summary, activeSetNames.joinToString(", "))
+            },
+            style = PmType.BodySmall.copy(color = PmColor.TextSecondary),
+        )
         Spacer(modifier = Modifier.height(PmSpace.s2))
         PmGhostButton(
             label = stringResource(R.string.profile_open_routes_editor),
@@ -639,13 +816,22 @@ private fun ProfileEditorBody(
         )
     }
 
+    if (isDirty) {
+        Spacer(modifier = Modifier.height(PmSpace.s3))
+        Text(
+            text = stringResource(R.string.routes_profile_unsaved),
+            style = PmType.Caption.copy(color = PmColor.AccentBase),
+            modifier = Modifier.testTag("profile_unsaved_marker"),
+        )
+    }
+
     Spacer(modifier = Modifier.height(PmSpace.s5))
 
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(PmSpace.s3),
     ) {
-        if (creatingNew) {
+        if (creatingNew && showCancelButton) {
             PmSecondaryButton(
                 label = stringResource(R.string.action_cancel),
                 onClick = onCancelCreate,
@@ -653,32 +839,29 @@ private fun ProfileEditorBody(
         }
         PmPrimaryButton(
             label = stringResource(R.string.action_save),
-            enabled = nameDraft.trim().isNotEmpty() && (serverIds.isNotEmpty() || serverNames.isNotEmpty()),
-            fillWidth = !creatingNew,
-            modifier = if (creatingNew) Modifier.weight(1f) else Modifier,
+            enabled = draft.name.trim().isNotEmpty() &&
+                (draft.serverIds.isNotEmpty() || draft.serverNames.isNotEmpty()),
+            fillWidth = !(creatingNew && showCancelButton),
+            modifier = (if (creatingNew && showCancelButton) Modifier.weight(1f) else Modifier)
+                .testTag("profile_save"),
             onClick = {
-                val preservedRuleSetIds = if (ruleSetEdited || creatingNew) {
-                    ruleSetIds
-                } else {
-                    loadedDetail?.ruleSetIds ?: meta?.ruleSetIds ?: ruleSetIds
-                }
                 val detail = ProfileDetailUi(
                     id = if (creatingNew) "" else selectedId,
-                    name = nameDraft.trim(),
+                    name = draft.name.trim(),
                     revision = if (creatingNew) 0L else (loadedDetail?.revision ?: 0L),
                     subscriptionId = if (creatingNew) "" else (loadedDetail?.subscriptionId ?: meta?.subscriptionId ?: ""),
-                    serverIds = serverIds,
-                    serverNames = serverNames,
-                    balanceMode = balanceMode,
-                    activeCount = activeCount,
-                    failover = failover,
-                    ruleSetIds = preservedRuleSetIds,
-                    routing = loadedDetail?.routing ?: dev.protom.client.state.RoutingConfigUi(),
+                    serverIds = draft.serverIds,
+                    serverNames = draft.serverNames,
+                    balanceMode = draft.balanceMode,
+                    activeCount = draft.activeCount,
+                    failover = draft.failover,
+                    ruleSetIds = sourceRuleSetIds,
+                    routing = loadedDetail?.routing ?: RoutingConfigUi(),
                     allowExternalListen = if (creatingNew) false else (loadedDetail?.allowExternalListen ?: meta?.allowExternalListen ?: false),
                     hasAuth = if (creatingNew) false else (loadedDetail?.hasAuth ?: meta?.hasAuth ?: false),
                 )
                 callbacks.onSaveProfileDetail(detail)
-                if (creatingNew) onCancelCreate()
+                if (creatingNew) onSavedNew()
             },
         )
     }

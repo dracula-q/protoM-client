@@ -29,6 +29,20 @@ fun localizedErrorReason(code: String, fallback: String): String = when (code.up
     else -> fallback.ifEmpty { stringResource(R.string.state_failed_fallback) }
 }
 
+/** Sanitizes and localizes diagnostic error text for safe display (no URLs/keys/links). */
+@Composable
+fun localizedDiagError(raw: String): String {
+    val clean = Formatters.sanitizeText(raw).trim()
+    return when {
+        clean.isEmpty() -> ""
+        clean.contains("Controller unavailable", ignoreCase = true) ||
+            clean.contains("Service unavailable", ignoreCase = true) ||
+            clean.contains("controller is nil", ignoreCase = true) ->
+            stringResource(R.string.diag_service_unavailable)
+        else -> UiFormat.redactUrls(clean)
+    }
+}
+
 @Composable
 fun serversLabel(count: Int): String = pluralStringResource(R.plurals.servers_count, count, count)
 

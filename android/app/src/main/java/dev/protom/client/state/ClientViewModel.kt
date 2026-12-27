@@ -13,6 +13,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.util.Arrays
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Localizable toast copy provider so Android uses R.string.* with a
@@ -59,11 +60,17 @@ interface ToastStrings {
     fun routingPendingReconnect(): String = "Saved · reconnect to apply"
     fun throneIndexUpdated(country: String): String = "Updated route catalog ($country)"
     fun ruleSetDuplicated(): String = "Rule set copied for editing"
+    fun mtuSaved(): String = "MTU saved · applies on next connect"
+    fun mtuInvalid(): String = "MTU must be from 576 to 65535"
+    fun mtuSaveFailed(): String = "Could not save MTU"
 
     companion object {
         val Default: ToastStrings = object : ToastStrings {}
     }
 }
+
+private const val DIAGNOSE_TOTAL_STAGES = 10
+private const val DIAGNOSE_MAX_STAGES = 60
 
 /**
  * Unidirectional UI state store for protoM Android.
@@ -126,6 +133,11 @@ class ClientStateController(
     private var lastObservedSessionId: Long = 0L
     private var toastJob: Job? = null
     private var diagnoseJob: Job? = null
+    private val diagnoseGeneration = AtomicLong(0L)
+    private val profileDetailGeneration = AtomicLong(0L)
+    private val ruleSetRefreshGeneration = AtomicLong(0L)
+    private val routingPreviewGeneration = AtomicLong(0L)
+    private val routeEvalGeneration = AtomicLong(0L)
     private var updateNoticeJob: Job? = null
     private val notifiedUpdateVersions = mutableSetOf<String>()
     private var autoConnectAttempted: Boolean = false
@@ -176,6 +188,7 @@ class ClientStateController(
     }
 
     fun refreshAll() {
+        val ruleSetGen = ruleSetRefreshGeneration.incrementAndGet()
         scope.launch {
             val profiles = withContext(ioDispatcher) { runCatching { gateway.listProfiles() }.getOrDefault(emptyList()) }
             val servers = withContext(ioDispatcher) { runCatching { gateway.listServers() }.getOrDefault(emptyList()) }
@@ -190,10 +203,13 @@ class ClientStateController(
                 snap.profileId.isNotEmpty() && profiles.any { it.id == snap.profileId } -> snap.profileId
                 else -> profiles.firstOrNull()?.id
             }
+            val rulesProfileId = curState.editingRoutesProfileId
+                ?.takeIf { id -> profiles.any { it.id == id } }
+                ?: initialActiveId
             val ruleSets = withContext(ioDispatcher) {
                 runCatching {
-                    if (!initialActiveId.isNullOrBlank()) {
-                        gateway.listRuleSetsForProfile(initialActiveId)
+                    if (!rulesProfileId.isNullOrBlank()) {
+                        gateway.listRuleSetsForProfile(rulesProfileId)
                     } else {
                         gateway.listRuleSets()
                     }
@@ -248,7 +264,7 @@ class ClientStateController(
                 cur.copy(
                     profiles = profiles,
                     serversLibrary = servers,
-                    ruleSets = ruleSets,
+                    ruleSets = if (ruleSetGen == ruleSetRefreshGeneration.get()) ruleSets else cur.ruleSets,
                     routingPresets = if (presets.isNotEmpty()) presets else cur.routingPresets,
                     activeProfileId = activeId,
                     snapshot = effectiveSnap,
@@ -365,6 +381,7 @@ class ClientStateController(
         _state.update { cur ->
             cur.copy(
                 activeSection = section,
+                activeMorePage = if (section == AppSection.MORE) MorePage.MENU else cur.activeMorePage,
                 fullscreenMonitorTab = null,
             )
         }
@@ -387,7 +404,9 @@ class ClientStateController(
                 if (_state.value.activeRulesTab == RulesTab.APPS && _state.value.installedApps.isEmpty()) {
                     refreshInstalledApps()
                 }
-                if (_state.value.activeRulesTab == RulesTab.SETS && _state.value.routingCatalog.isEmpty()) {
+                if ((_state.value.activeRulesTab == RulesTab.SETS || _state.value.activeRulesTab == RulesTab.DOMAINS) &&
+                    _state.value.routingCatalog.isEmpty()
+                ) {
                     searchRoutingCatalog(_state.value.routingCatalogQuery)
                 }
             }
@@ -441,7 +460,7 @@ class ClientStateController(
         val editPid = _state.value.editingRoutesProfile?.id
         when (tab) {
             RulesTab.APPS -> if (_state.value.installedApps.isEmpty()) refreshInstalledApps()
-            RulesTab.SETS -> {
+            RulesTab.SETS, RulesTab.DOMAINS -> {
                 refreshRuleSets(editPid)
                 if (_state.value.routingCatalog.isEmpty()) {
                     searchRoutingCatalog(_state.value.routingCatalogQuery)
@@ -455,7 +474,6 @@ class ClientStateController(
                     refreshRuleSets()
                 }
             }
-            RulesTab.DOMAINS -> Unit
         }
     }
 
@@ -525,6 +543,11 @@ class ClientStateController(
         if (cur.activeSection == AppSection.SERVERS && cur.activeServersTab == ServersTab.ADD) {
             clearImport()
             _state.update { it.copy(activeServersTab = ServersTab.LIBRARY) }
+            return true
+        }
+        // Profiles and Servers are nested under the More tab; Back returns to the More list.
+        if (cur.activeSection == AppSection.PROFILES || cur.activeSection == AppSection.SERVERS) {
+            selectSection(AppSection.MORE)
             return true
         }
         if (cur.activeSection != AppSection.OVERVIEW) {
@@ -891,10 +914,13 @@ class ClientStateController(
     }
 
     fun loadProfileDetail(profileId: String) {
+        val generation = profileDetailGeneration.incrementAndGet()
         scope.launch {
             val detail = withContext(ioDispatcher) { runCatching { gateway.getProfileDetail(profileId) }.getOrNull() }
             if (detail != null) {
-                _state.update { it.copy(editingProfileDetail = detail) }
+                _state.update { cur ->
+                    if (generation == profileDetailGeneration.get()) cur.copy(editingProfileDetail = detail) else cur
+                }
             }
         }
     }
@@ -939,13 +965,16 @@ class ClientStateController(
 
     fun refreshRuleSets(profileId: String? = null) {
         val targetPid = profileId ?: _state.value.editingRoutesProfile?.id.orEmpty()
+        val generation = ruleSetRefreshGeneration.incrementAndGet()
         scope.launch {
             val sets = withContext(ioDispatcher) {
                 runCatching {
                     if (targetPid.isNotBlank()) gateway.listRuleSetsForProfile(targetPid) else gateway.listRuleSets()
                 }.getOrDefault(emptyList())
             }
-            _state.update { it.copy(ruleSets = sets) }
+            _state.update { cur ->
+                if (generation == ruleSetRefreshGeneration.get()) cur.copy(ruleSets = sets) else cur
+            }
         }
     }
 
@@ -1086,12 +1115,15 @@ class ClientStateController(
 
     fun previewProfileRoutingChanges(profileId: String, routing: RoutingConfigUi) {
         if (profileId.isBlank()) return
+        val generation = routingPreviewGeneration.incrementAndGet()
         scope.launch {
             val preview = withContext(ioDispatcher) {
                 runCatching { gateway.previewProfileRoutingChanges(profileId, routing) }.getOrNull()
             }
             if (preview != null) {
-                _state.update { it.copy(routingPolicyPreview = preview) }
+                _state.update { cur ->
+                    if (generation == routingPreviewGeneration.get()) cur.copy(routingPolicyPreview = preview) else cur
+                }
             }
         }
     }
@@ -1324,6 +1356,7 @@ class ClientStateController(
                 refreshRuleSets()
                 showToast(toastStrings.ruleSetUpdated())
             } else {
+                refreshRuleSets()
                 showToast(res.error.ifEmpty { "Failed to update rule set" })
             }
         }
@@ -1391,6 +1424,7 @@ class ClientStateController(
     }
 
     fun evaluateRoute(profileId: String, host: String, network: String = "tcp", app: String = "") {
+        val generation = routeEvalGeneration.incrementAndGet()
         val cleanHost = host.trim()
         if (cleanHost.isEmpty()) {
             _state.update { it.copy(lastRouteEval = null) }
@@ -1400,7 +1434,9 @@ class ClientStateController(
             val res = withContext(ioDispatcher) {
                 runCatching { gateway.evaluateRoute(profileId, network, cleanHost, app) }.getOrNull()
             }
-            _state.update { it.copy(lastRouteEval = res) }
+            _state.update { cur ->
+                if (generation == routeEvalGeneration.get()) cur.copy(lastRouteEval = res) else cur
+            }
         }
     }
 
@@ -1411,6 +1447,7 @@ class ClientStateController(
         network: String = "tcp",
         app: String = "",
     ) {
+        val generation = routeEvalGeneration.incrementAndGet()
         val cleanHost = host.trim()
         if (cleanHost.isEmpty()) {
             _state.update { it.copy(lastRouteEval = null, lastActiveRouteEval = null) }
@@ -1427,7 +1464,13 @@ class ClientStateController(
             } else {
                 null
             }
-            _state.update { it.copy(lastRouteEval = draftRes, lastActiveRouteEval = activeRes) }
+            _state.update { cur ->
+                if (generation == routeEvalGeneration.get()) {
+                    cur.copy(lastRouteEval = draftRes, lastActiveRouteEval = activeRes)
+                } else {
+                    cur
+                }
+            }
         }
     }
 
@@ -1610,6 +1653,40 @@ class ClientStateController(
                 showToast(toastStrings.splitTunnelSaved())
             } else {
                 showToast(Formatters.sanitizeText(res.exceptionOrNull()?.message).ifEmpty { "Invalid split tunnel rules" })
+            }
+        }
+    }
+
+    fun setMtu(value: Int) {
+        if (!MtuRules.isValid(value)) {
+            showToast(toastStrings.mtuInvalid())
+            return
+        }
+        val previous = _state.value.settings.mtu
+        if (value == previous) return
+        _state.update { cur ->
+            cur.copy(settings = cur.settings.copy(mtu = value))
+        }
+        scope.launch {
+            val res = withContext(ioDispatcher) {
+                runCatching {
+                    gateway.updateSettingsPatch(JSONObject().put("mtu", value).toString())
+                }
+            }
+            if (res.isSuccess) {
+                showToast(toastStrings.mtuSaved())
+            } else {
+                _state.update { cur ->
+                    if (cur.settings.mtu == value) {
+                        cur.copy(settings = cur.settings.copy(mtu = previous))
+                    } else {
+                        cur
+                    }
+                }
+                showToast(
+                    Formatters.sanitizeText(res.exceptionOrNull()?.message)
+                        .ifEmpty { toastStrings.mtuSaveFailed() }
+                )
             }
         }
     }
@@ -2027,6 +2104,7 @@ class ClientStateController(
         onSetWideSplitPanels = ::setWideSplitPanels,
         onRetryStorage = ::retrySecureStorage,
         onInstallUpdateNotice = ::installUpdateFromNotice,
+        onSetMtu = ::setMtu,
     )
 
     // --- Profile & Server Import ---
@@ -2373,31 +2451,44 @@ class ClientStateController(
         }
         val profile = _state.value.activeProfile ?: return
         val serverIndex = diag.selectedServerIndex.coerceIn(0, (profile.serverCount - 1).coerceAtLeast(0))
+        val generation = diagnoseGeneration.incrementAndGet()
+        diagnoseJob?.cancel()
 
         _state.update { cur ->
             cur.copy(
                 diagnosticsState = cur.diagnosticsState.copy(
                     diagnoseRunning = true,
+                    diagnoseCancelling = false,
                     diagnoseStep = 0,
-                    diagnoseTotal = 6,
-                    diagnoseStepLabel = "starting",
+                    diagnoseTotal = DIAGNOSE_TOTAL_STAGES,
+                    diagnoseStepLabel = "",
+                    diagnoseReport = "",
+                    diagnoseStages = emptyList(),
+                    diagnoseResult = null,
                     diagnoseCancelled = false,
                     diagnosePassed = null,
                 ),
             )
         }
 
-        diagnoseJob?.cancel()
         diagnoseJob = scope.launch {
             val res = withContext(ioDispatcher) {
                 runCatching {
                     gateway.diagnose(profile.id, serverIndex) { step, total, label ->
+                        if (generation != diagnoseGeneration.get()) return@diagnose
+                        val clean = Formatters.sanitizeText(label).trim()
+                        if (clean.isEmpty()) return@diagnose
                         _state.update { cur ->
+                            if (generation != diagnoseGeneration.get()) return@update cur
+                            val safeTotal = if (total > 0) total else cur.diagnosticsState.diagnoseTotal
+                            val safeStep = step.coerceIn(0, safeTotal.coerceAtLeast(0))
+                            val stages = (cur.diagnosticsState.diagnoseStages + clean).takeLast(DIAGNOSE_MAX_STAGES)
                             cur.copy(
                                 diagnosticsState = cur.diagnosticsState.copy(
-                                    diagnoseStep = step,
-                                    diagnoseTotal = total,
-                                    diagnoseStepLabel = label,
+                                    diagnoseStep = safeStep,
+                                    diagnoseTotal = safeTotal,
+                                    diagnoseStepLabel = clean,
+                                    diagnoseStages = stages,
                                 )
                             )
                         }
@@ -2405,15 +2496,18 @@ class ClientStateController(
                 }.getOrElse {
                     DiagnoseResultUi(
                         serverIndex = serverIndex,
-                        serverName = profile.serverNames.getOrElse(serverIndex) { "server-${serverIndex + 1}" },
+                        serverName = Formatters.sanitizeText(
+                            profile.serverNames.getOrElse(serverIndex) { "server-${serverIndex + 1}" }
+                        ),
                         connected = false,
                         handshakeMs = 0L,
                         throughputMibS = 0.0,
                         report = "",
-                        error = Formatters.sanitizeText(it.message),
+                        error = Formatters.sanitizeText(it.message).ifEmpty { "diagnostics failed" },
                     )
                 }
             }
+            if (generation != diagnoseGeneration.get()) return@launch
 
             val curSnap = _state.value.snapshot
             val reportText = buildSanitizedReport(
@@ -2423,14 +2517,17 @@ class ClientStateController(
                 res = res,
             )
             _state.update { cur ->
+                if (generation != diagnoseGeneration.get()) return@update cur
                 cur.copy(
                     diagnosticsState = cur.diagnosticsState.copy(
                         diagnoseRunning = false,
+                        diagnoseCancelling = false,
                         diagnoseStep = if (res.cancelled) cur.diagnosticsState.diagnoseStep else cur.diagnosticsState.diagnoseTotal,
                         diagnoseStepLabel = if (res.cancelled) "cancelled" else "done",
                         diagnoseReport = reportText,
                         diagnosePassed = if (res.cancelled) null else res.connected,
                         diagnoseCancelled = res.cancelled,
+                        diagnoseResult = res,
                     )
                 )
             }
@@ -2439,6 +2536,16 @@ class ClientStateController(
     }
 
     fun cancelDiagnose() {
+        val wasRunning = _state.value.diagnosticsState.diagnoseRunning
+        if (wasRunning) {
+            _state.update { cur ->
+                if (cur.diagnosticsState.diagnoseRunning && !cur.diagnosticsState.diagnoseCancelling) {
+                    cur.copy(diagnosticsState = cur.diagnosticsState.copy(diagnoseCancelling = true))
+                } else {
+                    cur
+                }
+            }
+        }
         scope.launch(ioDispatcher) {
             runCatching { gateway.cancelDiagnose() }
         }

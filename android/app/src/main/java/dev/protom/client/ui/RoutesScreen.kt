@@ -79,6 +79,11 @@ import dev.protom.client.state.RulesTab
 import dev.protom.client.state.SplitTunnelMode
 import dev.protom.client.state.SplitTunnelUi
 import java.util.Locale
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.testTag
 
 data class RoutesScreenCallbacks(
     val onSelectTab: (RulesTab) -> Unit,
@@ -477,10 +482,10 @@ object RouteRuleEditorLogic {
         )
     }
 }
-
 /**
- * Routing Rules, Reusable Rule Sets, and Per-App Split Tunneling screen
- * matching design-handoff/light/layout/android-routes.png and android-apps.png (F03 & F05).
+ * Android Routing screen: personal rules, combined Domains & Sets tab, and per-app split tunnel.
+ * Keeps personal rules distinct from ready rule sets and clearly labels where matches and
+ * unmatched traffic go.
  */
 @Composable
 fun RoutesScreen(
@@ -488,33 +493,54 @@ fun RoutesScreen(
     callbacks: RoutesScreenCallbacks,
     gutter: Dp = PmSpace.s5,
     modifier: Modifier = Modifier,
+    state: RoutesScreenState? = null,
 ) {
-    val tabs = listOf(RulesTab.RULES, RulesTab.DOMAINS, RulesTab.SETS, RulesTab.APPS)
+    val screenState = state ?: remember { RoutesScreenState() }
+    val tabs = listOf(RulesTab.RULES, RulesTab.DOMAINS, RulesTab.APPS)
     val tabLabels = listOf(
-        stringResource(R.string.routes_tab_rules),
-        stringResource(R.string.routes_tab_domains),
-        stringResource(R.string.routes_tab_sets),
+        stringResource(R.string.routes_tab_rules_personal),
+        stringResource(R.string.routes_tab_lists),
         stringResource(R.string.routes_tab_apps),
     )
-
-    var showNewRuleEditor by remember { mutableStateOf(false) }
-    var showNewSetEditor by remember { mutableStateOf(false) }
+    val combinedTab = uiState.activeRulesTab == RulesTab.DOMAINS || uiState.activeRulesTab == RulesTab.SETS
+    val selectedTabIndex = when (uiState.activeRulesTab) {
+        RulesTab.RULES -> 0
+        RulesTab.DOMAINS, RulesTab.SETS -> 1
+        RulesTab.APPS -> 2
+    }
 
     LaunchedEffect(uiState.pendingRouteDraft) {
-        if (uiState.pendingRouteDraft != null) {
-            showNewRuleEditor = true
+        val draft = uiState.pendingRouteDraft
+        if (draft != null) {
+            screenState.newRuleDraft.applyPending(draft)
+            screenState.showNewRuleEditor = true
+            screenState.addRequestKey++
         }
+    }
+    LaunchedEffect(uiState.settings.splitTunnel) {
+        val persisted = uiState.settings.splitTunnel
+        val d = screenState.domainsDraft
+        if (d != null && d.matches(persisted)) screenState.domainsDraft = null
+        val a = screenState.appsDraft
+        if (a != null && a.matches(persisted)) screenState.appsDraft = null
     }
 
     val density = LocalDensity.current
     val imeVisible = WindowInsets.ime.getBottom(density) > 0
     val onAddClick: () -> Unit = {
-        if (uiState.activeRulesTab == RulesTab.RULES) {
-            showNewRuleEditor = !showNewRuleEditor
-        } else if (uiState.activeRulesTab == RulesTab.SETS) {
-            showNewSetEditor = !showNewSetEditor
+        when (uiState.activeRulesTab) {
+            RulesTab.RULES -> {
+                screenState.showNewRuleEditor = true
+                screenState.addRequestKey++
+            }
+            RulesTab.DOMAINS, RulesTab.SETS -> {
+                screenState.showNewSetEditor = true
+                screenState.addRequestKey++
+            }
+            RulesTab.APPS -> Unit
         }
     }
+    val showAddButton = uiState.activeRulesTab == RulesTab.RULES || combinedTab
 
     BoxWithConstraints(
         modifier = modifier
@@ -525,9 +551,7 @@ fun RoutesScreen(
         val compactHeight = maxHeight < 480.dp
         val landscape = maxWidth > maxHeight
         val compactHeader = imeVisible || (landscape && compactHeight)
-        val hideTabsForIme = imeVisible && (
-            uiState.activeRulesTab == RulesTab.APPS || uiState.activeRulesTab == RulesTab.DOMAINS
-        )
+        val hideTabsForIme = imeVisible && (uiState.activeRulesTab == RulesTab.APPS || combinedTab)
         Column(modifier = Modifier.fillMaxSize()) {
             if (!compactHeader) {
                 Row(
@@ -544,20 +568,29 @@ fun RoutesScreen(
                             .weight(1f)
                             .semantics { heading() },
                     )
-                    if (uiState.activeRulesTab == RulesTab.RULES || uiState.activeRulesTab == RulesTab.SETS) {
+                    if (showAddButton) {
                         PmIconButton(
                             iconRes = R.drawable.ic_pm_add,
                             contentDescription = stringResource(R.string.action_add),
                             onClick = onAddClick,
                             iconSize = 24.dp,
+                            modifier = Modifier.testTag("routes_header_add"),
                         )
                     }
                 }
 
                 PmUnderlineTabs(
                     tabs = tabLabels,
-                    selectedIndex = tabs.indexOf(uiState.activeRulesTab).coerceAtLeast(0),
-                    onSelect = { idx -> callbacks.onSelectTab(tabs[idx]) },
+                    selectedIndex = selectedTabIndex,
+                    onSelect = { idx ->
+                        callbacks.onSelectTab(
+                            when (idx) {
+                                0 -> RulesTab.RULES
+                                1 -> RulesTab.SETS
+                                else -> RulesTab.APPS
+                            }
+                        )
+                    },
                     modifier = Modifier.padding(horizontal = gutter),
                 )
             } else if (!hideTabsForIme) {
@@ -569,16 +602,25 @@ fun RoutesScreen(
                 ) {
                     PmUnderlineTabs(
                         tabs = tabLabels,
-                        selectedIndex = tabs.indexOf(uiState.activeRulesTab).coerceAtLeast(0),
-                        onSelect = { idx -> callbacks.onSelectTab(tabs[idx]) },
+                        selectedIndex = selectedTabIndex,
+                        onSelect = { idx ->
+                            callbacks.onSelectTab(
+                                when (idx) {
+                                    0 -> RulesTab.RULES
+                                    1 -> RulesTab.SETS
+                                    else -> RulesTab.APPS
+                                }
+                            )
+                        },
                         modifier = Modifier.weight(1f),
                     )
-                    if (uiState.activeRulesTab == RulesTab.RULES || uiState.activeRulesTab == RulesTab.SETS) {
+                    if (showAddButton) {
                         PmIconButton(
                             iconRes = R.drawable.ic_pm_add,
                             contentDescription = stringResource(R.string.action_add),
                             onClick = onAddClick,
                             iconSize = 24.dp,
+                            modifier = Modifier.testTag("routes_header_add"),
                         )
                     }
                 }
@@ -587,28 +629,33 @@ fun RoutesScreen(
             when (uiState.activeRulesTab) {
                 RulesTab.RULES -> ProfileRulesPane(
                     uiState = uiState,
-                    showNewRuleEditor = showNewRuleEditor,
+                    showNewRuleEditor = screenState.showNewRuleEditor,
+                    newRuleDraft = screenState.newRuleDraft,
+                    rulesDrafts = screenState.rulesDrafts,
+                    onRulesDraftChange = { pid, draft ->
+                        if (draft == null) screenState.rulesDrafts.remove(pid) else screenState.rulesDrafts[pid] = draft
+                    },
+                    addRequestKey = screenState.addRequestKey,
                     onDismissNewRule = {
-                        showNewRuleEditor = false
+                        screenState.showNewRuleEditor = false
                         callbacks.onConsumePendingDraft()
                     },
                     callbacks = callbacks,
                     gutter = gutter,
                     modifier = Modifier.weight(1f),
                 )
-                RulesTab.DOMAINS -> RoutesDomainsPane(
+                RulesTab.DOMAINS, RulesTab.SETS -> RoutesListsPane(
                     uiState = uiState,
                     callbacks = callbacks,
                     gutter = gutter,
                     imeVisible = imeVisible,
-                    modifier = Modifier.weight(1f),
-                )
-                RulesTab.SETS -> RuleSetsPane(
-                    uiState = uiState,
-                    showNewSetEditor = showNewSetEditor,
-                    onDismissNewSet = { showNewSetEditor = false },
-                    callbacks = callbacks,
-                    gutter = gutter,
+                    showNewSetEditor = screenState.showNewSetEditor,
+                    newSetDraft = screenState.newSetDraft,
+                    setEditDraft = screenState.ruleSetEditDraft,
+                    onDismissNewSet = { screenState.showNewSetEditor = false },
+                    addRequestKey = screenState.addRequestKey,
+                    domainsDraft = screenState.domainsDraft,
+                    onDomainsDraftChange = { screenState.domainsDraft = it },
                     modifier = Modifier.weight(1f),
                 )
                 RulesTab.APPS -> AppsSplitPane(
@@ -616,6 +663,8 @@ fun RoutesScreen(
                     callbacks = callbacks,
                     gutter = gutter,
                     imeVisible = imeVisible,
+                    appsDraft = screenState.appsDraft,
+                    onAppsDraftChange = { screenState.appsDraft = it },
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -628,90 +677,103 @@ fun RoutesScreen(
 private fun ProfileRulesPane(
     uiState: ClientUiState,
     showNewRuleEditor: Boolean,
+    newRuleDraft: NewRuleDraftHolder,
+    rulesDrafts: Map<String, RouteRulesDraft>,
+    onRulesDraftChange: (String, RouteRulesDraft?) -> Unit,
+    addRequestKey: Int,
     onDismissNewRule: () -> Unit,
     callbacks: RoutesScreenCallbacks,
     gutter: Dp,
     modifier: Modifier = Modifier,
 ) {
-    // R1/R2: Edit profile independently from active VPN session profile A.
     val selectedProfile = uiState.editingRoutesProfile ?: uiState.activeProfile ?: uiState.profiles.firstOrNull()
     val activeSessionProfile = uiState.activeSessionProfile
     val editingDiffersFromActive = activeSessionProfile != null && selectedProfile != null && activeSessionProfile.id != selectedProfile.id
     val detail = uiState.editingProfileDetail?.takeIf { it.id == selectedProfile?.id }
     val persistedRouting = detail?.routing ?: RoutingConfigUi()
+    val persistedDefault = persistedRouting.defaultAction.ifEmpty { "proxy" }
+    val profileId = selectedProfile?.id.orEmpty()
+    val storedDraft = rulesDrafts[profileId]
+    val draftRules = storedDraft?.rules ?: persistedRouting.rules
+    val draftDefaultAction = storedDraft?.defaultAction ?: persistedDefault
+    val hasUnsaved = draftRules != persistedRouting.rules || draftDefaultAction != persistedDefault
     val isRussian = RouteRuleEditorLogic.isRussianLocale(uiState.settings.language)
-    val presets = uiState.routingPresets.ifEmpty { RouteRuleEditorLogic.DEFAULT_ROUTING_PRESETS }
-    var presetMatchesOnly by remember { mutableStateOf(false) }
 
-    var draftRules by remember(detail?.id, persistedRouting.rules) {
-        mutableStateOf(persistedRouting.rules)
+    fun updateDraft(newRules: List<RouteRuleUi> = draftRules, newDefault: String = draftDefaultAction) {
+        if (profileId.isBlank()) return
+        val cleanDefault = newDefault.ifEmpty { "proxy" }
+        if (newRules == persistedRouting.rules && cleanDefault == persistedDefault) {
+            onRulesDraftChange(profileId, null)
+        } else {
+            onRulesDraftChange(profileId, RouteRulesDraft(newRules, cleanDefault))
+        }
     }
-    var draftDefaultAction by remember(detail?.id, persistedRouting.defaultAction) {
-        mutableStateOf(persistedRouting.defaultAction.ifEmpty { "proxy" })
-    }
-    val hasUnsaved = draftRules != persistedRouting.rules ||
-        draftDefaultAction != persistedRouting.defaultAction.ifEmpty { "proxy" }
 
-    var expandedRuleKey by remember(detail?.id) { mutableStateOf<String?>(null) }
-    var draggingRuleKey by remember(detail?.id) { mutableStateOf<String?>(null) }
-    var dragOffsetY by remember(detail?.id) { mutableFloatStateOf(0f) }
+    LaunchedEffect(profileId, persistedRouting.rules, persistedDefault) {
+        val current = rulesDrafts[profileId]
+        if (current != null && current.rules == persistedRouting.rules && current.defaultAction == persistedDefault) {
+            onRulesDraftChange(profileId, null)
+        }
+    }
+
+    var expandedRuleKey by remember(profileId) { mutableStateOf<String?>(null) }
+    var draggingRuleKey by remember(profileId) { mutableStateOf<String?>(null) }
+    var dragOffsetY by remember(profileId) { mutableFloatStateOf(0f) }
     var catchAllExpanded by remember { mutableStateOf(false) }
+    var conflictsExpanded by remember { mutableStateOf(false) }
+    var routeCheckExpanded by remember { mutableStateOf(false) }
     var testDomain by remember { mutableStateOf("") }
-    var showAttachSetPicker by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
+    val matcherFocusRequester = remember { FocusRequester() }
     val view = LocalView.current
     val density = LocalDensity.current
     val reducedMotion = rememberReducedMotion()
 
-    val draft = uiState.pendingRouteDraft
-    var newRuleKind by remember(draft) {
-        val raw = draft?.domain.orEmpty().trim()
-        val isCidr = raw.contains("/") || (raw.isNotEmpty() && raw.all { it.isDigit() || it == '.' || it == ':' })
-        mutableStateOf(if (isCidr) RouteMatchKind.CIDR else RouteMatchKind.SUFFIX)
+    LaunchedEffect(newRuleDraft.kind, uiState.ruleSets) {
+        if (newRuleDraft.kind == RouteMatchKind.RULESET && uiState.ruleSets.isNotEmpty() && newRuleDraft.matcher.isBlank()) {
+            newRuleDraft.matcher = uiState.ruleSets.first().id
+        }
     }
-    var newRuleMatcher by remember(draft) { mutableStateOf(draft?.domain ?: "") }
-    var newRuleAction by remember(draft) { mutableStateOf(draft?.suggestedAction ?: "direct") }
-    var newRuleStrict by remember(draft) { mutableStateOf(false) }
-    var newRuleComment by remember(draft) { mutableStateOf("") }
 
-    val serverNameToId = remember(uiState.serversLibrary) {
-        uiState.serversLibrary.associate { it.name to it.id }
+    LaunchedEffect(addRequestKey) {
+        if (addRequestKey > 0 && showNewRuleEditor) {
+            listState.scrollToItem(0)
+            withFrameNanos { }
+            runCatching { matcherFocusRequester.requestFocus() }
+        }
     }
-    val serverChoices = remember(selectedProfile, uiState.serversLibrary) {
-        val names = (selectedProfile?.serverNames ?: emptyList()) + uiState.serversLibrary.map { it.name }
-        names.filter { it.isNotBlank() }.distinct()
-    }
-    val actionPairs: List<Pair<String, String>> = listOf(
-        "proxy" to stringResource(R.string.route_default_proxy),
-        "direct" to stringResource(R.string.route_direct),
-        "block" to stringResource(R.string.route_block),
-    ) + serverChoices.map { "server:$it" to it }
 
+    val serverNames = selectedProfile?.serverNames.orEmpty().filter { it.isNotBlank() }
+    val singleServer = RoutesScreenLogic.singleServerName(serverNames)
+    val actionKeys = RoutesScreenLogic.outboundActions(serverNames)
+    val actionPairs: List<Pair<String, String>> = actionKeys.map { key ->
+        key to outboundActionLabel(key, singleServer)
+    }
     val matchKinds = RouteMatchKind.entries
     val matchKindLabels = matchKinds.map { matchKindLabel(it) }
 
-    // Keep newRuleMatcher initialized when switching new-rule match kind to RULESET.
-    LaunchedEffect(newRuleKind, uiState.ruleSets) {
-        if (newRuleKind == RouteMatchKind.RULESET && uiState.ruleSets.isNotEmpty() && newRuleMatcher.isBlank()) {
-            newRuleMatcher = uiState.ruleSets.first().id
+    LaunchedEffect(singleServer, actionKeys) {
+        if (newRuleDraft.action.startsWith("server:") && newRuleDraft.action !in actionKeys) {
+            newRuleDraft.action = "proxy"
+            newRuleDraft.strict = false
         }
     }
 
     // Re-evaluate live route check & conflict preview against UNSAVED draft order (R1/R2).
-    LaunchedEffect(selectedProfile?.id, draftRules, draftDefaultAction) {
-        val pid = selectedProfile?.id ?: return@LaunchedEffect
-        callbacks.onPreviewProfileRouting(
-            pid,
-            RoutingConfigUi(rules = draftRules, defaultAction = draftDefaultAction),
-        )
+    LaunchedEffect(profileId, draftRules, draftDefaultAction) {
+        if (profileId.isNotBlank()) {
+            callbacks.onPreviewProfileRouting(
+                profileId,
+                RoutingConfigUi(rules = draftRules, defaultAction = draftDefaultAction),
+            )
+        }
     }
 
-    LaunchedEffect(selectedProfile?.id, draftRules, draftDefaultAction, testDomain) {
-        val pid = selectedProfile?.id ?: return@LaunchedEffect
+    LaunchedEffect(profileId, draftRules, draftDefaultAction, testDomain) {
         val q = testDomain.trim()
-        if (q.isNotEmpty()) {
+        if (profileId.isNotBlank() && q.isNotEmpty()) {
             callbacks.onEvaluateDraftRoute(
-                pid,
+                profileId,
                 RoutingConfigUi(rules = draftRules, defaultAction = draftDefaultAction),
                 q,
             )
@@ -734,6 +796,7 @@ private fun ProfileRulesPane(
             RoutingApplyStatus.PENDING_APPLY
         else -> detail?.routingStatus ?: uiState.routingApplyStatus
     }
+    val badge = RoutesScreenLogic.statusBadge(hasUnsaved, effectiveStatus)
 
     if (uiState.profiles.isEmpty()) {
         Box(modifier = modifier.fillMaxWidth().padding(gutter)) {
@@ -741,9 +804,6 @@ private fun ProfileRulesPane(
         }
         return
     }
-
-    val defaultServerLabel = selectedProfile?.serverNames?.firstOrNull()
-        ?: stringResource(R.string.route_default_proxy)
 
     Column(modifier = modifier.fillMaxWidth()) {
         if (hasUnsaved) {
@@ -762,26 +822,24 @@ private fun ProfileRulesPane(
                 )
                 PmGhostButton(
                     label = stringResource(R.string.routes_discard_changes),
-                    onClick = {
-                        draftRules = persistedRouting.rules
-                        draftDefaultAction = persistedRouting.defaultAction.ifEmpty { "proxy" }
-                    },
+                    onClick = { onRulesDraftChange(profileId, null) },
                 )
                 PmPrimaryButton(
                     label = stringResource(R.string.action_save),
+                    modifier = Modifier.testTag("routes_save_banner"),
                     onClick = {
-                        val pid = selectedProfile?.id ?: return@PmPrimaryButton
-                        callbacks.onSaveProfileRouting(
-                            pid,
-                            RoutingConfigUi(rules = draftRules, defaultAction = draftDefaultAction),
-                        )
+                        if (profileId.isNotBlank()) {
+                            callbacks.onSaveProfileRouting(
+                                profileId,
+                                RoutingConfigUi(rules = draftRules, defaultAction = draftDefaultAction),
+                            )
+                        }
                     },
                 )
             }
             PmHairlineDivider()
         }
 
-        // LazyColumn handles 100+ rules smoothly with stable keys (F03).
         LazyColumn(
             state = listState,
             modifier = Modifier
@@ -795,42 +853,175 @@ private fun ProfileRulesPane(
             ),
             verticalArrangement = Arrangement.spacedBy(PmSpace.s4),
         ) {
+            if (showNewRuleEditor) {
+                item(key = "header-new-rule") {
+                    PmPanelCard(backgroundColor = PmColor.SurfaceS2, borderColor = PmColor.AccentEdge) {
+                        Text(
+                            text = stringResource(R.string.routes_add_rule_title),
+                            style = PmType.SectionSmall,
+                        )
+                        Spacer(modifier = Modifier.height(PmSpace.s3))
+                        PmSearchableDropdownField(
+                            label = stringResource(R.string.routes_match_type_label),
+                            selectedText = matchKindLabel(newRuleDraft.kind),
+                            options = matchKindLabels,
+                            searchPlaceholder = stringResource(R.string.routes_search_match_placeholder),
+                            onSelect = { idx -> newRuleDraft.kind = matchKinds[idx] },
+                        )
+                        Spacer(modifier = Modifier.height(PmSpace.s3))
+                        if (newRuleDraft.kind == RouteMatchKind.RULESET && uiState.ruleSets.isNotEmpty()) {
+                            val rsOptions = uiState.ruleSets.map { it.id to it.name }
+                            val selectedRs = rsOptions.firstOrNull { it.first == newRuleDraft.matcher }?.second
+                                ?: rsOptions.first().second
+                            PmSearchableDropdownField(
+                                label = stringResource(R.string.route_match_ruleset),
+                                selectedText = selectedRs,
+                                options = rsOptions.map { it.second },
+                                searchPlaceholder = stringResource(R.string.routes_search_target_placeholder),
+                                onSelect = { idx -> newRuleDraft.matcher = rsOptions[idx].first },
+                            )
+                        } else {
+                            PmTextInput(
+                                value = newRuleDraft.matcher,
+                                onValueChange = { newRuleDraft.matcher = it },
+                                placeholder = stringResource(R.string.routes_matcher_placeholder),
+                                mono = true,
+                                modifier = Modifier
+                                    .focusRequester(matcherFocusRequester)
+                                    .testTag("routes_new_rule_matcher"),
+                            )
+                            if (newRuleDraft.kind == RouteMatchKind.SUFFIX || newRuleDraft.kind == RouteMatchKind.EXACT) {
+                                Spacer(modifier = Modifier.height(PmSpace.s2))
+                                Text(
+                                    text = stringResource(R.string.routes_zone_chips_label),
+                                    style = PmType.CaptionSmall,
+                                )
+                                Spacer(modifier = Modifier.height(PmSpace.s1))
+                                FlowRow(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(PmSpace.s2),
+                                    verticalArrangement = Arrangement.spacedBy(PmSpace.s2),
+                                ) {
+                                    RouteRuleEditorLogic.QUICK_DOMAIN_ZONES.forEach { zone ->
+                                        val cleanZone = zone.trimStart('.')
+                                        val isZoneSelected = newRuleDraft.kind == RouteMatchKind.SUFFIX &&
+                                            newRuleDraft.matcher.trim().trimStart('.').equals(cleanZone, ignoreCase = true)
+                                        PmSelectableChip(
+                                            label = zone,
+                                            selected = isZoneSelected,
+                                            mono = true,
+                                            onClick = {
+                                                newRuleDraft.kind = RouteMatchKind.SUFFIX
+                                                newRuleDraft.matcher = zone
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(PmSpace.s3))
+                        val selectedActionLabel = actionPairs.firstOrNull { it.first == newRuleDraft.action }?.second
+                            ?: outboundActionLabel(newRuleDraft.action, singleServer)
+                        PmSearchableDropdownField(
+                            label = stringResource(R.string.routes_target_label),
+                            selectedText = selectedActionLabel,
+                            options = actionPairs.map { it.second },
+                            searchPlaceholder = stringResource(R.string.routes_search_target_placeholder),
+                            onSelect = { idx -> newRuleDraft.action = actionPairs[idx].first },
+                        )
+                        Spacer(modifier = Modifier.height(PmSpace.s3))
+                        PmTextInput(
+                            value = newRuleDraft.comment,
+                            onValueChange = { newRuleDraft.comment = it },
+                            placeholder = stringResource(R.string.routes_comment_placeholder),
+                        )
+                        if (newRuleDraft.action.startsWith("server:")) {
+                            Spacer(modifier = Modifier.height(PmSpace.s2))
+                            PmToggleRow(
+                                title = stringResource(R.string.routes_strict_label),
+                                checked = newRuleDraft.strict,
+                                onCheckedChange = { newRuleDraft.strict = it },
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(PmSpace.s4))
+                        Row(horizontalArrangement = Arrangement.spacedBy(PmSpace.s3)) {
+                            PmPrimaryButton(
+                                label = stringResource(R.string.action_add),
+                                enabled = newRuleDraft.matcher.trim().isNotEmpty(),
+                                onClick = {
+                                    val targetSrvName = newRuleDraft.action.removePrefix("server:")
+                                    val resolvedServerId = if (newRuleDraft.action.startsWith("server:")) {
+                                        uiState.serversLibrary.firstOrNull { it.name == targetSrvName }?.id.orEmpty()
+                                    } else {
+                                        ""
+                                    }
+                                    val newRule = RouteRuleEditorLogic.buildRule(
+                                        id = "rule-${System.currentTimeMillis()}",
+                                        kind = newRuleDraft.kind,
+                                        value = newRuleDraft.matcher,
+                                        action = newRuleDraft.action,
+                                        enabled = true,
+                                        strict = newRuleDraft.strict && newRuleDraft.action.startsWith("server:"),
+                                        serverId = resolvedServerId,
+                                        comment = newRuleDraft.comment,
+                                    )
+                                    updateDraft(newRules = listOf(newRule) + draftRules)
+                                    newRuleDraft.reset()
+                                    onDismissNewRule()
+                                },
+                            )
+                            PmSecondaryButton(
+                                label = stringResource(R.string.action_cancel),
+                                onClick = {
+                                    newRuleDraft.reset()
+                                    onDismissNewRule()
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+
             item(key = "header-profile-selector") {
-                PmPanelCard {
+                PmPanelCard(padding = PmSpace.s4) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(PmSpace.s2),
                     ) {
-                        Text(
-                            text = stringResource(R.string.routes_editing_profile_title),
-                            style = PmType.SectionSmall,
-                            modifier = Modifier.weight(1f),
+                        Box(modifier = Modifier.weight(1f)) {
+                            PmDropdownField(
+                                label = stringResource(R.string.routes_profile_label),
+                                selectedText = selectedProfile?.name ?: "",
+                                options = uiState.profiles.map { it.name },
+                                onSelect = { idx -> callbacks.onSelectProfile(uiState.profiles[idx].id) },
+                            )
+                        }
+                        val statusBadgeText = when (badge) {
+                            RoutesScreenLogic.StatusBadge.UNSAVED -> stringResource(R.string.routes_status_unsaved)
+                            RoutesScreenLogic.StatusBadge.ACTIVE -> stringResource(R.string.routes_status_active)
+                            RoutesScreenLogic.StatusBadge.PENDING_APPLY -> stringResource(R.string.routes_status_pending)
+                            RoutesScreenLogic.StatusBadge.SAVED -> stringResource(R.string.routes_status_saved)
+                        }
+                        val statusBadgeColor = when (badge) {
+                            RoutesScreenLogic.StatusBadge.UNSAVED -> PmColor.LevelWarn
+                            RoutesScreenLogic.StatusBadge.ACTIVE -> PmColor.LevelInfo
+                            RoutesScreenLogic.StatusBadge.PENDING_APPLY -> PmColor.LevelWarn
+                            RoutesScreenLogic.StatusBadge.SAVED -> PmColor.TextSecondary
+                        }
+                        PmMonoBadge(
+                            text = statusBadgeText,
+                            color = statusBadgeColor,
+                            modifier = Modifier.testTag("routes_status_badge"),
                         )
-                        val statusBadgeText = when (effectiveStatus) {
-                            RoutingApplyStatus.ACTIVE -> stringResource(R.string.routes_status_active)
-                            RoutingApplyStatus.PENDING_APPLY -> stringResource(R.string.routes_status_pending)
-                            RoutingApplyStatus.SAVED -> stringResource(R.string.routes_status_saved)
-                        }
-                        val statusBadgeColor = when (effectiveStatus) {
-                            RoutingApplyStatus.ACTIVE -> PmColor.LevelInfo
-                            RoutingApplyStatus.PENDING_APPLY -> PmColor.LevelWarn
-                            RoutingApplyStatus.SAVED -> PmColor.TextSecondary
-                        }
-                        PmMonoBadge(text = statusBadgeText, color = statusBadgeColor)
                     }
-                    Spacer(modifier = Modifier.height(PmSpace.s3))
-                    PmDropdownField(
-                        label = stringResource(R.string.routes_profile_label),
-                        selectedText = selectedProfile?.name ?: "",
-                        options = uiState.profiles.map { it.name },
-                        onSelect = { idx -> callbacks.onSelectProfile(uiState.profiles[idx].id) },
-                    )
                     if (activeSessionProfile != null) {
                         Spacer(modifier = Modifier.height(PmSpace.s2))
                         Text(
                             text = stringResource(R.string.routes_active_session_label, activeSessionProfile.name),
                             style = PmType.Caption.copy(color = PmColor.AccentBase),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                     if (editingDiffersFromActive) {
@@ -861,283 +1052,88 @@ private fun ProfileRulesPane(
                 }
             }
 
-            // R1: Pre-save conflicts banner (local OS-exclusion/KillSwitch + backend preview conflicts).
             if (localConflicts.isNotEmpty() || backendConflicts.isNotEmpty()) {
                 item(key = "header-routing-conflicts") {
+                    val conflictCount = localConflicts.size + backendConflicts.size
                     PmPanelCard(
                         backgroundColor = PmColor.SurfaceS2,
                         borderColor = PmColor.LevelWarn,
                         padding = PmSpace.s4,
+                        modifier = Modifier.clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = { conflictsExpanded = !conflictsExpanded },
+                        ),
                     ) {
-                        Text(
-                            text = stringResource(R.string.routes_conflicts_title),
-                            style = PmType.SectionSmall.copy(color = PmColor.LevelWarn),
-                        )
-                        Spacer(modifier = Modifier.height(PmSpace.s2))
-                        localConflicts.forEach { c ->
-                            val text = when (c.code) {
-                                "os_excluded_vs_server_pin" -> stringResource(R.string.routes_conflict_os_excluded)
-                                "kill_switch_vs_direct" -> stringResource(R.string.routes_conflict_kill_switch_direct)
-                                else -> c.message
-                            }
-                            if (text.isNotBlank()) {
-                                Text(
-                                    text = "• $text",
-                                    style = PmType.Caption.copy(color = PmColor.TextPrimary),
-                                )
-                                Spacer(modifier = Modifier.height(PmSpace.s1))
-                            }
-                        }
-                        backendConflicts.forEach { c ->
-                            val msg = c.localizedMessage(isRussian)
-                            if (msg.isNotBlank()) {
-                                Text(
-                                    text = "• $msg",
-                                    style = PmType.Caption.copy(
-                                        color = if (c.severity == "error") PmColor.LevelError else PmColor.TextPrimary,
-                                    ),
-                                )
-                                Spacer(modifier = Modifier.height(PmSpace.s1))
-                            }
-                        }
-                    }
-                }
-            }
-
-            // R1: Attached add-on routing layers (toggleable per profile without mutating other profiles).
-            if (selectedProfile != null) {
-                item(key = "header-routing-layers") {
-                    val layers = detail?.routingLayers.orEmpty()
-                    PmPanelCard {
-                        Text(
-                            text = stringResource(R.string.routes_layers_title),
-                            style = PmType.SectionSmall,
-                        )
-                        Spacer(modifier = Modifier.height(PmSpace.s2))
-                        if (layers.isEmpty()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
                             Text(
-                                text = stringResource(R.string.routes_layers_empty),
-                                style = PmType.Caption,
+                                text = stringResource(R.string.routes_conflicts_title),
+                                style = PmType.SectionSmall.copy(color = PmColor.LevelWarn),
+                                modifier = Modifier.weight(1f),
                             )
-                        } else {
-                            layers.forEachIndexed { idx, layer ->
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = PmSpace.s2),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = layer.name.ifBlank { layer.presetId.ifBlank { layer.id } },
-                                            style = PmType.Body,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                        val layerMeta = if (layer.catchAllMode == "override" && layer.defaultRouteAction.isNotBlank()) {
-                                            stringResource(
-                                                R.string.routes_layer_override_catch_all,
-                                                routeActionLabel(layer.defaultRouteAction),
-                                            )
-                                        } else {
-                                            stringResource(R.string.routes_layer_matches_only)
-                                        }
-                                        Text(text = layerMeta, style = PmType.CaptionSmall)
-                                    }
-                                    PmToggle(
-                                        checked = layer.enabled,
-                                        onCheckedChange = { next ->
-                                            callbacks.onToggleRoutingLayer(selectedProfile.id, layer.id, next)
-                                        },
-                                    )
-                                    PmIconButton(
-                                        iconRes = R.drawable.ic_pm_delete,
-                                        contentDescription = stringResource(R.string.action_remove),
-                                        tint = PmColor.LevelError,
-                                        onClick = { callbacks.onRemoveRoutingLayer(selectedProfile.id, layer.id) },
-                                    )
+                            if (conflictCount > 0) {
+                                Text(
+                                    text = conflictCount.toString(),
+                                    style = PmType.MonoSmall.copy(color = PmColor.LevelWarn),
+                                )
+                                Spacer(modifier = Modifier.width(PmSpace.s2))
+                            }
+                            PmIcon(
+                                resId = if (conflictsExpanded) R.drawable.ic_pm_down else R.drawable.ic_pm_right,
+                                contentDescription = null,
+                                tint = PmColor.LevelWarn,
+                                size = 18.dp,
+                            )
+                        }
+                        if (conflictsExpanded) {
+                            Spacer(modifier = Modifier.height(PmSpace.s3))
+                            PmHairlineDivider()
+                            Spacer(modifier = Modifier.height(PmSpace.s3))
+                            localConflicts.forEach { c ->
+                                val text = when (c.code) {
+                                    "os_excluded_vs_server_pin" -> stringResource(R.string.routes_conflict_os_excluded)
+                                    "kill_switch_vs_direct" -> stringResource(R.string.routes_conflict_kill_switch_direct)
+                                    else -> c.message
                                 }
-                                if (idx < layers.lastIndex) PmHairlineDivider(color = PmColor.LineSubtle)
+                                if (text.isNotBlank()) {
+                                    Text(
+                                        text = "• $text",
+                                        style = PmType.Caption.copy(color = PmColor.TextPrimary),
+                                    )
+                                    Spacer(modifier = Modifier.height(PmSpace.s1))
+                                }
+                            }
+                            backendConflicts.forEach { c ->
+                                val msg = c.localizedMessage(isRussian)
+                                if (msg.isNotBlank()) {
+                                    Text(
+                                        text = "• $msg",
+                                        style = PmType.Caption.copy(
+                                            color = if (c.severity == "error") PmColor.LevelError else PmColor.TextPrimary,
+                                        ),
+                                    )
+                                    Spacer(modifier = Modifier.height(PmSpace.s1))
+                                }
                             }
                         }
                     }
                 }
             }
 
-            // 1-click Throne-style Routing Presets selector with optional matches-only layer mode.
-            if (selectedProfile != null) {
-                item(key = "header-routing-presets") {
-                    val activePreset = presets.firstOrNull { it.id == detail?.activePresetId }
+            if (draftRules.isEmpty()) {
+                item(key = "rules-empty") {
                     PmPanelCard {
                         Text(
-                            text = stringResource(R.string.routes_presets_title),
-                            style = PmType.SectionSmall,
-                        )
-                        Spacer(modifier = Modifier.height(PmSpace.s1))
-                        Text(
-                            text = activePreset?.localizedDescription(isRussian)
-                                ?: stringResource(R.string.routes_presets_caption),
+                            text = stringResource(R.string.routes_no_rules_hint),
                             style = PmType.Caption,
                         )
-                        Spacer(modifier = Modifier.height(PmSpace.s2))
-                        PmToggleRow(
-                            title = stringResource(R.string.routes_preset_matches_only_toggle),
-                            checked = presetMatchesOnly,
-                            onCheckedChange = { presetMatchesOnly = it },
-                        )
-                        Spacer(modifier = Modifier.height(PmSpace.s2))
-                        FlowRow(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(PmSpace.s2),
-                            verticalArrangement = Arrangement.spacedBy(PmSpace.s2),
-                        ) {
-                            presets.forEach { preset ->
-                                val isActive = detail?.activePresetId == preset.id ||
-                                    detail?.routingLayers?.any { it.presetId == preset.id && it.enabled } == true
-                                PmSelectableChip(
-                                    label = preset.localizedName(isRussian),
-                                    selected = isActive,
-                                    onClick = {
-                                        callbacks.onApplyRoutingLayer(
-                                            selectedProfile.id,
-                                            preset.id,
-                                            presetMatchesOnly,
-                                            "",
-                                        )
-                                    },
-                                )
-                            }
-                        }
                     }
                 }
             }
 
-            if (showNewRuleEditor) {
-                item(key = "header-new-rule") {
-                    PmPanelCard(backgroundColor = PmColor.SurfaceS2, borderColor = PmColor.AccentEdge) {
-                        Text(
-                            text = stringResource(R.string.routes_add_rule_title),
-                            style = PmType.SectionSmall,
-                        )
-                        Spacer(modifier = Modifier.height(PmSpace.s3))
-                        PmSearchableDropdownField(
-                            label = stringResource(R.string.routes_match_type_label),
-                            selectedText = matchKindLabel(newRuleKind),
-                            options = matchKindLabels,
-                            searchPlaceholder = stringResource(R.string.routes_search_match_placeholder),
-                            onSelect = { idx -> newRuleKind = matchKinds[idx] },
-                        )
-                        Spacer(modifier = Modifier.height(PmSpace.s3))
-                        if (newRuleKind == RouteMatchKind.RULESET && uiState.ruleSets.isNotEmpty()) {
-                            val rsOptions = uiState.ruleSets.map { it.id to it.name }
-                            val selectedRs = rsOptions.firstOrNull { it.first == newRuleMatcher }?.second
-                                ?: rsOptions.first().second
-                            PmSearchableDropdownField(
-                                label = stringResource(R.string.route_match_ruleset),
-                                selectedText = selectedRs,
-                                options = rsOptions.map { it.second },
-                                searchPlaceholder = stringResource(R.string.routes_search_target_placeholder),
-                                onSelect = { idx -> newRuleMatcher = rsOptions[idx].first },
-                            )
-                        } else {
-                            PmTextInput(
-                                value = newRuleMatcher,
-                                onValueChange = { newRuleMatcher = it },
-                                placeholder = stringResource(R.string.routes_matcher_placeholder),
-                                mono = true,
-                            )
-                            if (newRuleKind == RouteMatchKind.SUFFIX || newRuleKind == RouteMatchKind.EXACT) {
-                                Spacer(modifier = Modifier.height(PmSpace.s2))
-                                Text(
-                                    text = stringResource(R.string.routes_zone_chips_label),
-                                    style = PmType.CaptionSmall,
-                                )
-                                Spacer(modifier = Modifier.height(PmSpace.s1))
-                                FlowRow(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(PmSpace.s2),
-                                    verticalArrangement = Arrangement.spacedBy(PmSpace.s2),
-                                ) {
-                                    RouteRuleEditorLogic.QUICK_DOMAIN_ZONES.forEach { zone ->
-                                        val cleanZone = zone.trimStart('.')
-                                        val isZoneSelected = newRuleKind == RouteMatchKind.SUFFIX &&
-                                            newRuleMatcher.trim().trimStart('.').equals(cleanZone, ignoreCase = true)
-                                        PmSelectableChip(
-                                            label = zone,
-                                            selected = isZoneSelected,
-                                            mono = true,
-                                            onClick = {
-                                                newRuleKind = RouteMatchKind.SUFFIX
-                                                newRuleMatcher = zone
-                                            },
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                        Spacer(modifier = Modifier.height(PmSpace.s3))
-                        val selectedActionLabel = actionPairs.firstOrNull { it.first == newRuleAction }?.second
-                            ?: newRuleAction
-                        PmSearchableDropdownField(
-                            label = stringResource(R.string.routes_target_label),
-                            selectedText = selectedActionLabel,
-                            options = actionPairs.map { it.second },
-                            searchPlaceholder = stringResource(R.string.routes_search_target_placeholder),
-                            onSelect = { idx -> newRuleAction = actionPairs[idx].first },
-                        )
-                        Spacer(modifier = Modifier.height(PmSpace.s3))
-                        PmTextInput(
-                            value = newRuleComment,
-                            onValueChange = { newRuleComment = it },
-                            placeholder = stringResource(R.string.routes_comment_placeholder),
-                        )
-                        if (newRuleAction.startsWith("server:")) {
-                            Spacer(modifier = Modifier.height(PmSpace.s2))
-                            PmToggleRow(
-                                title = stringResource(R.string.routes_strict_label),
-                                checked = newRuleStrict,
-                                onCheckedChange = { newRuleStrict = it },
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(PmSpace.s4))
-                        Row(horizontalArrangement = Arrangement.spacedBy(PmSpace.s3)) {
-                            PmPrimaryButton(
-                                label = stringResource(R.string.action_add),
-                                enabled = newRuleMatcher.trim().isNotEmpty(),
-                                onClick = {
-                                    val targetSrvName = newRuleAction.removePrefix("server:")
-                                    val resolvedServerId = if (newRuleAction.startsWith("server:")) {
-                                        serverNameToId[targetSrvName].orEmpty()
-                                    } else {
-                                        ""
-                                    }
-                                    val newRule = RouteRuleEditorLogic.buildRule(
-                                        id = "rule-${System.currentTimeMillis()}",
-                                        kind = newRuleKind,
-                                        value = newRuleMatcher,
-                                        action = newRuleAction,
-                                        enabled = true,
-                                        strict = newRuleStrict && newRuleAction.startsWith("server:"),
-                                        serverId = resolvedServerId,
-                                        comment = newRuleComment,
-                                    )
-                                    draftRules = listOf(newRule) + draftRules
-                                    newRuleMatcher = ""
-                                    newRuleComment = ""
-                                    newRuleStrict = false
-                                    onDismissNewRule()
-                                },
-                            )
-                            PmSecondaryButton(
-                                label = stringResource(R.string.action_cancel),
-                                onClick = onDismissNewRule,
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Ordered rule cards with stable keys, smooth lifted drag-and-drop reorder, Move Up/Down, inline edit, priority & shadow hints.
             itemsIndexed(
                 items = draftRules,
                 key = { idx, rule -> rule.id.ifBlank { "rule-fallback-$idx" } },
@@ -1151,7 +1147,7 @@ private fun ProfileRulesPane(
                 val kind = RouteRuleEditorLogic.matchKindOf(rule)
                 val value = RouteRuleEditorLogic.matchValueOf(rule)
                 val title = rule.comment.ifEmpty { rule.name }.ifEmpty { value.ifEmpty { "rule-${idx + 1}" } }
-                val targetLabel = routeActionLabel(rule.action)
+                val targetLabel = outboundActionLabel(rule.action, singleServer)
 
                 val liftScale by animateFloatAsState(
                     targetValue = if (isDragging) 1.02f else 1f,
@@ -1192,7 +1188,6 @@ private fun ProfileRulesPane(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        // Draggable 6-dot grip handle with smooth visual lift & animated neighbor displacement.
                         Box(
                             modifier = Modifier
                                 .defaultMinSize(minWidth = 36.dp, minHeight = PmSize.TouchTargetMin)
@@ -1217,11 +1212,11 @@ private fun ProfileRulesPane(
                                             val curIdx = draftRules.indexOfFirst { it.id.ifBlank { "" } == rule.id.ifBlank { "" } }
                                                 .takeIf { it >= 0 } ?: idx
                                             if (dragOffsetY <= -swapThresholdPx && curIdx > 0) {
-                                                draftRules = RouteRuleEditorLogic.moveRule(draftRules, curIdx, curIdx - 1)
+                                                updateDraft(newRules = RouteRuleEditorLogic.moveRule(draftRules, curIdx, curIdx - 1))
                                                 dragOffsetY += swapThresholdPx
                                                 view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                                             } else if (dragOffsetY >= swapThresholdPx && curIdx < draftRules.lastIndex) {
-                                                draftRules = RouteRuleEditorLogic.moveRule(draftRules, curIdx, curIdx + 1)
+                                                updateDraft(newRules = RouteRuleEditorLogic.moveRule(draftRules, curIdx, curIdx + 1))
                                                 dragOffsetY -= swapThresholdPx
                                                 view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                                             }
@@ -1307,131 +1302,137 @@ private fun ProfileRulesPane(
                         ) + fadeOut(animationSpec = tween(durationMillis = if (reducedMotion) 0 else 100)),
                     ) {
                         Column(modifier = Modifier.fillMaxWidth()) {
-                        Spacer(modifier = Modifier.height(PmSpace.s3))
-                        PmHairlineDivider()
-                        Spacer(modifier = Modifier.height(PmSpace.s3))
+                            Spacer(modifier = Modifier.height(PmSpace.s3))
+                            PmHairlineDivider()
+                            Spacer(modifier = Modifier.height(PmSpace.s3))
 
-                        PmToggleRow(
-                            title = stringResource(R.string.routes_enabled_label),
-                            checked = rule.enabled,
-                            onCheckedChange = { nextEnabled ->
-                                draftRules = draftRules.mapIndexed { i, r ->
-                                    if (i == idx) r.copy(enabled = nextEnabled) else r
-                                }
-                            },
-                        )
-
-                        PmSearchableDropdownField(
-                            label = stringResource(R.string.routes_match_type_label),
-                            selectedText = matchKindLabel(kind),
-                            options = matchKindLabels,
-                            searchPlaceholder = stringResource(R.string.routes_search_match_placeholder),
-                            onSelect = { kIdx ->
-                                val nextKind = matchKinds[kIdx]
-                                val rebuilt = RouteRuleEditorLogic.buildRule(
-                                    id = rule.id,
-                                    kind = nextKind,
-                                    value = value,
-                                    action = rule.action,
-                                    enabled = rule.enabled,
-                                    strict = rule.strict,
-                                    serverId = rule.serverId,
-                                    comment = rule.comment,
-                                )
-                                draftRules = draftRules.mapIndexed { i, r -> if (i == idx) rebuilt else r }
-                            },
-                        )
-                        Spacer(modifier = Modifier.height(PmSpace.s3))
-                        PmTextInput(
-                            value = value,
-                            onValueChange = { nextVal ->
-                                val rebuilt = RouteRuleEditorLogic.buildRule(
-                                    id = rule.id,
-                                    kind = kind,
-                                    value = nextVal,
-                                    action = rule.action,
-                                    enabled = rule.enabled,
-                                    strict = rule.strict,
-                                    serverId = rule.serverId,
-                                    comment = rule.comment,
-                                )
-                                draftRules = draftRules.mapIndexed { i, r -> if (i == idx) rebuilt else r }
-                            },
-                            placeholder = stringResource(R.string.routes_matcher_placeholder),
-                            mono = true,
-                        )
-                        Spacer(modifier = Modifier.height(PmSpace.s3))
-                        val selectedTargetLabel = actionPairs.firstOrNull { it.first == rule.action }?.second
-                            ?: targetLabel
-                        PmSearchableDropdownField(
-                            label = stringResource(R.string.routes_target_label),
-                            selectedText = selectedTargetLabel,
-                            options = actionPairs.map { it.second },
-                            searchPlaceholder = stringResource(R.string.routes_search_target_placeholder),
-                            onSelect = { aIdx ->
-                                val nextAction = actionPairs[aIdx].first
-                                val nextSrvId = if (nextAction.startsWith("server:")) {
-                                    serverNameToId[nextAction.removePrefix("server:")].orEmpty()
-                                } else {
-                                    ""
-                                }
-                                draftRules = draftRules.mapIndexed { i, r ->
-                                    if (i == idx) r.copy(
-                                        action = nextAction,
-                                        serverId = nextSrvId,
-                                        strict = r.strict && nextAction.startsWith("server:"),
-                                    ) else r
-                                }
-                            },
-                        )
-                        if (rule.action.startsWith("server:")) {
-                            Spacer(modifier = Modifier.height(PmSpace.s2))
                             PmToggleRow(
-                                title = stringResource(R.string.routes_strict_label),
-                                checked = rule.strict,
-                                onCheckedChange = { nextStrict ->
-                                    draftRules = draftRules.mapIndexed { i, r ->
-                                        if (i == idx) r.copy(strict = nextStrict) else r
+                                title = stringResource(R.string.routes_enabled_label),
+                                checked = rule.enabled,
+                                onCheckedChange = { nextEnabled ->
+                                    updateDraft(
+                                        newRules = draftRules.mapIndexed { i, r ->
+                                            if (i == idx) r.copy(enabled = nextEnabled) else r
+                                        }
+                                    )
+                                },
+                            )
+
+                            PmSearchableDropdownField(
+                                label = stringResource(R.string.routes_match_type_label),
+                                selectedText = matchKindLabel(kind),
+                                options = matchKindLabels,
+                                searchPlaceholder = stringResource(R.string.routes_search_match_placeholder),
+                                onSelect = { kIdx ->
+                                    val nextKind = matchKinds[kIdx]
+                                    val rebuilt = RouteRuleEditorLogic.buildRule(
+                                        id = rule.id,
+                                        kind = nextKind,
+                                        value = value,
+                                        action = rule.action,
+                                        enabled = rule.enabled,
+                                        strict = rule.strict,
+                                        serverId = rule.serverId,
+                                        comment = rule.comment,
+                                    )
+                                    updateDraft(newRules = draftRules.mapIndexed { i, r -> if (i == idx) rebuilt else r })
+                                },
+                            )
+                            Spacer(modifier = Modifier.height(PmSpace.s3))
+                            PmTextInput(
+                                value = value,
+                                onValueChange = { nextVal ->
+                                    val rebuilt = RouteRuleEditorLogic.buildRule(
+                                        id = rule.id,
+                                        kind = kind,
+                                        value = nextVal,
+                                        action = rule.action,
+                                        enabled = rule.enabled,
+                                        strict = rule.strict,
+                                        serverId = rule.serverId,
+                                        comment = rule.comment,
+                                    )
+                                    updateDraft(newRules = draftRules.mapIndexed { i, r -> if (i == idx) rebuilt else r })
+                                },
+                                placeholder = stringResource(R.string.routes_matcher_placeholder),
+                                mono = true,
+                            )
+                            Spacer(modifier = Modifier.height(PmSpace.s3))
+                            val selectedTargetLabel = actionPairs.firstOrNull { it.first == rule.action }?.second
+                                ?: targetLabel
+                            PmSearchableDropdownField(
+                                label = stringResource(R.string.routes_target_label),
+                                selectedText = selectedTargetLabel,
+                                options = actionPairs.map { it.second },
+                                searchPlaceholder = stringResource(R.string.routes_search_target_placeholder),
+                                    onSelect = { aIdx ->
+                                    val nextAction = actionPairs[aIdx].first
+                                    val nextSrvId = if (nextAction.startsWith("server:")) {
+                                        uiState.serversLibrary.firstOrNull { it.name == nextAction.removePrefix("server:") }?.id.orEmpty()
+                                    } else {
+                                        ""
                                     }
+                                    updateDraft(
+                                        newRules = draftRules.mapIndexed { i, r ->
+                                            if (i == idx) r.copy(
+                                                action = nextAction,
+                                                serverId = nextSrvId,
+                                                strict = r.strict && nextAction.startsWith("server:"),
+                                            ) else r
+                                        }
+                                    )
                                 },
                             )
-                        }
-                        Spacer(modifier = Modifier.height(PmSpace.s3))
-                        FlowRow(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(PmSpace.s2),
-                            verticalArrangement = Arrangement.spacedBy(PmSpace.s2),
-                        ) {
-                            if (idx > 0) {
-                                PmGhostButton(
-                                    label = stringResource(R.string.action_move_up),
-                                    onClick = {
-                                        draftRules = RouteRuleEditorLogic.moveRule(draftRules, idx, idx - 1)
+                            if (rule.action.startsWith("server:")) {
+                                Spacer(modifier = Modifier.height(PmSpace.s2))
+                                PmToggleRow(
+                                    title = stringResource(R.string.routes_strict_label),
+                                    checked = rule.strict,
+                                    onCheckedChange = { nextStrict ->
+                                        updateDraft(
+                                            newRules = draftRules.mapIndexed { i, r ->
+                                                if (i == idx) r.copy(strict = nextStrict) else r
+                                            }
+                                        )
                                     },
                                 )
                             }
-                            if (idx < draftRules.lastIndex) {
-                                PmGhostButton(
-                                    label = stringResource(R.string.action_move_down),
+                            Spacer(modifier = Modifier.height(PmSpace.s3))
+                            FlowRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(PmSpace.s2),
+                                verticalArrangement = Arrangement.spacedBy(PmSpace.s2),
+                            ) {
+                                if (idx > 0) {
+                                    PmGhostButton(
+                                        label = stringResource(R.string.action_move_up),
+                                        onClick = {
+                                            updateDraft(newRules = RouteRuleEditorLogic.moveRule(draftRules, idx, idx - 1))
+                                        },
+                                    )
+                                }
+                                if (idx < draftRules.lastIndex) {
+                                    PmGhostButton(
+                                        label = stringResource(R.string.action_move_down),
+                                        onClick = {
+                                            updateDraft(newRules = RouteRuleEditorLogic.moveRule(draftRules, idx, idx + 1))
+                                        },
+                                    )
+                                }
+                                PmDestructiveButton(
+                                    label = stringResource(R.string.action_delete),
                                     onClick = {
-                                        draftRules = RouteRuleEditorLogic.moveRule(draftRules, idx, idx + 1)
+                                        expandedRuleKey = null
+                                        updateDraft(newRules = draftRules.filterIndexed { i, _ -> i != idx })
                                     },
                                 )
                             }
-                            PmDestructiveButton(
-                                label = stringResource(R.string.action_delete),
-                                onClick = {
-                                    expandedRuleKey = null
-                                    draftRules = draftRules.filterIndexed { i, _ -> i != idx }
-                                },
-                            )
-                        }
                         }
                     }
                 }
             }
 
-            // Always-last editable "Remaining" ("Остальное") card (F03).
+            // Always-last editable "Other traffic" card.
             item(key = "footer-catch-all") {
                 PmPanelCard(
                     modifier = Modifier.clickable(
@@ -1453,15 +1454,12 @@ private fun ProfileRulesPane(
                         Spacer(modifier = Modifier.width(PmSpace.s4))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = stringResource(R.string.route_catch_all),
+                                text = stringResource(R.string.routes_other_traffic_title),
                                 style = PmType.SectionSmall,
                             )
                             Spacer(modifier = Modifier.height(PmSpace.s1))
                             Text(
-                                text = when (draftDefaultAction) {
-                                    "proxy" -> "${stringResource(R.string.routes_catch_all_vpn)} ($defaultServerLabel)"
-                                    else -> routeActionLabel(draftDefaultAction)
-                                },
+                                text = outboundActionLabel(draftDefaultAction, singleServer),
                                 style = PmType.BodySmall.copy(color = PmColor.TextSecondary),
                             )
                         }
@@ -1472,35 +1470,39 @@ private fun ProfileRulesPane(
                             size = 20.dp,
                         )
                     }
-                    Spacer(modifier = Modifier.height(PmSpace.s3))
-                    val quickCatchAllIndex = if (draftDefaultAction == "direct") 1 else 0
-                    PmSegmentedTrack(
-                        options = listOf(
-                            stringResource(R.string.routes_catch_all_vpn),
-                            stringResource(R.string.route_direct),
-                        ),
-                        selectedIndex = quickCatchAllIndex,
-                        onSelect = { idx ->
-                            draftDefaultAction = if (idx == 1) "direct" else "proxy"
-                        },
-                    )
                     if (catchAllExpanded) {
                         Spacer(modifier = Modifier.height(PmSpace.s3))
                         PmHairlineDivider()
                         Spacer(modifier = Modifier.height(PmSpace.s3))
-                        val catchAllOptions = listOf(
-                            "proxy" to "${stringResource(R.string.routes_catch_all_vpn)} ($defaultServerLabel)",
-                            "direct" to stringResource(R.string.route_direct),
-                            "block" to stringResource(R.string.route_block),
+                        Text(
+                            text = stringResource(R.string.routes_other_traffic_hint),
+                            style = PmType.CaptionSmall,
                         )
+                        Spacer(modifier = Modifier.height(PmSpace.s2))
+                        val quickCatchAllKeys = listOf("proxy", "direct", "block")
+                        val quickCatchAllIndex = quickCatchAllKeys.indexOf(draftDefaultAction).coerceAtLeast(0)
+                        PmSegmentedTrack(
+                            options = listOf(
+                                stringResource(R.string.routes_catch_all_vpn),
+                                stringResource(R.string.route_direct),
+                                stringResource(R.string.route_block),
+                            ),
+                            selectedIndex = quickCatchAllIndex,
+                            onSelect = { idx ->
+                                updateDraft(newDefault = quickCatchAllKeys[idx])
+                            },
+                        )
+                        Spacer(modifier = Modifier.height(PmSpace.s3))
+                        val catchAllKeys = listOf("proxy", "direct", "block")
+                        val catchAllOptions = catchAllKeys.map { key -> key to outboundActionLabel(key, singleServer) }
                         val selectedCatchAll = catchAllOptions.firstOrNull { it.first == draftDefaultAction }?.second
-                            ?: routeActionLabel(draftDefaultAction)
+                            ?: outboundActionLabel(draftDefaultAction, singleServer)
                         PmSearchableDropdownField(
                             label = stringResource(R.string.routes_catch_all_edit_hint),
                             selectedText = selectedCatchAll,
                             options = catchAllOptions.map { it.second },
                             searchPlaceholder = stringResource(R.string.routes_search_target_placeholder),
-                            onSelect = { idx -> draftDefaultAction = catchAllOptions[idx].first },
+                            onSelect = { idx -> updateDraft(newDefault = catchAllKeys[idx]) },
                         )
                         if (selectedProfile != null) {
                             Spacer(modifier = Modifier.height(PmSpace.s2))
@@ -1514,160 +1516,121 @@ private fun ProfileRulesPane(
                 }
             }
 
-            // "Import set" quick attach + Save button.
-            item(key = "footer-actions") {
-                Column(verticalArrangement = Arrangement.spacedBy(PmSpace.s3)) {
+            // Dry-run route checker evaluating UNSAVED draft order + reason (F03).
+            item(key = "footer-route-check") {
+                PmPanelCard(padding = PmSpace.s4) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(PmSpace.s3),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = PmSize.TouchTargetMin)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                role = Role.Button,
+                                onClick = { routeCheckExpanded = !routeCheckExpanded },
+                            )
+                            .testTag("routes_check_toggle"),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        PmSecondaryButton(
-                            label = stringResource(R.string.routes_import_set),
-                            iconRes = R.drawable.ic_pm_import,
-                            onClick = { showAttachSetPicker = !showAttachSetPicker },
+                        Text(
+                            text = stringResource(R.string.routes_check_title),
+                            style = PmType.Body,
                             modifier = Modifier.weight(1f),
                         )
-                        if (hasUnsaved) {
-                            PmPrimaryButton(
-                                label = stringResource(R.string.action_save),
-                                onClick = {
-                                    val pid = selectedProfile?.id ?: return@PmPrimaryButton
-                                    callbacks.onSaveProfileRouting(
-                                        pid,
-                                        RoutingConfigUi(rules = draftRules, defaultAction = draftDefaultAction),
-                                    )
-                                },
-                            )
-                        }
+                        PmIcon(
+                            resId = if (routeCheckExpanded) R.drawable.ic_pm_down else R.drawable.ic_pm_right,
+                            contentDescription = null,
+                            tint = PmColor.AccentBase,
+                            size = 18.dp,
+                        )
                     }
-
-                    if (showAttachSetPicker) {
-                        PmPanelCard(backgroundColor = PmColor.SurfaceS2) {
-                            if (uiState.ruleSets.isEmpty()) {
-                                Text(text = stringResource(R.string.rulesets_empty), style = PmType.Caption)
-                            } else {
-                                uiState.ruleSets.forEach { rs ->
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .defaultMinSize(minHeight = PmSize.TouchTargetMin)
-                                            .clickable(
-                                                interactionSource = remember { MutableInteractionSource() },
-                                                indication = null,
-                                                onClick = {
-                                                    val rsAction = rs.defaultAction.ifBlank { "direct" }
-                                                    val rule = RouteRuleUi(
-                                                        id = "rs-${rs.id}-${System.currentTimeMillis()}",
-                                                        name = rs.name,
-                                                        enabled = true,
-                                                        ruleSets = listOf(rs.id),
-                                                        action = rsAction,
-                                                    )
-                                                    draftRules = draftRules + rule
-                                                    showAttachSetPicker = false
-                                                },
-                                            ),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Text(
-                                            text = rs.name,
-                                            style = PmType.Body,
-                                            modifier = Modifier.weight(1f),
-                                        )
-                                        Text(
-                                            text = routeActionLabel(rs.defaultAction.ifBlank { "direct" }),
-                                            style = PmType.Caption,
+                    if (routeCheckExpanded) {
+                        Spacer(modifier = Modifier.height(PmSpace.s3))
+                        PmHairlineDivider()
+                        Spacer(modifier = Modifier.height(PmSpace.s3))
+                        Column(verticalArrangement = Arrangement.spacedBy(PmSpace.s3)) {
+                            Text(
+                                text = stringResource(R.string.routes_test_label),
+                                style = PmType.BodySmall.copy(color = PmColor.TextSecondary),
+                            )
+                            PmTextInput(
+                                value = testDomain,
+                                onValueChange = { next -> testDomain = next },
+                                placeholder = stringResource(R.string.split_domain_placeholder),
+                                mono = true,
+                                imeAction = ImeAction.Done,
+                                onImeAction = {
+                                    if (profileId.isNotBlank()) {
+                                        callbacks.onEvaluateDraftRoute(
+                                            profileId,
+                                            RoutingConfigUi(rules = draftRules, defaultAction = draftDefaultAction),
+                                            testDomain,
                                         )
                                     }
+                                },
+                            )
+                            val eval = uiState.lastRouteEval
+                            val activeEval = uiState.lastActiveRouteEval
+                            if (testDomain.trim().isNotEmpty() && eval != null) {
+                                val outLabel = when (eval.outbound.lowercase(Locale.ROOT)) {
+                                    "direct" -> stringResource(R.string.route_direct)
+                                    "block" -> stringResource(R.string.route_block)
+                                    "proxy" -> outboundActionLabel("proxy", singleServer)
+                                    "" -> "—"
+                                    else -> eval.outbound
+                                }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(PmSpace.s2),
+                                ) {
+                                    PmMonoBadge(
+                                        text = stringResource(R.string.routes_eval_draft_badge),
+                                        color = PmColor.AccentBase,
+                                    )
+                                    Text(
+                                        text = "${eval.rule.ifEmpty { testDomain.trim() }}  →  $outLabel",
+                                        style = PmType.SectionSmall.copy(color = PmColor.AccentBase),
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                                if (eval.insufficientData) {
+                                    Text(
+                                        text = stringResource(R.string.routes_eval_insufficient_data),
+                                        style = PmType.Caption.copy(color = PmColor.LevelWarn),
+                                    )
+                                }
+                                val explain = eval.localizedExplanation(isRussian)
+                                if (explain.isNotEmpty()) {
+                                    Text(
+                                        text = stringResource(R.string.routes_eval_reason, explain),
+                                        style = PmType.Caption,
+                                    )
                                 }
                             }
-                        }
-                    }
-                }
-            }
-
-            // Dry-run route checker evaluating UNSAVED draft order + showing reason (F03).
-            item(key = "footer-route-check") {
-                Column(verticalArrangement = Arrangement.spacedBy(PmSpace.s3)) {
-                    Text(
-                        text = stringResource(R.string.routes_test_label),
-                        style = PmType.BodySmall.copy(color = PmColor.TextSecondary),
-                    )
-                    PmTextInput(
-                        value = testDomain,
-                        onValueChange = { next -> testDomain = next },
-                        placeholder = stringResource(R.string.split_domain_placeholder),
-                        mono = true,
-                        imeAction = ImeAction.Done,
-                        onImeAction = {
-                            selectedProfile?.id?.let { pid ->
-                                callbacks.onEvaluateDraftRoute(
-                                    pid,
-                                    RoutingConfigUi(rules = draftRules, defaultAction = draftDefaultAction),
-                                    testDomain,
-                                )
+                            if (testDomain.trim().isNotEmpty() && activeEval != null) {
+                                val activeSingle = RoutesScreenLogic.singleServerName(activeSessionProfile?.serverNames.orEmpty())
+                                val activeOutLabel = when (activeEval.outbound.lowercase(Locale.ROOT)) {
+                                    "direct" -> stringResource(R.string.route_direct)
+                                    "block" -> stringResource(R.string.route_block)
+                                    "proxy" -> outboundActionLabel("proxy", activeSingle)
+                                    "" -> "—"
+                                    else -> activeEval.outbound
+                                }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(PmSpace.s2),
+                                ) {
+                                    PmMonoBadge(
+                                        text = stringResource(R.string.routes_eval_active_badge),
+                                        color = PmColor.LevelInfo,
+                                    )
+                                    Text(
+                                        text = "${activeEval.rule.ifEmpty { testDomain.trim() }}  →  $activeOutLabel",
+                                        style = PmType.BodySmall.copy(color = PmColor.LevelInfo),
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
                             }
-                        },
-                    )
-                    val eval = uiState.lastRouteEval
-                    val activeEval = uiState.lastActiveRouteEval
-                    if (testDomain.trim().isNotEmpty() && eval != null) {
-                        val outLabel = when (eval.outbound.lowercase(Locale.ROOT)) {
-                            "direct" -> stringResource(R.string.route_direct)
-                            "block" -> stringResource(R.string.route_block)
-                            "proxy" -> defaultServerLabel
-                            "" -> "—"
-                            else -> eval.outbound
-                        }
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(PmSpace.s2),
-                        ) {
-                            PmMonoBadge(
-                                text = stringResource(R.string.routes_eval_draft_badge),
-                                color = PmColor.AccentBase,
-                            )
-                            Text(
-                                text = "${eval.rule.ifEmpty { testDomain.trim() }}  →  $outLabel",
-                                style = PmType.SectionSmall.copy(color = PmColor.AccentBase),
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-                        if (eval.insufficientData) {
-                            Text(
-                                text = stringResource(R.string.routes_eval_insufficient_data),
-                                style = PmType.Caption.copy(color = PmColor.LevelWarn),
-                            )
-                        }
-                        val explain = eval.localizedExplanation(isRussian)
-                        if (explain.isNotEmpty()) {
-                            Text(
-                                text = stringResource(R.string.routes_eval_reason, explain),
-                                style = PmType.Caption,
-                            )
-                        }
-                    }
-                    if (testDomain.trim().isNotEmpty() && activeEval != null) {
-                        val activeOutLabel = when (activeEval.outbound.lowercase(Locale.ROOT)) {
-                            "direct" -> stringResource(R.string.route_direct)
-                            "block" -> stringResource(R.string.route_block)
-                            "proxy" -> activeSessionProfile?.serverNames?.firstOrNull() ?: defaultServerLabel
-                            "" -> "—"
-                            else -> activeEval.outbound
-                        }
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(PmSpace.s2),
-                        ) {
-                            PmMonoBadge(
-                                text = stringResource(R.string.routes_eval_active_badge),
-                                color = PmColor.LevelInfo,
-                            )
-                            Text(
-                                text = "${activeEval.rule.ifEmpty { testDomain.trim() }}  →  $activeOutLabel",
-                                style = PmType.BodySmall.copy(color = PmColor.LevelInfo),
-                                modifier = Modifier.weight(1f),
-                            )
                         }
                     }
                 }
@@ -1676,623 +1639,8 @@ private fun ProfileRulesPane(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun RuleSetsPane(
-    uiState: ClientUiState,
-    showNewSetEditor: Boolean,
-    onDismissNewSet: () -> Unit,
-    callbacks: RoutesScreenCallbacks,
-    gutter: Dp,
-    modifier: Modifier = Modifier,
-) {
-    var newName by remember { mutableStateOf("") }
-    var newLines by remember { mutableStateOf("") }
-    var newRemoteUrl by remember { mutableStateOf("") }
-    var editingSetId by remember { mutableStateOf<String?>(null) }
-    var editLines by remember { mutableStateOf("") }
-    var editRemoteUrl by remember { mutableStateOf("") }
-    var catalogSearch by remember { mutableStateOf(uiState.routingCatalogQuery) }
-
-    val selectedProfile = uiState.editingRoutesProfile ?: uiState.activeProfile ?: uiState.profiles.firstOrNull()
-    val detail = uiState.editingProfileDetail?.takeIf { it.id == selectedProfile?.id }
-    val linkByRuleSetId = remember(detail?.ruleSetLinks) {
-        detail?.ruleSetLinks.orEmpty().associateBy { it.ruleSetId }
-    }
-    val isRussian = RouteRuleEditorLogic.isRussianLocale(uiState.settings.language)
-    val mirrors = listOf("direct", "jsdelivr_fastly", "jsdelivr_cf")
-    val mirrorLabels = listOf(
-        stringResource(R.string.ruleset_mirror_github),
-        stringResource(R.string.ruleset_mirror_fastly),
-        stringResource(R.string.ruleset_mirror_cf),
-    )
-    val selectedMirrorIdx = mirrors.indexOf(uiState.settings.ruleSetMirror).coerceAtLeast(0)
-    val filteredSets = remember(uiState.ruleSets, catalogSearch, isRussian) {
-        val q = catalogSearch.trim().lowercase(Locale.ROOT)
-        if (q.isEmpty()) uiState.ruleSets
-        else uiState.ruleSets.filter { rs ->
-            rs.name.lowercase(Locale.ROOT).contains(q) ||
-                rs.id.lowercase(Locale.ROOT).contains(q) ||
-                rs.description.lowercase(Locale.ROOT).contains(q) ||
-                rs.localizedCoverageSummary(isRussian).lowercase(Locale.ROOT).contains(q)
-        }
-    }
-
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = gutter)
-            .padding(top = PmSpace.s5, bottom = PmSpace.s7),
-        verticalArrangement = Arrangement.spacedBy(PmSpace.s4),
-    ) {
-        // R2: Search across rule sets, Throne profiles, and GeoSite/GeoIP service groups.
-        PmTextInput(
-            value = catalogSearch,
-            onValueChange = { next ->
-                catalogSearch = next
-                callbacks.onSearchRoutingCatalog(next)
-            },
-            placeholder = stringResource(R.string.ruleset_search_placeholder),
-            leadingIcon = R.drawable.ic_pm_search,
-            imeAction = ImeAction.Search,
-        )
-
-        // R3: Two-level updater — Level 1: Throne Country Profile Index refresh.
-        PmPanelCard {
-            Text(
-                text = stringResource(R.string.ruleset_throne_index_title),
-                style = PmType.SectionSmall,
-            )
-            Spacer(modifier = Modifier.height(PmSpace.s1))
-            Text(
-                text = stringResource(R.string.ruleset_throne_index_caption),
-                style = PmType.Caption,
-            )
-            Spacer(modifier = Modifier.height(PmSpace.s3))
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(PmSpace.s2),
-                verticalArrangement = Arrangement.spacedBy(PmSpace.s2),
-            ) {
-                listOf("Russia", "Iran", "China").forEach { country ->
-                    PmOutlineButton(
-                        label = if (uiState.throneIndexSyncing) stringResource(R.string.ruleset_throne_syncing) else country,
-                        enabled = !uiState.throneIndexSyncing,
-                        onClick = { callbacks.onSyncThroneIndex(country) },
-                    )
-                }
-            }
-        }
-
-        // Remote GeoIP / GeoSite / AntiZapret mirror selector (Level 2 content updates).
-        PmPanelCard {
-            Text(
-                text = stringResource(R.string.ruleset_mirror_title),
-                style = PmType.SectionSmall,
-            )
-            Spacer(modifier = Modifier.height(PmSpace.s1))
-            Text(
-                text = stringResource(R.string.ruleset_mirror_caption),
-                style = PmType.Caption,
-            )
-            Spacer(modifier = Modifier.height(PmSpace.s3))
-            PmSegmentedTrack(
-                options = mirrorLabels,
-                selectedIndex = selectedMirrorIdx,
-                onSelect = { idx -> callbacks.onSetRuleSetMirror(mirrors[idx]) },
-            )
-        }
-
-        // R2: Searchable catalog & GeoSite/GeoIP service groups from core.
-        if (uiState.routingCatalog.isNotEmpty() && catalogSearch.isNotBlank()) {
-            PmPanelCard {
-                Text(
-                    text = stringResource(R.string.ruleset_catalog_title),
-                    style = PmType.SectionSmall,
-                )
-                Spacer(modifier = Modifier.height(PmSpace.s3))
-                uiState.routingCatalog.take(12).forEachIndexed { idx, entry ->
-                    Column(modifier = Modifier.fillMaxWidth().padding(vertical = PmSpace.s2)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(PmSpace.s2),
-                        ) {
-                            Text(
-                                text = entry.localizedName(isRussian),
-                                style = PmType.Body,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f),
-                            )
-                            if (entry.defaultAction.isNotBlank()) {
-                                PmMonoBadge(text = routeActionLabel(entry.defaultAction), color = PmColor.AccentBase)
-                            }
-                        }
-                        val desc = entry.localizedDescription(isRussian)
-                        if (desc.isNotBlank()) {
-                            Text(text = desc, style = PmType.CaptionSmall)
-                        }
-                        if (entry.dependencies.isNotEmpty()) {
-                            Text(
-                                text = stringResource(R.string.ruleset_catalog_deps, entry.dependencies.joinToString(", ")),
-                                style = PmType.MonoSmall,
-                            )
-                        }
-                        if (entry.lastError.isNotBlank()) {
-                            Text(
-                                text = UiFormat.redactUrls(entry.lastError),
-                                style = PmType.CaptionSmall.copy(color = PmColor.LevelError),
-                            )
-                        }
-                        if (selectedProfile != null) {
-                            Spacer(modifier = Modifier.height(PmSpace.s2))
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(PmSpace.s2),
-                                verticalArrangement = Arrangement.spacedBy(PmSpace.s2),
-                            ) {
-                                if (entry.kind == "preset" || entry.kind == "throne") {
-                                    PmSmallPrimaryButton(
-                                        label = stringResource(R.string.ruleset_action_attach),
-                                        onClick = { callbacks.onApplyRoutingLayer(selectedProfile.id, entry.id, true, "") },
-                                    )
-                                } else {
-                                    PmSmallPrimaryButton(
-                                        label = stringResource(R.string.ruleset_action_attach),
-                                        onClick = {
-                                            callbacks.onSetProfileRuleSetLink(
-                                                selectedProfile.id,
-                                                ProfileRuleSetLinkUi(
-                                                    ruleSetId = entry.id,
-                                                    enabled = true,
-                                                    action = entry.defaultAction.ifBlank { "direct" },
-                                                ),
-                                            )
-                                        },
-                                    )
-                                }
-                            }
-                        }
-                    }
-                    if (idx < uiState.routingCatalog.take(12).lastIndex) PmHairlineDivider(color = PmColor.LineSubtle)
-                }
-            }
-        }
-        if (showNewSetEditor) {
-            val report = remember(newName, newLines) {
-                RouteRuleEditorLogic.validateRuleSetLines("", newName.trim(), newLines)
-            }
-            PmPanelCard(backgroundColor = PmColor.SurfaceS2, borderColor = PmColor.AccentEdge) {
-                Text(text = stringResource(R.string.ruleset_create_title), style = PmType.SectionSmall)
-                Spacer(modifier = Modifier.height(PmSpace.s3))
-                PmTextInput(
-                    value = newName,
-                    onValueChange = { newName = it },
-                    placeholder = stringResource(R.string.ruleset_name_placeholder),
-                )
-                Spacer(modifier = Modifier.height(PmSpace.s3))
-                PmTextInput(
-                    value = newRemoteUrl,
-                    onValueChange = { newRemoteUrl = it },
-                    placeholder = stringResource(R.string.ruleset_remote_url_placeholder),
-                    mono = true,
-                    keyboardType = KeyboardType.Uri,
-                )
-                Spacer(modifier = Modifier.height(PmSpace.s3))
-                PmMultiLineEditor(
-                    value = newLines,
-                    onValueChange = { newLines = it },
-                    placeholder = stringResource(R.string.ruleset_entries_placeholder),
-                    minHeight = 120.dp,
-                )
-                if (report.duplicateCount > 0) {
-                    Spacer(modifier = Modifier.height(PmSpace.s2))
-                    Text(
-                        text = stringResource(R.string.ruleset_duplicates_warning, report.duplicateCount),
-                        style = PmType.Caption.copy(color = PmColor.LevelWarn),
-                    )
-                }
-                if (report.invalidLines.isNotEmpty()) {
-                    Spacer(modifier = Modifier.height(PmSpace.s1))
-                    Text(
-                        text = stringResource(R.string.ruleset_invalid_lines_warning, report.invalidLines.joinToString(", ")),
-                        style = PmType.Caption.copy(color = PmColor.LevelError),
-                    )
-                }
-                Spacer(modifier = Modifier.height(PmSpace.s3))
-                PmSecondaryButton(
-                    label = stringResource(R.string.ruleset_import_file),
-                    iconRes = R.drawable.ic_pm_folder,
-                    onClick = {
-                        callbacks.onOpenRuleSetFile { importedText ->
-                            newLines = if (newLines.isBlank()) importedText else "$newLines\n$importedText"
-                        }
-                    },
-                    fillWidth = true,
-                )
-                Spacer(modifier = Modifier.height(PmSpace.s4))
-                Row(horizontalArrangement = Arrangement.spacedBy(PmSpace.s3)) {
-                    PmPrimaryButton(
-                        label = stringResource(R.string.action_save),
-                        enabled = newName.trim().isNotEmpty() && report.invalidLines.isEmpty(),
-                        onClick = {
-                            callbacks.onSaveRuleSet(report.ruleSet.copy(remoteUrl = newRemoteUrl.trim()))
-                            newName = ""
-                            newLines = ""
-                            newRemoteUrl = ""
-                            onDismissNewSet()
-                        },
-                    )
-                    PmSecondaryButton(
-                        label = stringResource(R.string.action_cancel),
-                        onClick = onDismissNewSet,
-                    )
-                }
-            }
-        }
-
-        if (filteredSets.isEmpty()) {
-            Text(text = stringResource(R.string.rulesets_empty), style = PmType.Caption)
-            return
-        }
-
-        filteredSets.forEach { rs ->
-            val isEditing = editingSetId == rs.id
-            val totalEntries = rs.domains.size + rs.domainSuffixes.size + rs.domainKeywords.size + rs.cidrs.size
-            val remotePreview = uiState.ruleSetRemotePreview?.takeIf { it.ruleSetId == rs.id }
-            val hasRemoteSource = rs.remoteUrls.isNotEmpty() || rs.remoteUrl.isNotBlank()
-            val profileLink = linkByRuleSetId[rs.id]
-            val isAttached = profileLink != null || rs.attachmentStatus == "active" || rs.attachmentStatus == "attached_disabled"
-            val perProfileEnabled = profileLink?.enabled ?: rs.enabled
-            val statusLabel = when (rs.attachmentStatus) {
-                "active" -> stringResource(R.string.ruleset_status_active)
-                "attached_disabled" -> stringResource(R.string.ruleset_status_attached_disabled)
-                else -> stringResource(R.string.ruleset_status_not_attached)
-            }
-            val statusColor = when (rs.attachmentStatus) {
-                "active" -> PmColor.StatusOk
-                "attached_disabled" -> PmColor.LevelWarn
-                else -> PmColor.TextSecondary
-            }
-            val coverageText = rs.localizedCoverageSummary(isRussian)
-
-            PmPanelCard {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(PmSpace.s2),
-                        ) {
-                            Text(
-                                text = rs.name,
-                                style = PmType.SectionSmall,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false),
-                            )
-                            PmMonoBadge(
-                                text = statusLabel,
-                                color = statusColor,
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(PmSpace.s1))
-                        Text(
-                            text = buildString {
-                                append("$totalEntries")
-                                if (rs.builtIn) {
-                                    append(" · ")
-                                    append(stringResource(R.string.ruleset_builtin_badge))
-                                }
-                                if (rs.usedByProfiles.isNotEmpty()) {
-                                    append(" · ")
-                                    append(rs.usedByProfiles.joinToString(", "))
-                                }
-                            },
-                            style = PmType.Caption,
-                        )
-                        if (coverageText.isNotBlank()) {
-                            Spacer(modifier = Modifier.height(PmSpace.s1))
-                            Text(
-                                text = coverageText,
-                                style = PmType.CaptionSmall,
-                            )
-                        }
-                        if (rs.sourceVersion.isNotEmpty() || rs.sourceLicense.isNotEmpty()) {
-                            Spacer(modifier = Modifier.height(PmSpace.s1))
-                            Text(
-                                text = stringResource(
-                                    R.string.ruleset_remote_meta,
-                                    rs.sourceVersion.ifEmpty { "—" },
-                                    rs.sourceLicense.ifEmpty { "—" },
-                                ),
-                                style = PmType.CaptionSmall,
-                            )
-                        }
-                    }
-                    Spacer(modifier = Modifier.width(PmSpace.s2))
-                    PmToggle(
-                        checked = perProfileEnabled,
-                        onCheckedChange = { nextEnabled ->
-                            if (selectedProfile != null && isAttached) {
-                                // R1: Toggle per-profile link without mutating other profiles globally.
-                                callbacks.onSetProfileRuleSetLink(
-                                    selectedProfile.id,
-                                    ProfileRuleSetLinkUi(
-                                        ruleSetId = rs.id,
-                                        enabled = nextEnabled,
-                                        action = profileLink?.action.orEmpty().ifBlank { rs.defaultAction },
-                                    ),
-                                )
-                            } else {
-                                callbacks.onSetRuleSetEnabled(rs.id, nextEnabled)
-                            }
-                        },
-                    )
-                }
-
-                if (rs.lastError.isNotBlank()) {
-                    Spacer(modifier = Modifier.height(PmSpace.s2))
-                    Text(
-                        text = UiFormat.redactUrls(rs.lastError),
-                        style = PmType.CaptionSmall.copy(color = PmColor.LevelError),
-                    )
-                }
-
-                if (rs.migrationHint == "legacy_antizapret_refilter") {
-                    Spacer(modifier = Modifier.height(PmSpace.s2))
-                    PmPanelCard(backgroundColor = PmColor.SurfaceS2, borderColor = PmColor.LevelWarn, padding = PmSpace.s3) {
-                        Text(
-                            text = stringResource(R.string.ruleset_migration_antizapret),
-                            style = PmType.Caption.copy(color = PmColor.LevelWarn),
-                        )
-                        Spacer(modifier = Modifier.height(PmSpace.s2))
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(PmSpace.s2),
-                            verticalArrangement = Arrangement.spacedBy(PmSpace.s2),
-                        ) {
-                            PmGhostButton(
-                                label = stringResource(R.string.ruleset_migrate_to_antizapret),
-                                tint = PmColor.AccentBase,
-                                onClick = { callbacks.onMigrateLegacyAntiZapret("antizapret") },
-                            )
-                            PmGhostButton(
-                                label = stringResource(R.string.ruleset_migrate_to_refilter),
-                                tint = PmColor.AccentBase,
-                                onClick = { callbacks.onMigrateLegacyAntiZapret("refilter") },
-                            )
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(PmSpace.s3))
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(PmSpace.s2),
-                    verticalArrangement = Arrangement.spacedBy(PmSpace.s2),
-                ) {
-                    if (selectedProfile != null) {
-                        if (isAttached) {
-                            PmGhostButton(
-                                label = stringResource(R.string.ruleset_action_detach),
-                                onClick = {
-                                    callbacks.onAttachRuleSet(selectedProfile.id, rs.id, false)
-                                },
-                            )
-                        } else {
-                            PmSmallPrimaryButton(
-                                label = stringResource(R.string.ruleset_action_attach),
-                                onClick = {
-                                    callbacks.onAttachRuleSet(selectedProfile.id, rs.id, true)
-                                },
-                            )
-                        }
-                    }
-                    if (hasRemoteSource) {
-                        PmOutlineButton(
-                            label = stringResource(R.string.ruleset_action_update_now),
-                            enabled = !uiState.ruleSetRemoteLoading,
-                            onClick = {
-                                // Always pass "" so Go fetches using stored unredacted RemoteURL/RemoteURLs + active mirror.
-                                callbacks.onApplyRemoteRuleSet(rs.id, "")
-                            },
-                        )
-                    }
-                    PmGhostButton(
-                        label = stringResource(R.string.ruleset_copy_for_edit),
-                        onClick = {
-                            callbacks.onDuplicateRuleSet(rs.id, "${rs.name} (copy)")
-                        },
-                    )
-                    PmGhostButton(
-                        label = stringResource(if (isEditing) R.string.action_close else R.string.action_edit),
-                        onClick = {
-                            if (isEditing) {
-                                editingSetId = null
-                                callbacks.onClearRemoteRuleSetPreview()
-                            } else {
-                                editingSetId = rs.id
-                                editLines = formatRuleSetLines(rs)
-                                editRemoteUrl = if (rs.remoteUrls.size > 1 || rs.remoteUrl.contains("[REDACTED]")) {
-                                    ""
-                                } else {
-                                    rs.remoteUrl
-                                }
-                                callbacks.onClearRemoteRuleSetPreview()
-                            }
-                        },
-                    )
-                }
-
-                if (isEditing) {
-                    val editReport = remember(rs.id, editLines) {
-                        RouteRuleEditorLogic.validateRuleSetLines(rs.id, rs.name, editLines, existing = rs)
-                    }
-                    Spacer(modifier = Modifier.height(PmSpace.s3))
-                    if (rs.usedByProfiles.isNotEmpty()) {
-                        Text(
-                            text = stringResource(R.string.ruleset_impact_warning, rs.usedByProfiles.joinToString(", ")),
-                            style = PmType.Caption.copy(color = PmColor.LevelWarn),
-                        )
-                        Spacer(modifier = Modifier.height(PmSpace.s2))
-                    }
-                    PmMultiLineEditor(
-                        value = editLines,
-                        onValueChange = { editLines = it },
-                        placeholder = stringResource(R.string.ruleset_entries_placeholder),
-                        minHeight = 140.dp,
-                    )
-                    if (editReport.duplicateCount > 0) {
-                        Spacer(modifier = Modifier.height(PmSpace.s2))
-                        Text(
-                            text = stringResource(R.string.ruleset_duplicates_warning, editReport.duplicateCount),
-                            style = PmType.Caption.copy(color = PmColor.LevelWarn),
-                        )
-                    }
-                    if (editReport.invalidLines.isNotEmpty()) {
-                        Spacer(modifier = Modifier.height(PmSpace.s1))
-                        Text(
-                            text = stringResource(R.string.ruleset_invalid_lines_warning, editReport.invalidLines.joinToString(", ")),
-                            style = PmType.Caption.copy(color = PmColor.LevelError),
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(PmSpace.s3))
-                    PmSecondaryButton(
-                        label = stringResource(R.string.ruleset_import_file),
-                        iconRes = R.drawable.ic_pm_folder,
-                        onClick = {
-                            callbacks.onOpenRuleSetFile { importedText ->
-                                editLines = if (editLines.isBlank()) importedText else "$editLines\n$importedText"
-                            }
-                        },
-                        fillWidth = true,
-                    )
-                    Spacer(modifier = Modifier.height(PmSpace.s3))
-                    // Manual HTTPS remote RuleSet update with preview & last-known-good fallback (F03).
-                    PmTextInput(
-                        value = editRemoteUrl,
-                        onValueChange = { editRemoteUrl = it },
-                        placeholder = stringResource(R.string.ruleset_remote_url_placeholder),
-                        mono = true,
-                        keyboardType = KeyboardType.Uri,
-                    )
-                    Spacer(modifier = Modifier.height(PmSpace.s2))
-                    PmSecondaryButton(
-                        label = stringResource(R.string.ruleset_remote_check),
-                        enabled = !uiState.ruleSetRemoteLoading && (
-                            (editRemoteUrl.trim().lowercase(Locale.ROOT).startsWith("https://") &&
-                                !editRemoteUrl.contains("[REDACTED]")) ||
-                                (editRemoteUrl.isBlank() && hasRemoteSource)
-                            ),
-                        onClick = {
-                            val cleanUrl = editRemoteUrl.trim().takeUnless { it.contains("[REDACTED]") }.orEmpty()
-                            callbacks.onPreviewRemoteRuleSet(rs.id, cleanUrl)
-                        },
-                        fillWidth = true,
-                    )
-                    if (remotePreview != null) {
-                        Spacer(modifier = Modifier.height(PmSpace.s2))
-                        if (remotePreview.ok) {
-                            Text(
-                                text = stringResource(
-                                    R.string.ruleset_remote_preview,
-                                    remotePreview.addedCount,
-                                    remotePreview.removedCount,
-                                    remotePreview.totalCount,
-                                ),
-                                style = PmType.Caption.copy(color = PmColor.LevelInfo),
-                            )
-                            Spacer(modifier = Modifier.height(PmSpace.s2))
-                            PmPrimaryButton(
-                                label = stringResource(R.string.ruleset_remote_apply),
-                                enabled = !uiState.ruleSetRemoteLoading,
-                                onClick = {
-                                    val cleanUrl = editRemoteUrl.trim().takeUnless { it.contains("[REDACTED]") }.orEmpty()
-                                    callbacks.onApplyRemoteRuleSet(rs.id, cleanUrl)
-                                    editingSetId = null
-                                },
-                                fillWidth = true,
-                            )
-                        } else if (remotePreview.error.isNotEmpty()) {
-                            Text(
-                                text = UiFormat.redactUrls(remotePreview.error),
-                                style = PmType.Caption.copy(color = PmColor.LevelError),
-                            )
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(PmSpace.s3))
-                    Row(horizontalArrangement = Arrangement.spacedBy(PmSpace.s2)) {
-                        PmPrimaryButton(
-                            label = stringResource(R.string.action_save),
-                            enabled = editReport.invalidLines.isEmpty(),
-                            onClick = {
-                                val cleanUrl = editRemoteUrl.trim().takeUnless { it.contains("[REDACTED]") }.orEmpty()
-                                callbacks.onSaveRuleSet(editReport.ruleSet.copy(remoteUrl = cleanUrl))
-                                editingSetId = null
-                            },
-                        )
-                        if (!rs.builtIn) {
-                            Spacer(modifier = Modifier.weight(1f))
-                            PmDestructiveButton(
-                                label = stringResource(R.string.action_delete),
-                                onClick = {
-                                    callbacks.onDeleteRuleSet(rs.id)
-                                    editingSetId = null
-                                },
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-internal fun formatRuleSetLines(rs: RuleSetUi): String = buildList {
-    rs.domainSuffixes.forEach { s ->
-        val clean = s.trim()
-        if (clean.isNotEmpty()) {
-            add(clean.removePrefix("suffix:").removePrefix("SUFFIX:"))
-        }
-    }
-    rs.domains.forEach { d ->
-        val clean = d.trim()
-        if (clean.isNotEmpty()) {
-            add(
-                if (clean.startsWith("exact:", ignoreCase = true) || clean.startsWith("full:", ignoreCase = true)) {
-                    clean
-                } else {
-                    "exact:$clean"
-                }
-            )
-        }
-    }
-    rs.domainKeywords.forEach { kw ->
-        val clean = kw.trim()
-        if (clean.isNotEmpty()) {
-            add(if (clean.startsWith("keyword:", ignoreCase = true)) clean else "keyword:$clean")
-        }
-    }
-    rs.cidrs.forEach { c ->
-        val clean = c.trim()
-        if (clean.isNotEmpty()) {
-            add(clean)
-        }
-    }
-}.joinToString("\n")
-
-internal fun parseRuleLinesToSet(
-    id: String,
-    name: String,
-    raw: String,
-    existing: RuleSetUi? = null,
-): RuleSetUi = RouteRuleEditorLogic.validateRuleSetLines(id, name, raw, existing).ruleSet
-
-@Composable
-private fun matchKindLabel(kind: RouteMatchKind): String = when (kind) {
+internal fun matchKindLabel(kind: RouteMatchKind): String = when (kind) {
     RouteMatchKind.EXACT -> stringResource(R.string.route_match_exact)
     RouteMatchKind.SUFFIX -> stringResource(R.string.route_match_suffix)
     RouteMatchKind.KEYWORD -> stringResource(R.string.route_match_keyword)
@@ -2301,7 +1649,24 @@ private fun matchKindLabel(kind: RouteMatchKind): String = when (kind) {
 }
 
 @Composable
-private fun PmSelectableChip(
+internal fun outboundActionLabel(action: String, singleServer: String?): String {
+    val norm = action.trim()
+    return when {
+        norm.equals("proxy", ignoreCase = true) ->
+            if (singleServer != null) stringResource(R.string.routes_vpn_server, singleServer)
+            else stringResource(R.string.routes_vpn_profile)
+        norm.equals("direct", ignoreCase = true) -> stringResource(R.string.route_direct)
+        norm.equals("block", ignoreCase = true) -> stringResource(R.string.route_block)
+        norm.startsWith("server:", ignoreCase = true) -> norm.substringAfter(":")
+        else -> norm
+    }
+}
+
+@Composable
+internal fun routeActionLabel(action: String): String = outboundActionLabel(action, null)
+
+@Composable
+internal fun PmSelectableChip(
     label: String,
     selected: Boolean,
     onClick: () -> Unit,
@@ -2332,17 +1697,5 @@ private fun PmSelectableChip(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-    }
-}
-
-@Composable
-private fun routeActionLabel(action: String): String {
-    val norm = action.trim()
-    return when {
-        norm.equals("direct", ignoreCase = true) -> stringResource(R.string.route_direct)
-        norm.equals("block", ignoreCase = true) -> stringResource(R.string.route_block)
-        norm.equals("proxy", ignoreCase = true) -> stringResource(R.string.route_default_proxy)
-        norm.startsWith("server:", ignoreCase = true) -> norm.substringAfter(":")
-        else -> norm
     }
 }

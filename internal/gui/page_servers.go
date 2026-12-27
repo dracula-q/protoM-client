@@ -29,7 +29,6 @@ type serversTab int
 const (
 	serversTabLibrary serversTab = iota
 	serversTabAdd
-	serversTabSources
 	serversTabCount
 )
 
@@ -92,7 +91,7 @@ type serversPageState struct {
 	importSaveCancel     context.CancelFunc
 	importPendingClipClr bool
 
-	// Sources sub-tab shortcut.
+	// Shortcut to the Subscriptions page (sources are managed there).
 	openSubsBtn widget.Clickable
 }
 
@@ -157,6 +156,11 @@ func (u *UI) layoutServersPage(gtx layout.Context, snap core.Snapshot, bp window
 	innerW := max(200, w-2*padH)
 	y := gtx.Dp(48)
 
+	if u.serversPage.openSubsBtn.Clicked(gtx) {
+		u.navigateLocked(PageSubscriptions)
+		return
+	}
+
 	// U3: process tab selection BEFORE rendering header, subtitle, search bar,
 	// tabs, and body so every element reflects the new tab on frame #1.
 	if next, changed := pollPMTabs(gtx, int(u.serversPage.tab), u.serversPage.tabBtns[:]); changed {
@@ -178,8 +182,6 @@ func (u *UI) layoutServersPage(gtx layout.Context, snap core.Snapshot, bp window
 	sub := u.t("servers.subtitle")
 	if u.serversPage.tab == serversTabAdd {
 		sub = u.t("import.subtitle")
-	} else if u.serversPage.tab == serversTabSources {
-		sub = u.t("subs.subtitle")
 	}
 	sOff := op.Offset(image.Pt(padH, y+gtx.Dp(44))).Push(gtx.Ops)
 	sg := gtx
@@ -208,8 +210,8 @@ func (u *UI) layoutServersPage(gtx layout.Context, snap core.Snapshot, bp window
 
 	y += gtx.Dp(80)
 
-	// Sub-tabs: Library | Add | Sources.
-	tabLabels := []string{u.t("servers.tabLibrary"), u.t("servers.tabAdd"), u.t("servers.tabSources")}
+	// Sub-tabs: Library | Add. Subscription sources live on the Subscriptions page.
+	tabLabels := []string{u.t("servers.tabLibrary"), u.t("servers.tabAdd")}
 	tabOff := op.Offset(image.Pt(padH, y)).Push(gtx.Ops)
 	tg := gtx
 	tg.Constraints = layout.Constraints{Max: image.Pt(innerW, gtx.Dp(96))}
@@ -255,8 +257,6 @@ func (u *UI) layoutServersPage(gtx layout.Context, snap core.Snapshot, bp window
 	switch u.serversPage.tab {
 	case serversTabAdd:
 		u.layoutImportTab(bg, snap, bp)
-	case serversTabSources:
-		u.layoutServerSourcesTab(bg)
 	default:
 		u.layoutServersLibraryTab(bg, snap, bp)
 	}
@@ -530,12 +530,27 @@ func (u *UI) layoutServersLibraryTab(gtx layout.Context, snap core.Snapshot, bp 
 
 	sortLbl := u.t("servers.sortPrefix") + ": " + u.serverSortLabel()
 	sw := min(w, measureSecondaryButtonWidth(gtx, u.shaper, "", sortLbl))
+	subLbl := u.t("servers.openSubscriptions")
+	subW := min(w, measureSecondaryButtonWidth(gtx, u.shaper, "subscriptions", subLbl))
+	drawSubs := func(x, yy int) {
+		so := op.Offset(image.Pt(x, yy)).Push(gtx.Ops)
+		sg := gtx
+		sg.Constraints = layout.Exact(image.Pt(subW, gtx.Dp(40)))
+		drawSecondaryGradButton(sg, u.shaper, u.pal, &u.serversPage.openSubsBtn, "subscriptions", subLbl, true, false)
+		so.Pop()
+	}
 	if pw+gtx.Dp(10)+sw <= w {
 		so := op.Offset(image.Pt(pw+gtx.Dp(10), y)).Push(gtx.Ops)
 		sg := gtx
 		sg.Constraints = layout.Exact(image.Pt(sw, gtx.Dp(40)))
 		drawSecondaryGradButton(sg, u.shaper, u.pal, &u.serversPage.sortBtn, "", sortLbl, true, false)
 		so.Pop()
+		if pw+gtx.Dp(10)+sw+gtx.Dp(10)+subW <= w {
+			drawSubs(pw+gtx.Dp(10)+sw+gtx.Dp(10), y)
+		} else {
+			y += gtx.Dp(50)
+			drawSubs(0, y)
+		}
 		y += gtx.Dp(54)
 	} else {
 		y += gtx.Dp(48)
@@ -544,6 +559,8 @@ func (u *UI) layoutServersLibraryTab(gtx layout.Context, snap core.Snapshot, bp 
 		sg.Constraints = layout.Exact(image.Pt(sw, gtx.Dp(38)))
 		drawSecondaryGradButton(sg, u.shaper, u.pal, &u.serversPage.sortBtn, "", sortLbl, true, false)
 		so.Pop()
+		y += gtx.Dp(48)
+		drawSubs(0, y)
 		y += gtx.Dp(48)
 	}
 
@@ -1332,33 +1349,6 @@ func (u *UI) submitImportBundle(gtx layout.Context, forceMemory bool) {
 		u.frameMu.Unlock()
 		u.invalidate()
 	}()
-}
-
-func (u *UI) layoutServerSourcesTab(gtx layout.Context) {
-	w := gtx.Constraints.Max.X
-	if u.serversPage.openSubsBtn.Clicked(gtx) {
-		u.navigateLocked(PageSubscriptions)
-	}
-	cardH := gtx.Dp(130)
-	drawPanelCard(gtx, u.pal, image.Rect(0, 0, w, cardH))
-	padH := gtx.Dp(PanelInset)
-	subs := u.backend.ListSubscriptions()
-	title := u.tf("servers.sourcesCount", len(subs))
-	o1 := op.Offset(image.Pt(padH, gtx.Dp(20))).Push(gtx.Ops)
-	layoutStyledText(gtx, u.shaper, pmStyleSection, u.pal.Text, text.Start, 1, title)
-	o1.Pop()
-
-	o2 := op.Offset(image.Pt(padH, gtx.Dp(48))).Push(gtx.Ops)
-	layoutStyledText(gtx, u.shaper, pmStyleCaption, u.pal.Muted, text.Start, 1, u.t("servers.sourcesHint"))
-	o2.Pop()
-
-	lbl := u.t("servers.openSubscriptions")
-	bw := min(max(gtx.Dp(80), w-2*padH), measureSecondaryButtonWidth(gtx, u.shaper, "subscriptions", lbl))
-	bo := op.Offset(image.Pt(padH, gtx.Dp(78))).Push(gtx.Ops)
-	bg := gtx
-	bg.Constraints = layout.Exact(image.Pt(bw, gtx.Dp(36)))
-	drawSecondaryGradButton(bg, u.shaper, u.pal, &u.serversPage.openSubsBtn, "subscriptions", lbl, true, false)
-	bo.Pop()
 }
 
 func (u *UI) findServerMeta(id string) (profiles.ServerMeta, bool) {

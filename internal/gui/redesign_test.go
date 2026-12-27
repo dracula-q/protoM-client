@@ -79,8 +79,8 @@ func (m *mockBackend) ListServers() []profiles.ServerMeta {
 	}
 }
 
-func (m *mockBackend) UpdateServerName(_, _ string) error                       { return nil }
-func (m *mockBackend) DuplicateServer(_, _ string) error                        { return nil }
+func (m *mockBackend) UpdateServerName(_, _ string) error                          { return nil }
+func (m *mockBackend) DuplicateServer(_, _ string) error                           { return nil }
 func (m *mockBackend) DeleteServer(_ string, _ profiles.DeleteServerOptions) error { return nil }
 func (m *mockBackend) InspectServerImpact(id string) profiles.ServerImpact {
 	return profiles.ServerImpact{
@@ -587,8 +587,8 @@ func TestAllRedesignedPagesBreakpointsAndRuleDraftHandoff(t *testing.T) {
 		t.Fatal("expected live mock connections")
 	}
 	ui.openRouteDraftFromConnection(conns[0])
-	if ui.ActivePage() != PageRoutes || ui.routesPage.tab != routesTabServer {
-		t.Fatalf("expected Routes server tab after Create rule draft, got page=%v tab=%v", ui.ActivePage(), ui.routesPage.tab)
+	if ui.ActivePage() != PageRoutes || ui.routesPage.tab != routesTabRules {
+		t.Fatalf("expected Routes personal-rules tab after Create rule draft, got page=%v tab=%v", ui.ActivePage(), ui.routesPage.tab)
 	}
 	if len(ui.routesPage.rules) == 0 || ui.routesPage.rules[0].valueEd.Text() != "www.twitch.tv" {
 		t.Fatalf("expected prefilled www.twitch.tv rule draft, got %d rules", len(ui.routesPage.rules))
@@ -608,7 +608,7 @@ func TestAllRedesignedPagesBreakpointsAndRuleDraftHandoff(t *testing.T) {
 			_ = layoutFrame(ui, sz[0], sz[1], 1.0)
 
 			ui.Navigate(PageRoutes)
-			for _, rt := range []routesTab{routesTabServer, routesTabBypass, routesTabSets, routesTabApps} {
+			for _, rt := range []routesTab{routesTabRules, routesTabLists, routesTabApps} {
 				ui.routesPage.tab = rt
 				_ = layoutFrame(ui, sz[0], sz[1], 1.0)
 			}
@@ -702,10 +702,10 @@ func TestAttachedRuleSetIDsEvaluatedAtRuntimeAndDryRun(t *testing.T) {
 
 func TestRedactSubURLStripsUserinfoPathQueryAndFragment(t *testing.T) {
 	cases := []struct {
-		name         string
-		raw          string
-		mustContain  string
-		mustNotLeak  []string
+		name        string
+		raw         string
+		mustContain string
+		mustNotLeak []string
 	}{
 		{
 			name:        "userinfo path query fragment",

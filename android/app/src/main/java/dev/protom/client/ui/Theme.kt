@@ -432,7 +432,7 @@ object PmSize {
     val GhostHeight = 36.dp
     val TouchTargetMin = 48.dp
     val BottomBarHeight = 68.dp
-    val NavRailWidth = 76.dp
+    val NavRailWidth = 96.dp
     val IconSize = 20.dp
     val NavIconSize = 22.dp
     val ContentMaxWidth = 1200.dp

@@ -145,6 +145,27 @@
     <string name="diag_full_caption">Отправляет тестовые данные через выбранный сервер. Занимает до 30 с.</string>
     <string name="diag_run">Запустить диагностику</string>
     <string name="diag_privacy">Без адресов, ключей и ссылок.</string>
+    <string name="diag_report_show">Подробности отчёта</string>
+    <string name="diag_report_hide">Скрыть отчёт</string>
+    <string name="diag_export_toggle">Экспорт и журналы</string>
+    <string name="badge_paused">Пауза</string>
+    <string name="diag_running">Диагностика выполняется…</string>
+    <string name="diag_cancelling">Отмена…</string>
+    <string name="diag_step_progress">Этап %1$d из %2$d</string>
+    <string name="diag_stages_title">Этапы</string>
+    <string name="diag_waiting">Ожидание первого этапа…</string>
+    <string name="diag_result_title">Результат</string>
+    <string name="diag_result_pass">Успешно</string>
+    <string name="diag_result_fail">Ошибка</string>
+    <string name="diag_result_cancelled">Отменено</string>
+    <string name="diag_result_server">Сервер</string>
+    <string name="diag_result_handshake">Рукопожатие</string>
+    <string name="diag_result_throughput">Скорость</string>
+    <string name="diag_result_udp">UDP</string>
+    <string name="diag_result_udp_tunnel">через TCP-туннель</string>
+    <string name="diag_result_cut">Обрыв: скачано %1$s · отправлено %2$s</string>
+    <string name="diag_result_error">Ошибка</string>
+    <string name="diag_service_unavailable">VPN-сервис ещё недоступен. Повторите попытку.</string>
     <string name="diag_report_ready">ready</string>
 
     <!-- Settings sheet -->
@@ -189,6 +210,7 @@
     <string name="sub_interval_hours">%1$d ч</string>
     <string name="sub_adding">Добавление…</string>
     <string name="sub_list_section">ПОДПИСКИ</string>
+    <string name="sub_add_button">Добавить подписку</string>
     <string name="sub_update_all">Обновить все</string>
     <string name="sub_empty">Подписок пока нет</string>
     <string name="sub_upload">Отправлено %1$s</string>
@@ -270,7 +292,7 @@
     <string name="action_share_bundle">Поделиться</string>
     <string name="log_filter_all">Все</string>
     <string name="log_filter_info">Инфо</string>
-    <string name="log_filter_warn">Предупр.</string>
+    <string name="log_filter_warn">Предупреждения</string>
     <string name="log_filter_error">Ошибки</string>
     <string name="log_filter_hint">Фильтр журнала…</string>
     <string name="log_empty">Журнал пока пуст.</string>
@@ -290,7 +312,7 @@
     <string name="nav_overview">Обзор</string>
     <string name="nav_profiles">Профили</string>
     <string name="nav_servers">Серверы</string>
-    <string name="nav_rules">Правила</string>
+    <string name="nav_rules">Правила маршрутизации</string>
     <string name="nav_more">Ещё</string>
 
     <string name="android_vpn_badge">Android VPN</string>
@@ -513,6 +535,9 @@
     <string name="toast_routing_pending_reconnect">Сохранено · переподключитесь для применения</string>
     <string name="toast_throne_index_updated">Индекс маршрутов обновлён (%1$s)</string>
     <string name="toast_ruleset_duplicated">Копия набора создана для редактирования</string>
+    <string name="toast_mtu_saved">MTU сохранён · применится при следующем подключении</string>
+    <string name="toast_mtu_invalid">MTU должен быть от 576 до 65535</string>
+    <string name="toast_mtu_save_failed">Не удалось сохранить MTU</string>
     <string name="routes_editing_profile_title">Редактируемый профиль</string>
     <string name="routes_active_session_label">Активный VPN: %1$s</string>
     <string name="routes_editing_differs_from_active">Редактируется другой профиль, отличный от активной сессии VPN. Сохранение не затронет работающий профиль.</string>

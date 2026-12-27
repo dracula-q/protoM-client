@@ -2021,6 +2021,12 @@ func (b *LiveBackend) ProbeServer(ctx context.Context, profileID string, serverI
 }
 
 func (b *LiveBackend) DiagnoseServer(ctx context.Context, profileID string, serverIndex int, onStep func(step, total int, label string)) (core.DiagnoseResult, error) {
+	return b.DiagnoseServerStream(ctx, profileID, serverIndex, onStep, nil)
+}
+
+// DiagnoseServerStream is DiagnoseServer with an additional callback receiving
+// each sanitized report line for the readable desktop stage journal.
+func (b *LiveBackend) DiagnoseServerStream(ctx context.Context, profileID string, serverIndex int, onStep func(step, total int, label string), onLine func(line string)) (core.DiagnoseResult, error) {
 	b.mu.Lock()
 	st := b.store
 	b.mu.Unlock()
@@ -2035,7 +2041,13 @@ func (b *LiveBackend) DiagnoseServer(ctx context.Context, profileID string, serv
 	if onStep != nil {
 		onStep(1, 4, "handshake")
 	}
-	progress := makeDiagnoseProgress(onStep)
+	stepFn := makeDiagnoseProgress(onStep)
+	progress := func(line string) {
+		if onLine != nil && !strings.HasPrefix(strings.TrimSpace(line), "==") {
+			onLine(line)
+		}
+		stepFn(line)
+	}
 	res, err := b.engine.Diagnose(ctx, loaded.Config, serverIndex, core.SocketHooks{}, progress)
 	if onStep != nil && ctx.Err() == nil {
 		onStep(4, 4, "complete")

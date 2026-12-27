@@ -183,7 +183,7 @@ func TestRenderHeadlessScreenshots(t *testing.T) {
 						ui, err := buildRedesignDemoUIWithTheme(l, themeID, true)
 						if err == nil {
 							ui.Navigate(PageRoutes)
-							ui.routesPage.tab = routesTabServer
+							ui.routesPage.tab = routesTabRules
 							ui.routesPage.testEd.SetText("www.twitch.tv")
 							ui.runRouteDryRunTest(ui.backend.Snapshot(), "single")
 						}
@@ -192,14 +192,14 @@ func TestRenderHeadlessScreenshots(t *testing.T) {
 				},
 				shotSpec{
 					file:    fmt.Sprintf("desktop_routes_sets_%s_1440x900_%s.png", themeID, l),
-					desc:    fmt.Sprintf("1440x900 %s Rule Sets editor with sync status & mirrors (%s)", themeID, l),
+					desc:    fmt.Sprintf("1440x900 %s combined Domains & sets page with ready-set lists (%s)", themeID, l),
 					themeID: themeID,
 					w:       1440, h: 900,
 					build: func() (*UI, error) {
 						ui, err := buildRedesignDemoUIWithTheme(l, themeID, true)
 						if err == nil {
 							ui.Navigate(PageRoutes)
-							ui.routesPage.tab = routesTabSets
+							ui.routesPage.tab = routesTabLists
 						}
 						return ui, err
 					},
@@ -224,14 +224,14 @@ func TestRenderHeadlessScreenshots(t *testing.T) {
 				},
 				shotSpec{
 					file:    fmt.Sprintf("desktop_routes_sets_%s_440x680_%s.png", themeID, l),
-					desc:    fmt.Sprintf("440x680 %s Compact Rule Sets (%s)", themeID, l),
+					desc:    fmt.Sprintf("440x680 %s Compact Domains & sets (%s)", themeID, l),
 					themeID: themeID,
 					w:       440, h: 680,
 					build: func() (*UI, error) {
 						ui, err := buildRedesignDemoUIWithTheme(l, themeID, true)
 						if err == nil {
 							ui.Navigate(PageRoutes)
-							ui.routesPage.tab = routesTabSets
+							ui.routesPage.tab = routesTabLists
 						}
 						return ui, err
 					},
@@ -332,14 +332,14 @@ func TestRenderHeadlessScreenshots(t *testing.T) {
 				},
 				shotSpec{
 					file:    fmt.Sprintf("desktop_servers_sources_%s_1280x800_%s.png", themeID, l),
-					desc:    fmt.Sprintf("1280x800 %s Servers Sources tab with Subscriptions button (%s)", themeID, l),
+					desc:    fmt.Sprintf("1280x800 %s Servers Library with Subscriptions shortcut button (%s)", themeID, l),
 					themeID: themeID,
 					w:       1280, h: 800,
 					build: func() (*UI, error) {
 						ui, err := buildRedesignDemoUIWithTheme(l, themeID, true)
 						if err == nil {
 							ui.Navigate(PageServers)
-							ui.serversPage.tab = serversTabSources
+							ui.serversPage.tab = serversTabLibrary
 						}
 						return ui, err
 					},
@@ -371,7 +371,7 @@ func TestRenderHeadlessScreenshots(t *testing.T) {
 						ui, err := buildRedesignDemoUIWithTheme(l, themeID, true)
 						if err == nil {
 							ui.Navigate(PageRoutes)
-							ui.routesPage.tab = routesTabServer
+							ui.routesPage.tab = routesTabRules
 							ui.routesPage.rules = nil
 							for idx := 0; idx < 100; idx++ {
 								row := &routeRowDraft{
@@ -463,7 +463,7 @@ func TestRenderHeadlessScreenshots(t *testing.T) {
 				ui, err := buildRedesignDemoUIWithTheme(LangSettingRU, theme.ThemeDark, true)
 				if err == nil {
 					ui.Navigate(PageRoutes)
-					ui.routesPage.tab = routesTabServer
+					ui.routesPage.tab = routesTabRules
 					_ = layoutFrame(ui, 1440, 900, 1.0)
 					if len(ui.routesPage.rules) > 0 {
 						ui.routesPage.dragRowID = ui.routesPage.rules[0].id
@@ -483,7 +483,6 @@ func TestRenderHeadlessScreenshots(t *testing.T) {
 				if err == nil {
 					ui.Navigate(PageProfiles)
 					_ = layoutFrame(ui, 1440, 900, 1.0)
-					ui.profilesPage.ruleSetMenuOpen = true
 				}
 				return ui, err
 			},
@@ -497,7 +496,7 @@ func TestRenderHeadlessScreenshots(t *testing.T) {
 				ui, err := buildRedesignDemoUIWithTheme(LangSettingRU, theme.ThemeDark, true)
 				if err == nil {
 					ui.Navigate(PageRoutes)
-					ui.routesPage.tab = routesTabServer
+					ui.routesPage.tab = routesTabRules
 					_ = layoutFrame(ui, 1440, 900, 1.0)
 					appRow := &routeRowDraft{
 						id:         "demo-app-ff",
@@ -562,7 +561,7 @@ func TestRenderHeadlessScreenshots(t *testing.T) {
 				ui, err := buildRedesignDemoUIWithTheme(LangSettingRU, theme.ThemeDark, true)
 				if err == nil {
 					ui.Navigate(PageRoutes)
-					ui.routesPage.tab = routesTabServer
+					ui.routesPage.tab = routesTabRules
 					_ = layoutFrame(ui, 1440, 900, 1.0)
 					ui.routesPage.rules = nil
 				}
@@ -584,14 +583,14 @@ func TestRenderHeadlessScreenshots(t *testing.T) {
 		},
 		shotSpec{
 			file:    "desktop_routes_bypass_dark_1440x900_ru.png",
-			desc:    "1440x900 dark Routes Bypass VPN tab with clear mode pills & dynamic subtitle (ru)",
+			desc:    "1440x900 dark Routes combined Domains & sets page with mode pills & lists (ru)",
 			themeID: theme.ThemeDark,
 			w:       1440, h: 900,
 			build: func() (*UI, error) {
 				ui, err := buildRedesignDemoUIWithTheme(LangSettingRU, theme.ThemeDark, true)
 				if err == nil {
 					ui.Navigate(PageRoutes)
-					ui.routesPage.tab = routesTabBypass
+					ui.routesPage.tab = routesTabLists
 				}
 				return ui, err
 			},
@@ -609,6 +608,158 @@ func TestRenderHeadlessScreenshots(t *testing.T) {
 					}
 					ui.Navigate(PageServers)
 					ui.serversPage.tab = serversTabLibrary
+				}
+				return ui, err
+			},
+		},
+		shotSpec{
+			file:    "desktop_diagnostics_journal_dark_1440x900_ru.png",
+			desc:    "1440x900 dark Diagnostics with full stage journal success (ru)",
+			themeID: theme.ThemeDark,
+			w:       1440, h: 900,
+			build: func() (*UI, error) {
+				ui, err := buildRedesignDemoUIWithTheme(LangSettingRU, theme.ThemeDark, true)
+				if err == nil {
+					ui.Navigate(PageDiagnostics)
+					ui.SeedDiagnoseReport(4, 4, "complete", core.DiagnoseResult{
+						ServerIndex: 0, ServerName: "nl-ams-1", Connected: true, HandshakeMs: 84,
+						Throughput: 8.96, UDPAnswered: 4, UDPSent: 4, UDPRTT: 18 * time.Millisecond,
+					})
+				}
+				return ui, err
+			},
+		},
+		shotSpec{
+			file:    "desktop_diagnostics_journal_dark_1440x900_en.png",
+			desc:    "1440x900 dark Diagnostics with full stage journal failure (en)",
+			themeID: theme.ThemeDark,
+			w:       1440, h: 900,
+			build: func() (*UI, error) {
+				ui, err := buildRedesignDemoUIWithTheme(LangSettingEN, theme.ThemeDark, true)
+				if err == nil {
+					ui.Navigate(PageDiagnostics)
+					ui.SeedDiagnoseReport(1, 4, "connect", core.DiagnoseResult{
+						ServerIndex: 0, ServerName: "nl-ams-1", Connected: false,
+						Error: "dial tcp 203.0.113.9:443: connection refused",
+					})
+				}
+				return ui, err
+			},
+		},
+		shotSpec{
+			file:    "desktop_routes_single_server_dark_1440x900_ru.png",
+			desc:    "1440x900 dark Routes for a single-server profile without meaningless server choices (ru)",
+			themeID: theme.ThemeDark,
+			w:       1440, h: 900,
+			build: func() (*UI, error) {
+				ui, err := buildRedesignDemoUIWithTheme(LangSettingRU, theme.ThemeDark, true)
+				if err == nil {
+					ui.Navigate(PageRoutes)
+					ui.routesPage.profileID = "p-work"
+					ui.routesPage.tab = routesTabRules
+				}
+				return ui, err
+			},
+		},
+		shotSpec{
+			file:    "desktop_routes_sets_offline_440x680_ru.png",
+			desc:    "440x680 dark combined Domains & sets with fully wrapped offline-starter hint (ru)",
+			themeID: theme.ThemeDark,
+			w:       440, h: 680,
+			build: func() (*UI, error) {
+				ui, err := buildRedesignDemoUIWithTheme(LangSettingRU, theme.ThemeDark, true)
+				if err == nil {
+					ui.Navigate(PageRoutes)
+					ui.routesPage.tab = routesTabLists
+					for _, rs := range ui.backendListRuleSets() {
+						if rs.ID == profiles.BuiltinRuleSetBypassRUID {
+							ui.loadRuleSetIntoEditor(rs)
+							break
+						}
+					}
+					_ = layoutFrame(ui, 440, 680, 1.0)
+					ui.routesPage.listsList.Position.First = 0
+					ui.routesPage.listsList.Position.Offset = 120
+				}
+				return ui, err
+			},
+		},
+		shotSpec{
+			file:    "desktop_routes_lists_editor_dark_1440x900_ru.png",
+			desc:    "1440x900 dark combined Domains & sets with on-demand set editor expanded (ru)",
+			themeID: theme.ThemeDark,
+			w:       1440, h: 900,
+			build: func() (*UI, error) {
+				ui, err := buildRedesignDemoUIWithTheme(LangSettingRU, theme.ThemeDark, true)
+				if err == nil {
+					ui.Navigate(PageRoutes)
+					ui.routesPage.tab = routesTabLists
+					for _, rs := range ui.backendListRuleSets() {
+						if rs.ID == profiles.BuiltinRuleSetBypassRUID {
+							ui.loadRuleSetIntoEditor(rs)
+							break
+						}
+					}
+					_ = layoutFrame(ui, 1440, 900, 1.0)
+					ui.routesPage.listsList.Position.First = 0
+					ui.routesPage.listsList.Position.Offset = 170
+				}
+				return ui, err
+			},
+		},
+		shotSpec{
+			file:    "desktop_routes_lists_editor_dark_440x680_ru.png",
+			desc:    "440x680 dark combined Domains & sets with on-demand set editor expanded (ru)",
+			themeID: theme.ThemeDark,
+			w:       440, h: 680,
+			build: func() (*UI, error) {
+				ui, err := buildRedesignDemoUIWithTheme(LangSettingRU, theme.ThemeDark, true)
+				if err == nil {
+					ui.Navigate(PageRoutes)
+					ui.routesPage.tab = routesTabLists
+					for _, rs := range ui.backendListRuleSets() {
+						if rs.ID == profiles.BuiltinRuleSetBypassRUID {
+							ui.loadRuleSetIntoEditor(rs)
+							break
+						}
+					}
+					_ = layoutFrame(ui, 440, 680, 1.0)
+					ui.routesPage.listsList.Position.First = 0
+					ui.routesPage.listsList.Position.Offset = 260
+				}
+				return ui, err
+			},
+		},
+		shotSpec{
+			file:    "desktop_routes_lists_domains_dark_440x680_ru.png",
+			desc:    "440x680 dark combined Domains & sets with domains expanded and persisted entries (ru)",
+			themeID: theme.ThemeDark,
+			w:       440, h: 680,
+			build: func() (*UI, error) {
+				ui, err := buildRedesignDemoUIWithTheme(LangSettingRU, theme.ThemeDark, true)
+				if err == nil {
+					if mb, ok := ui.backend.(*mockBackend); ok {
+						mb.prefs.SplitTunnel.Mode = "exclude"
+						mb.prefs.SplitTunnel.Domains = []string{"example.com", ".ru"}
+						mb.prefs.SplitTunnel.CIDRs = []string{"10.0.0.0/8"}
+					}
+					ui.reloadPrefs()
+					ui.Navigate(PageRoutes)
+					ui.routesPage.tab = routesTabLists
+					ui.routesPage.domainsOpen = true
+				}
+				return ui, err
+			},
+		},
+		shotSpec{
+			file:    "desktop_profiles_dark_440x680_ru.png",
+			desc:    "440x680 dark Profiles with single rules transition and no duplicated routing editor (ru)",
+			themeID: theme.ThemeDark,
+			w:       440, h: 680,
+			build: func() (*UI, error) {
+				ui, err := buildRedesignDemoUIWithTheme(LangSettingRU, theme.ThemeDark, true)
+				if err == nil {
+					ui.Navigate(PageProfiles)
 				}
 				return ui, err
 			},

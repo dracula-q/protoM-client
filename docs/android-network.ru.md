@@ -3,7 +3,8 @@
 ## Фактическая схема DNS
 
 - Android `ProtomVpnService` создаёт TUN с виртуальным DNS `198.18.0.2`
-  (IPv4 `198.18.0.1/30`, маршруты `0.0.0.0/0` и `::/0`, MTU 1500) и
+  (IPv4 `198.18.0.1/30`, маршруты `0.0.0.0/0` и `::/0`, MTU из настроек:
+  по умолчанию 1500, диапазон 576–65535) и
   передаёт его в `mobile.Controller.StartVPN`; Go-мост по умолчанию
   перехватывает DNS (`HijackDNS`) и направляет upstream на `1.1.1.1:53`.
 - В TUN перехватываются UDP и TCP пакеты на порт 53; обычные DNS-запросы
@@ -34,10 +35,11 @@
    с идентификатором выбранного профиля).
 2. `ProtomVpnService.startVpnSession(profileId)` строит TUN через
    `VpnService.Builder`: IPv4 `198.18.0.1/30`, маршруты `0.0.0.0/0` и `::/0`,
-   DNS `198.18.0.2`, MTU 1500, правила per-app split tunneling
+   DNS `198.18.0.2`, MTU из настроек (по умолчанию 1500, проверяется
+   `MtuRules`/Go в диапазоне 576–65535), правила per-app split tunneling
    (`SplitTunnelBuilderHelper`). Полученный дескриптор передаётся в
-   `mobile.Controller.startVPN(profileId, fd, 1500, "198.18.0.1/30",
-   "198.18.0.2", "block")`.
+   `mobile.Controller.startVPN(profileId, fd, mtu, "198.18.0.1/30",
+   "198.18.0.2", "block")`, и то же значение получает стек gVisor.
 3. `mobile.Controller.StartVPN` загружает сохранённый профиль (включая
    `socks5`/`http` из импорта) и вызывает `core.Engine.Start` с
    `Mode: core.ModeTUN`, `SkipLocalListeners: true`, `TunHook: mobileTunHook`.
@@ -87,6 +89,27 @@
     заданные порты (в том числе уже занятые) и не слушает их; `ModeLocal`
     по-прежнему привязывает явные loopback `socks5`/`http`, отвечает на
     SOCKS5 greeting без auth и освобождает порты после `Stop`.
+
+- `mobile/diagnostics_protection_test.go`:
+  - `TestSocketProtectionPolicySkipsOnlyWhenNoVpnActive` — холостая диагностика до VPN не вызывает `ProtectFD`, смена состояния на активный VPN включает обязательную защиту, отказ `protect` и отсутствие моста завершаются ошибкой без fallback, возврат в idle снова разрешает диагностику.
+  - `TestProbeAndDiagnoseBeforeVpnDoNotFailOnRejectedProtect` и
+    `TestDiagnoseWithProgressColdStartAndActiveProtection` — холодный старт
+    `mobile.Controller` без VPN (включая `DiagnoseWithProgress` с
+    `ProgressListener`, то есть путь Android-gateway) не вызывает
+    `VpnService.protect`; при активном VPN отказ `protect` даёт ошибку
+    `VpnService.protect rejected outbound socket` без обхода защиты.
+  - `TestDiagnoseCancelDuringConnectReturnsCancelledPromptly` — отмена
+    прерывает диагностику; секреты редакциируются.
+- `mobile/mtu_settings_test.go`, `internal/settings/mtu_test.go`:
+  - значение по умолчанию 1500, границы 576/65535 принимаются,
+    575/65536 отклоняются с закрытием fd; `SnapshotJSON` сообщает активный
+    MTU; буфер чтения стека `max(MTU + 256, 65536)` покрывает максимальный
+    IP-пакет, а `VpnService.Builder.setMtu` получает проверенное значение.
+- `android/app/src/test/.../VpnHelpersTest.kt`: `VpnSocketProtectionPolicy`
+  не вызывает `protect` без установленного интерфейса, а при активном
+  интерфейсе/исключении возвращает отказ.
+- `android/app/src/test/.../DiagnosticsStateRegressionTest.kt`: этапы,
+  результат, ошибка отсутствующего сервиса и отмена без гонки статуса.
 
 ## Границы утверждений
 

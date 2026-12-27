@@ -113,10 +113,10 @@ func TestBug1_RouteCheckParityWithBypassVPN(t *testing.T) {
 }
 
 // TestBug2_RuleSetStatusSyncAndDisabledNoRoute verifies the exact user-reported Bug 2:
-// 1. Bypass Iran attached to profile with Enabled: false -> UI status is Attached (off),
-//    NOT Active, AND neither dry-run nor runtime routes example.ir Direct!
-// 2. Attaching/enabling switches UI status to Active AND routes example.ir Direct in both!
-// 3. Detaching switches UI status to Not attached AND stops routing example.ir Direct!
+//  1. Bypass Iran attached to profile with Enabled: false -> UI status is Attached (off),
+//     NOT Active, AND neither dry-run nor runtime routes example.ir Direct!
+//  2. Attaching/enabling switches UI status to Active AND routes example.ir Direct in both!
+//  3. Detaching switches UI status to Not attached AND stops routing example.ir Direct!
 func TestBug2_RuleSetStatusSyncAndDisabledNoRoute(t *testing.T) {
 	lb, ps := newV3TestLiveBackend(t)
 
@@ -139,7 +139,7 @@ func TestBug2_RuleSetStatusSyncAndDisabledNoRoute(t *testing.T) {
 	ui.SetLanguageSetting(LangSettingRU)
 	ui.Navigate(PageRoutes)
 	ui.routesPage.profileID = ps.ID
-	ui.routesPage.tab = routesTabSets
+	ui.routesPage.tab = routesTabLists
 	ui.syncRoutesSelection()
 	_ = layoutFrame(ui, 1440, 900, 1.0)
 
@@ -450,15 +450,20 @@ func TestBugHunt1_AttachAndProfileSaveNoConflictAndProfileSwitchSync(t *testing.
 	ui.syncRoutesSelection()
 	_ = layoutFrame(ui, 1440, 900, 1.0)
 
-	// 1. Click Attach on Rule Sets tab -> bumps SecretVer in store -> Save on Routes & Apps must NOT fail with ErrProfileConflict!
-	ui.routesPage.tab = routesTabSets
+	// 1. Toggle a ready set on Routes -> Domains & sets -> bumps SecretVer in store -> Save on Routes & Apps must NOT fail with ErrProfileConflict!
+	ui.routesPage.tab = routesTabLists
+	ui.routesPage.setDetailsOpen = true
 	_ = layoutFrame(ui, 1440, 900, 1.0)
-	ui.routesPage.setAttachBtn.Click()
+	setID := ui.routesPage.selectedSetID
+	if setID == "" {
+		t.Fatal("expected a selected rule set on Domains & sets")
+	}
+	ensureClickMap(ui.routesPage.setCheckClicks, setID).Click()
 	_ = layoutFrame(ui, 1440, 900, 1.0)
 	if ui.routesPage.setErr != "" {
-		t.Fatalf("setAttachBtn failed: %s", ui.routesPage.setErr)
+		t.Fatalf("ready-set checkbox toggle failed: %s", ui.routesPage.setErr)
 	}
-	ui.routesPage.tab = routesTabServer
+	ui.routesPage.tab = routesTabRules
 	ui.addQuickZoneRule(testNow, ".ru", lb.Snapshot())
 	ui.saveRoutesDraft(testNow)
 	if ui.routesPage.rulesDraftErr != "" {
@@ -515,7 +520,8 @@ func TestBugHunt2_3_CompactRuleSetsApplyAndMetadataPreservation(t *testing.T) {
 		t.Fatal(err)
 	}
 	ui.Navigate(PageRoutes)
-	ui.routesPage.tab = routesTabSets
+	ui.routesPage.tab = routesTabLists
+	ui.routesPage.setDetailsOpen = true
 	_ = layoutFrame(ui, 440, 680, 1.0)
 
 	ui.routesPage.setRemotePreview = &remoteRuleSetPreview{
@@ -570,7 +576,7 @@ func TestBugHunt4_PopoverBackdropDismissAndURLRouteCheck(t *testing.T) {
 		t.Fatal(err)
 	}
 	ui.Navigate(PageRoutes)
-	ui.routesPage.tab = routesTabServer
+	ui.routesPage.tab = routesTabRules
 	_ = layoutFrame(ui, 1440, 900, 1.0)
 
 	// Full URL pasted into Route Check matches twitch.tv rule cleanly.

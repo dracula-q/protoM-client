@@ -10,4 +10,8 @@
     <string name="action_allow_vpn">Allow</string>
     <string name="update_skipped">Skipped</string>
     <string name="update_error">Error: %1$s</string>
+    <string name="setting_mtu_title">Tunnel MTU</string>
+    <string name="setting_mtu_caption">Default 1500, range %1$d–%2$d bytes. Applied to the VPN interface and packet stack on the next connection.</string>
+    <string name="setting_mtu_active_caption">Default 1500, range %1$d–%2$d bytes. The current session keeps its MTU until reconnect.</string>
+    <string name="setting_mtu_invalid">Enter a whole number from %1$d to %2$d.</string>
 </resources>
