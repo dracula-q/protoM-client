@@ -2,7 +2,9 @@
 
 [English](README.en.md)
 
-Отдельный репозиторий приложений для Linux, Windows и Android: `dracula-q/protoM-client` (ветка `main`), Go-модуль `github.com/dracula-q/protoM-client`. Здесь находятся консольный клиент, настольный интерфейс и утилита `protom-desktop`, Android-приложение и его Go-мост. Формат протокола и сервер относятся к модулю `github.com/dracula-q/protoM`, версия которого закреплена в `go.mod` и `go.sum` без `replace`.
+Отдельный публичный репозиторий приложений для Linux, Windows и Android: `dracula-q/protoM-client` (ветка `main`), Go-модуль `github.com/dracula-q/protoM-client`. Здесь находятся консольный клиент, настольный интерфейс и утилита `protom-desktop`, Android-приложение и его Go-мост. Формат протокола и сервер относятся к модулю `github.com/dracula-q/protoM`, версия которого закреплена в `go.mod` и `go.sum` без `replace`.
+
+Сервер, установка на VPS и быстрая команда обновления установленного сервера описаны в [README protoM](https://github.com/dracula-q/protoM/blob/main/README.md#быстрое-обновление-установленного-сервера).
 
 ## Сборка
 
@@ -17,12 +19,15 @@ bash scripts/build-cli.sh                    # архивы консольног
 
 ## Установка готовых сборок
 
-Релизы лежат в приватном репозитории `dracula-q/protoM-client`; для скачивания нужна учётная запись с доступом на чтение. Без тега `gh release download` берёт последний опубликованный релиз:
+Репозиторий `dracula-q/protoM-client` публичный: релизы и файлы скачиваются без учётной записи и токена. Ссылка `/releases/latest/download/<файл>` отдаёт файл последнего опубликованного релиза. Например, для Linux amd64:
 
 ```sh
-gh auth login --hostname github.com --web
-gh release download --repo dracula-q/protoM-client --pattern '<файл-из-релиза>'
+curl -fsSL -o SHA256SUMS https://github.com/dracula-q/protoM-client/releases/latest/download/SHA256SUMS
+curl -fsSL -o protom-desktop-linux-amd64.tar.gz https://github.com/dracula-q/protoM-client/releases/latest/download/protom-desktop-linux-amd64.tar.gz
+grep -E '  protom-desktop-linux-amd64\.tar\.gz$' SHA256SUMS | sha256sum -c -
 ```
+
+Для другого файла подставьте его имя в обоих запросах `curl` и в `grep`; список файлов опубликован на странице релизов. Если GitHub CLI уже настроен, вместо `curl` можно использовать `gh release download --repo dracula-q/protoM-client --pattern '<файл-из-релиза>'`.
 
 - **Linux amd64 (GUI и CLI):** распакуйте `protom-desktop-linux-amd64.tar.gz` и выполните `./protom-desktop-linux-amd64/install.sh` (без root). Установщик кладёт `protom-gui`, `protom-desktop`, `.desktop` и SVG-иконку `dev.protom.client` в пользовательские XDG-каталоги; ярлык с абсолютным путём находится в Noctalia и других лаунчерах по `.desktop`, отдельный вход в PATH не требуется. Удаление — тем же `install.sh --uninstall`, данные профилей и настроек сохраняются. Подробнее: [docs/icons.ru.md](docs/icons.ru.md). Для запуска GUI нужны системные EGL/GLES/Vulkan и X11/Wayland библиотеки.
 - **Windows amd64:** скачайте готовый самостоятельный GUI `protom-gui.exe` (обязательных sidecar нет; для TUN положите официальный `wintun.dll` `amd64` рядом с exe или укажите путь через `-wintun-dll`; локальный и системный прокси работают без Wintun и прав администратора). Для полного комплекта с CLI `protom-desktop.exe`, примером конфига и памяткой распакуйте `protom-desktop-win-amd64.zip` в отдельный каталог. Оба варианта поддерживают автообновление.
@@ -64,8 +69,8 @@ GOPROXY="file:///path/to/sdkproxy,$(go env GOPROXY)" go build ./cmd/protom-clien
 
 ## Обновления, подписание и релизы
 
-- Проверка обновлений по умолчанию обращается к релизам `dracula-q/protoM-client` через GitHub API (`/releases/latest`) без встроенного токена. Пока репозиторий приватный, анонимная проверка ограничена и может вернуть 404; токен в приложение не внедряется. После открытия репозитория источником служит публичный `dracula-q/protoM-client/releases/latest`. Пользователь может указать собственный `update_repo` или `update_endpoint` в настройках — сохранённое значение не перезаписывается. Вручную файлы релиза скачиваются через `gh` под своей учётной записью.
-- Немодальное уведомление об обновлении: при запуске GUI или Android-приложения (если включена `auto_update_check`, версия не пропущена и проверка нашла обновление) сверху на ~8 секунд плавно выезжает компактная шторка с лёгким затемнением-прозрачностью; она не забирает фокус, не имеет подложки и не мешает работать, закрывать её необязательно. Одна версия показывается один раз за сеанс; учитываются RU/EN, тема, масштаб и reduced motion. Ошибки сети, 404 приватного репозитория и отсутствие обновления отображаются молча и не попадают в шторку. Кнопка «Установить»/Install запускает только существующую загрузку с проверкой `SHA256SUMS` и доверенных URL по явному нажатию: Android открывает штатный системный установщик, Desktop устанавливает обновление и предлагает «Перезапустить»/Restart только по нажатию (активный VPN сам не останавливается). Ручная проверка в настройках/CLI (`protom-desktop update check`/`apply`) сохранена; CLI шторку не рисует. Единый клиентский номер версии `PROTOM_VERSION_NAME` прошивается в Desktop и в `BuildConfig.VERSION_NAME` Android; подробности — в [docs/clients.ru.md](docs/clients.ru.md#обновления-подписание-и-релизы).
+- Проверка обновлений по умолчанию обращается к публичным релизам `dracula-q/protoM-client` через GitHub API (`/releases/latest`) без встроенного токена; вход в GitHub и токен не требуются. Пользователь может указать собственный `update_repo` или `update_endpoint` в настройках — сохранённое значение не перезаписывается. Вручную файлы релиза скачиваются по прямой ссылке `/releases/latest/download/<файл>` или через `gh` (если GitHub CLI настроен).
+- Немодальное уведомление об обновлении: при запуске GUI или Android-приложения (если включена `auto_update_check`, версия не пропущена и проверка нашла обновление) сверху на ~8 секунд плавно выезжает компактная шторка с лёгким затемнением-прозрачностью; она не забирает фокус, не имеет подложки и не мешает работать, закрывать её необязательно. Одна версия показывается один раз за сеанс; учитываются RU/EN, тема, масштаб и reduced motion. Ошибки сети, HTTP-ошибки и отсутствие обновления отображаются молча и не попадают в шторку. Кнопка «Установить»/Install запускает только существующую загрузку с проверкой `SHA256SUMS` и доверенных URL по явному нажатию: Android открывает штатный системный установщик, Desktop устанавливает обновление и предлагает «Перезапустить»/Restart только по нажатию (активный VPN сам не останавливается). Ручная проверка в настройках/CLI (`protom-desktop update check`/`apply`) сохранена; CLI шторку не рисует. Единый клиентский номер версии `PROTOM_VERSION_NAME` прошивается в Desktop и в `BuildConfig.VERSION_NAME` Android; подробности — в [docs/clients.ru.md](docs/clients.ru.md#обновления-подписание-и-релизы).
 - Push в `main` запускает `.github/workflows/release.yml`: тег `v1.0.<github.run_number>`, Android `versionName=1.0.<run_number>` и `versionCode=1+<run_number>`, сборка CLI/desktop/AAR, самостоятельного `protom-gui.exe` и неподписанного release APK. В job публикации APK подписывается секретами `ANDROID_KEYSTORE_BASE64`/`ANDROID_KEYSTORE_PASSWORD`, затем формируется единый `SHA256SUMS`; черновик становится публичным только после сверки файлов и свежести `main`. Назначение файлов, порядок версий и проверки описаны в [docs/releases.ru.md](docs/releases.ru.md).
 
 [GPLv3](LICENSE) · [Лицензии зависимостей](THIRD_PARTY_LICENSES.md)

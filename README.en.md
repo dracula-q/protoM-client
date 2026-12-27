@@ -2,7 +2,9 @@
 
 [Русский](README.md)
 
-This repository contains the Linux, Windows and Android apps for `dracula-q/protoM-client` (branch `main`, Go module `github.com/dracula-q/protoM-client`): the command-line client, the desktop GUI and helper, and the Android app and Go bridge. Protocol and server code live in `github.com/dracula-q/protoM`; the SDK version is pinned in `go.mod` and `go.sum` without `replace`.
+This public repository contains the Linux, Windows and Android apps for `dracula-q/protoM-client` (branch `main`, Go module `github.com/dracula-q/protoM-client`): the command-line client, the desktop GUI and helper, and the Android app and Go bridge. Protocol and server code live in `github.com/dracula-q/protoM`; the SDK version is pinned in `go.mod` and `go.sum` without `replace`.
+
+The server, VPS installation and the fast update command for an installed server are described in the [protoM README](https://github.com/dracula-q/protoM/blob/main/README.en.md#fast-update-of-an-installed-server).
 
 ## Build
 
@@ -17,12 +19,15 @@ Use `bash scripts/build-clients.sh` for desktop packages and Android. The Linux 
 
 ## Installing release builds
 
-Releases live in the private `dracula-q/protoM-client` repository; an account with read access is required. Without a tag, `gh release download` selects the latest published release:
+The `dracula-q/protoM-client` repository is public: releases and files can be downloaded without an account or token. The URL `/releases/latest/download/<file>` serves a file from the latest published release. For example, on Linux amd64:
 
 ```sh
-gh auth login --hostname github.com --web
-gh release download --repo dracula-q/protoM-client --pattern '<release-file>'
+curl -fsSL -o SHA256SUMS https://github.com/dracula-q/protoM-client/releases/latest/download/SHA256SUMS
+curl -fsSL -o protom-desktop-linux-amd64.tar.gz https://github.com/dracula-q/protoM-client/releases/latest/download/protom-desktop-linux-amd64.tar.gz
+grep -E '  protom-desktop-linux-amd64\.tar\.gz$' SHA256SUMS | sha256sum -c -
 ```
+
+For another file, substitute its name in both `curl` commands and in `grep`; the release page lists all files. If GitHub CLI is already configured, you can use `gh release download --repo dracula-q/protoM-client --pattern '<release-file>'` instead of `curl`.
 
 - **Linux amd64 (GUI and CLI):** unpack `protom-desktop-linux-amd64.tar.gz` and run `./protom-desktop-linux-amd64/install.sh` (no root). It installs `protom-gui`, `protom-desktop`, the `.desktop` entry and `dev.protom.client` SVG icon into per-user XDG directories; the launcher uses an absolute path to the installed GUI, so it appears in Noctalia and other launchers via `.desktop` without depending on PATH. Remove with `install.sh --uninstall`; profiles and settings are preserved. See [docs/icons.ru.md](docs/icons.ru.md). The GUI needs system EGL/GLES/Vulkan and X11/Wayland libraries at runtime.
 - **Windows amd64:** download the ready standalone GUI `protom-gui.exe` (no mandatory sidecars; for TUN place the official amd64 `wintun.dll` next to the exe or pass its path via `-wintun-dll`; local and system proxy modes work without Wintun or administrator rights). For the full bundle with the `protom-desktop.exe` CLI, example config and Wintun notes, unpack `protom-desktop-win-amd64.zip` into a dedicated directory. Both support auto-update.
@@ -64,8 +69,8 @@ The build depends on the protocol SDK at compile time: Go fetches `github.com/dr
 
 ## Updates, signing and releases
 
-- Update checks default to `dracula-q/protoM-client` releases via the GitHub API (`/releases/latest`) without an embedded token. While the repository is private, unauthenticated checks are limited and may return 404; no token is built into the app. Once the repository is public, the source is `dracula-q/protoM-client/releases/latest`. Users may configure their own `update_repo` or `update_endpoint` in settings; saved values are preserved. Manual downloads use `gh` under the user's own account.
-- Non-modal update notice: on GUI or Android startup (when `auto_update_check` is on, the version is not skipped and a check finds an update) a compact curtain slides in at the top for ~8 seconds with a gentle slide/fade animation. It takes no focus, has no backdrop and does not block work; dismissing it is optional. Each version is announced once per session; RU/EN, theme, scale and reduced motion are respected. Network failures, private-repository 404s and no-update results stay silent and never appear in the notice. The Install button triggers only the existing download with `SHA256SUMS` and trusted-URL verification on an explicit click: Android opens the system installer, Desktop applies the update and offers Restart only when clicked (an active VPN is not stopped automatically). Manual checking in settings/CLI (`protom-desktop update check`/`apply`) is preserved; the CLI does not draw the notice. The unified client release number `PROTOM_VERSION_NAME` is injected into Desktop and Android `BuildConfig.VERSION_NAME`; see [docs/clients.md](docs/clients.md#updates-signing-and-releases).
+- Update checks default to public `dracula-q/protoM-client` releases via the GitHub API (`/releases/latest`) without an embedded token; no GitHub login or token is required. Users may configure their own `update_repo` or `update_endpoint` in settings; saved values are preserved. Manual downloads use direct `/releases/latest/download/<file>` URLs or `gh` (when GitHub CLI is configured).
+- Non-modal update notice: on GUI or Android startup (when `auto_update_check` is on, the version is not skipped and a check finds an update) a compact curtain slides in at the top for ~8 seconds with a gentle slide/fade animation. It takes no focus, has no backdrop and does not block work; dismissing it is optional. Each version is announced once per session; RU/EN, theme, scale and reduced motion are respected. Network failures, HTTP errors and no-update results stay silent and never appear in the notice. The Install button triggers only the existing download with `SHA256SUMS` and trusted-URL verification on an explicit click: Android opens the system installer, Desktop applies the update and offers Restart only when clicked (an active VPN is not stopped automatically). Manual checking in settings/CLI (`protom-desktop update check`/`apply`) is preserved; the CLI does not draw the notice. The unified client release number `PROTOM_VERSION_NAME` is injected into Desktop and Android `BuildConfig.VERSION_NAME`; see [docs/clients.md](docs/clients.md#updates-signing-and-releases).
 - A push to `main` runs `.github/workflows/release.yml`: tag `v1.0.<github.run_number>`, Android `versionName=1.0.<run_number>` and `versionCode=1+<run_number>`, CLI/desktop/AAR, standalone `protom-gui.exe` and unsigned release APK builds. The publish job signs the APK with `ANDROID_KEYSTORE_BASE64`/`ANDROID_KEYSTORE_PASSWORD` secrets, creates a unified `SHA256SUMS`, and makes the draft public only after asset and `main` freshness checks. File purposes, version schemes and checks are described in [docs/releases.ru.md](docs/releases.ru.md).
 
 [GPLv3](LICENSE) · [Third-party licenses](THIRD_PARTY_LICENSES.md)
