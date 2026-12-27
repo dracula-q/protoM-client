@@ -168,7 +168,8 @@ type routesPageState struct {
 	testBtn    widget.Clickable
 	testResult string
 
-	// Bypass VPN tab (profile/global split tunnel domains & CIDRs).
+	// Domains tab (global split tunnel domains & CIDRs).
+	bypassList     widget.List
 	bypassModeBtns [3]widget.Clickable
 	bypassDomEd    widget.Editor
 	bypassDomAdd   widget.Clickable
@@ -797,11 +798,13 @@ func (u *UI) layoutRoutesPage(gtx layout.Context, snap core.Snapshot, bp windowB
 		sub = u.t("routes.setsSubtitle")
 	} else if u.routesPage.tab == routesTabApps {
 		sub = u.t("routes.appsSubtitle")
+	} else if u.routesPage.tab == routesTabBypass {
+		sub = u.t("routes.domainsSubtitle")
 	}
 
-	// Compact edited-profile switcher + live policy status badge on non-Sets tabs.
+	// Compact edited-profile switcher + live policy status badge on profile-scoped tabs.
 	hdrToolsW := 0
-	if u.routesPage.tab != routesTabSets {
+	if u.routesPage.tab != routesTabSets && u.routesPage.tab != routesTabBypass {
 		rx := padH + innerW
 		effStatus := u.routesPage.routingStatus
 		if effStatus == "" && isSessionLocked(snap.State) && snap.ProfileID == u.routesPage.profileID {
@@ -919,7 +922,7 @@ func (u *UI) layoutRoutesPage(gtx layout.Context, snap core.Snapshot, bp windowB
 	}
 	y += gtx.Dp(80)
 
-	// Sub-tabs: Server selection | Bypass VPN | Rule sets | Apps.
+	// Sub-tabs: Server selection | Domains | Rule sets | Apps.
 	tabLabels := []string{
 		u.t("routes.tabServer"),
 		u.t("routes.tabBypass"),
@@ -2507,6 +2510,18 @@ func (u *UI) ruleTargetLabel(row *routeRowDraft) string {
 	}
 }
 
+// ruleSetActionLabel localizes the catch-all action column for a RuleSet.
+func (u *UI) ruleSetActionLabel(defaultAction string) string {
+	switch defaultAction {
+	case profiles.RouteActionProxy:
+		return u.t("conn.filterProxied")
+	case profiles.RouteActionBlock:
+		return u.t("conn.blocked")
+	default:
+		return u.t("conn.direct")
+	}
+}
+
 // normalizeRouteCheckHost extracts the bare host/IP when a user pastes a full
 // URL (https://youtube.com/watch?v=1) or host:port (youtube.com:443, [::1]:443).
 func normalizeRouteCheckHost(raw string) string {
@@ -2776,7 +2791,7 @@ func (u *UI) saveRoutesDraft(now time.Time) {
 	}
 }
 
-// layoutRoutesBypassTab renders the Bypass VPN (split tunneling) domain & CIDR rules.
+// layoutRoutesBypassTab renders the global Domains & networks (split tunneling) list.
 func (u *UI) layoutRoutesBypassTab(gtx layout.Context) {
 	w := gtx.Constraints.Max.X
 	h := gtx.Constraints.Max.Y
@@ -2792,11 +2807,7 @@ func (u *UI) layoutRoutesBypassTab(gtx layout.Context) {
 		if r.bypassModeBtns[i].Clicked(gtx) {
 			next := st.Clone()
 			next.Mode = modes[i]
-			if err := u.backend.SetSplitTunnel(next); err != nil {
-				r.bypassErr = profiles.RedactError(err)
-			} else {
-				r.bypassErr = ""
-				u.reloadPrefs()
+			if u.saveBypassSplitTunnel(next) {
 				st = u.prefs.SplitTunnel
 			}
 			gtx.Execute(op.InvalidateCmd{})
@@ -2813,17 +2824,18 @@ func (u *UI) layoutRoutesBypassTab(gtx layout.Context) {
 		}
 	}
 	if addDom {
-		val := strings.TrimSpace(r.bypassDomEd.Text())
-		if val != "" {
-			next := st.Clone()
-			next.Domains = append(next.Domains, val)
-			if err := u.backend.SetSplitTunnel(next); err != nil {
-				r.bypassErr = profiles.RedactError(err)
+		if raw := strings.TrimSpace(r.bypassDomEd.Text()); raw != "" {
+			if d, ok := normalizeDomainEntry(raw); !ok {
+				r.bypassErr = u.t("set.invalidDomain")
+			} else if splitDomainExists(st.Domains, d) {
+				r.bypassErr = u.t("set.duplicate")
 			} else {
-				r.bypassErr = ""
-				r.bypassDomEd.SetText("")
-				u.reloadPrefs()
-				st = u.prefs.SplitTunnel
+				next := st.Clone()
+				next.Domains = append(next.Domains, d)
+				if u.saveBypassSplitTunnel(next) {
+					r.bypassDomEd.SetText("")
+					st = u.prefs.SplitTunnel
+				}
 			}
 		}
 	}
@@ -2838,102 +2850,147 @@ func (u *UI) layoutRoutesBypassTab(gtx layout.Context) {
 		}
 	}
 	if addCIDR {
-		val := strings.TrimSpace(r.bypassCIDREd.Text())
-		if val != "" {
-			next := st.Clone()
-			next.CIDRs = append(next.CIDRs, val)
-			if err := u.backend.SetSplitTunnel(next); err != nil {
-				r.bypassErr = profiles.RedactError(err)
+		if raw := strings.TrimSpace(r.bypassCIDREd.Text()); raw != "" {
+			if c, ok := normalizeCIDREntry(raw); !ok {
+				r.bypassErr = u.t("set.invalidCIDR")
+			} else if splitCIDRExists(st.CIDRs, c) {
+				r.bypassErr = u.t("set.duplicate")
 			} else {
-				r.bypassErr = ""
-				r.bypassCIDREd.SetText("")
-				u.reloadPrefs()
-				st = u.prefs.SplitTunnel
+				next := st.Clone()
+				next.CIDRs = append(next.CIDRs, c)
+				if u.saveBypassSplitTunnel(next) {
+					r.bypassCIDREd.SetText("")
+					st = u.prefs.SplitTunnel
+				}
 			}
 		}
 	}
 
 	cardH := min(h, gtx.Dp(476))
 	drawPanelCard(gtx, u.pal, image.Rect(0, 0, w, cardH))
-	y := gtx.Dp(20)
+	cl := clip.Rect(image.Rect(0, 0, w, cardH)).Push(gtx.Ops)
+	lg := gtx
+	lg.Constraints = layout.Exact(image.Pt(w, cardH))
+	r.bypassList.Layout(lg, 1, func(gtx layout.Context, _ int) layout.Dimensions {
+		gtx.Constraints = layout.Constraints{Min: image.Pt(w, 0), Max: image.Pt(w, 1<<20)}
+		y := gtx.Dp(20)
 
-	o1 := op.Offset(image.Pt(padH, y)).Push(gtx.Ops)
-	layoutStyledText(gtx, u.shaper, pmStylePanelTitle, u.pal.Text, text.Start, 1, u.t("routes.tabBypass"))
-	o1.Pop()
-	y += gtx.Dp(38)
+		o1 := op.Offset(image.Pt(padH, y)).Push(gtx.Ops)
+		layoutStyledText(gtx, u.shaper, pmStylePanelTitle, u.pal.Text, text.Start, 1, u.t("routes.tabBypass"))
+		o1.Pop()
+		y += gtx.Dp(38)
 
-	// Mode pills.
-	mx := padH
-	for i, lbl := range modeLabels {
-		mw := measureStyledText(gtx, u.shaper, pmStyleButtonSec, 1, lbl).Size.X + gtx.Dp(24)
-		if mx+mw > padH+innerW && mx > padH {
-			mx = padH
-			y += gtx.Dp(42)
+		// Mode pills.
+		mx := padH
+		for i, lbl := range modeLabels {
+			mw := measureStyledText(gtx, u.shaper, pmStyleButtonSec, 1, lbl).Size.X + gtx.Dp(24)
+			if mx+mw > padH+innerW && mx > padH {
+				mx = padH
+				y += gtx.Dp(42)
+			}
+			mo := op.Offset(image.Pt(mx, y)).Push(gtx.Ops)
+			mg := gtx
+			mg.Constraints = layout.Exact(image.Pt(mw, gtx.Dp(36)))
+			isSel := st.Mode == modes[i] || (st.Mode == "" && i == 0)
+			r.bypassModeBtns[i].Layout(mg, func(gtx layout.Context) layout.Dimensions {
+				pointer.CursorPointer.Add(gtx.Ops)
+				if isSel {
+					drawGradBorderedRRect(gtx.Ops, image.Rect(0, 0, mw, gtx.Dp(36)), gtx.Dp(ToolRadius), hairline, u.pal.AccentEdge, u.pal.ActiveTop, u.pal.ActiveBottom)
+				} else {
+					drawBorderedRRect(gtx.Ops, image.Rect(0, 0, mw, gtx.Dp(36)), gtx.Dp(ToolRadius), hairline, u.pal.Strong, u.pal.Deep)
+				}
+				col := u.pal.Muted
+				if isSel {
+					col = u.pal.Accent
+				}
+				lo := op.Offset(image.Pt(gtx.Dp(12), gtx.Dp(8))).Push(gtx.Ops)
+				layoutStyledText(gtx, u.shaper, pmStyleButtonSec, col, text.Start, 1, lbl)
+				lo.Pop()
+				return layout.Dimensions{Size: image.Pt(mw, gtx.Dp(36))}
+			})
+			mo.Pop()
+			mx += mw + gtx.Dp(8)
 		}
-		mo := op.Offset(image.Pt(mx, y)).Push(gtx.Ops)
-		mg := gtx
-		mg.Constraints = layout.Exact(image.Pt(mw, gtx.Dp(36)))
-		isSel := st.Mode == modes[i] || (st.Mode == "" && i == 0)
-		r.bypassModeBtns[i].Layout(mg, func(gtx layout.Context) layout.Dimensions {
-			pointer.CursorPointer.Add(gtx.Ops)
-			if isSel {
-				drawGradBorderedRRect(gtx.Ops, image.Rect(0, 0, mw, gtx.Dp(36)), gtx.Dp(ToolRadius), hairline, u.pal.AccentEdge, u.pal.ActiveTop, u.pal.ActiveBottom)
-			} else {
-				drawBorderedRRect(gtx.Ops, image.Rect(0, 0, mw, gtx.Dp(36)), gtx.Dp(ToolRadius), hairline, u.pal.Strong, u.pal.Deep)
-			}
-			col := u.pal.Muted
-			if isSel {
-				col = u.pal.Accent
-			}
-			lo := op.Offset(image.Pt(gtx.Dp(12), gtx.Dp(8))).Push(gtx.Ops)
-			layoutStyledText(gtx, u.shaper, pmStyleButtonSec, col, text.Start, 1, lbl)
-			lo.Pop()
-			return layout.Dimensions{Size: image.Pt(mw, gtx.Dp(36))}
+		y += gtx.Dp(44)
+
+		// Clear dynamic explanation right below the mode pills describing what the list does.
+		bypassDesc := u.t("split.descDisabled")
+		switch st.Mode {
+		case "exclude":
+			bypassDesc = u.t("split.descExclude")
+		case "include":
+			bypassDesc = u.t("split.descInclude")
+		}
+		bdo := op.Offset(image.Pt(padH, y)).Push(gtx.Ops)
+		bdg := gtx
+		bdg.Constraints = layout.Constraints{Max: image.Pt(innerW, gtx.Dp(54))}
+		bdDims := layoutStyledText(bdg, u.shaper, pmStyleSmall, u.pal.Muted, text.Start, 3, bypassDesc)
+		bdo.Pop()
+		y += max(gtx.Dp(18), bdDims.Size.Y) + gtx.Dp(12)
+
+		// Domain add row.
+		y = u.layoutBypassInputRow(gtx, padH, y, innerW, u.t("split.domains"), &r.bypassDomEd, "example.com / .ru / .рф", &r.bypassDomAdd, st.Domains, &r.bypassDomDel, func(idx int) {
+			next := st.Clone()
+			next.Domains = slices.Delete(next.Domains, idx, idx+1)
+			u.saveBypassSplitTunnel(next)
 		})
-		mo.Pop()
-		mx += mw + gtx.Dp(8)
-	}
-	y += gtx.Dp(44)
+		y += gtx.Dp(16)
 
-	// Clear dynamic explanation right below the mode pills describing what the list does.
-	bypassDesc := u.t("split.descDisabled")
-	switch st.Mode {
-	case "exclude":
-		bypassDesc = u.t("split.descExclude")
-	case "include":
-		bypassDesc = u.t("split.descInclude")
-	}
-	bdo := op.Offset(image.Pt(padH, y)).Push(gtx.Ops)
-	bdg := gtx
-	bdg.Constraints = layout.Constraints{Max: image.Pt(innerW, gtx.Dp(38))}
-	bdDims := layoutStyledText(bdg, u.shaper, pmStyleSmall, u.pal.Muted, text.Start, 2, bypassDesc)
-	bdo.Pop()
-	y += max(gtx.Dp(18), bdDims.Size.Y) + gtx.Dp(12)
+		// CIDR add row.
+		y = u.layoutBypassInputRow(gtx, padH, y, innerW, u.t("split.cidrs"), &r.bypassCIDREd, "10.0.0.0/8", &r.bypassCIDRAdd, st.CIDRs, &r.bypassCIDRDel, func(idx int) {
+			next := st.Clone()
+			next.CIDRs = slices.Delete(next.CIDRs, idx, idx+1)
+			u.saveBypassSplitTunnel(next)
+		})
 
-	// Domain add row.
-	y = u.layoutBypassInputRow(gtx, padH, y, innerW, u.t("split.domains"), &r.bypassDomEd, "bypass.example / .ru / .рф", &r.bypassDomAdd, st.Domains, &r.bypassDomDel, func(idx int) {
-		next := st.Clone()
-		next.Domains = append(next.Domains[:idx], next.Domains[idx+1:]...)
-		if err := u.backend.SetSplitTunnel(next); err == nil {
-			u.reloadPrefs()
+		if r.bypassErr != "" {
+			eo := op.Offset(image.Pt(padH, y+gtx.Dp(10))).Push(gtx.Ops)
+			eg := gtx
+			eg.Constraints = layout.Constraints{Max: image.Pt(innerW, gtx.Dp(40))}
+			ed := layoutStyledText(eg, u.shaper, pmStyleCaption, u.pal.Error, text.Start, 2, r.bypassErr)
+			eo.Pop()
+			y += gtx.Dp(10) + ed.Size.Y
 		}
+		return layout.Dimensions{Size: image.Pt(w, y+gtx.Dp(16))}
 	})
-	y += gtx.Dp(16)
+	cl.Pop()
+}
 
-	// CIDR add row.
-	y = u.layoutBypassInputRow(gtx, padH, y, innerW, u.t("split.cidrs"), &r.bypassCIDREd, "10.0.0.0/8", &r.bypassCIDRAdd, st.CIDRs, &r.bypassCIDRDel, func(idx int) {
-		next := st.Clone()
-		next.CIDRs = append(next.CIDRs[:idx], next.CIDRs[idx+1:]...)
-		if err := u.backend.SetSplitTunnel(next); err == nil {
-			u.reloadPrefs()
-		}
-	})
-
-	if r.bypassErr != "" {
-		eo := op.Offset(image.Pt(padH, y+gtx.Dp(10))).Push(gtx.Ops)
-		layoutStyledText(gtx, u.shaper, pmStyleCaption, u.pal.Error, text.Start, 1, r.bypassErr)
-		eo.Pop()
+// saveBypassSplitTunnel persists a Domains tab change and reports any error inline.
+func (u *UI) saveBypassSplitTunnel(next settings.SplitTunnelSettings) bool {
+	if err := u.backend.SetSplitTunnel(next); err != nil {
+		u.routesPage.bypassErr = profiles.RedactError(err)
+		return false
 	}
+	u.routesPage.bypassErr = ""
+	u.reloadPrefs()
+	return true
+}
+
+// splitDomainExists compares canonical split-tunnel domains so legacy raw entries
+// cannot produce duplicate normalized values.
+func splitDomainExists(items []string, normalized string) bool {
+	for _, it := range items {
+		if n, ok := normalizeDomainEntry(it); ok && n == normalized {
+			return true
+		}
+		if strings.EqualFold(strings.TrimSpace(it), normalized) {
+			return true
+		}
+	}
+	return false
+}
+
+func splitCIDRExists(items []string, normalized string) bool {
+	for _, it := range items {
+		if n, ok := normalizeCIDREntry(it); ok && n == normalized {
+			return true
+		}
+		if strings.TrimSpace(it) == normalized {
+			return true
+		}
+	}
+	return false
 }
 
 func (u *UI) layoutBypassInputRow(
@@ -2976,11 +3033,13 @@ func (u *UI) layoutBypassInputRow(
 	ao.Pop()
 	y += inH + gtx.Dp(10)
 
-	// Chips of added entries.
+	// Wrapped chips of added entries (scrollable via parent list, never silently hidden).
 	for len(*delBtns) < len(items) {
 		*delBtns = append(*delBtns, widget.Clickable{})
 	}
-	cx := padH
+	cx, cy := padH, y
+	chipH := gtx.Dp(26)
+	rowStep := gtx.Dp(32)
 	for i, it := range items {
 		if (*delBtns)[i].Clicked(gtx) {
 			onDelete(i)
@@ -2988,17 +3047,21 @@ func (u *UI) layoutBypassInputRow(
 		}
 		chipLbl := it + "  ×"
 		cw := measureStyledText(gtx, u.shaper, pmStyleMonoSmall, 1, chipLbl).Size.X + gtx.Dp(18)
-		if cx+cw > padH+innerW && cx > padH {
-			break
+		if cw > innerW {
+			cw = innerW
 		}
-		co := op.Offset(image.Pt(cx, y)).Push(gtx.Ops)
+		if cx > padH && cx+cw > padH+innerW {
+			cx = padH
+			cy += rowStep
+		}
+		co := op.Offset(image.Pt(cx, cy)).Push(gtx.Ops)
 		cg := gtx
-		cg.Constraints = layout.Exact(image.Pt(cw, gtx.Dp(26)))
+		cg.Constraints = layout.Exact(image.Pt(cw, chipH))
 		drawSecondaryGradButton(cg, u.shaper, u.pal, &(*delBtns)[i], "", chipLbl, true, false)
 		co.Pop()
 		cx += cw + gtx.Dp(6)
 	}
-	return y + gtx.Dp(32)
+	return cy + rowStep
 }
 
 func fetchRemoteRuleSetPreview(ctx context.Context, base profiles.RuleSet, rawURL string, currentText string, mirror string) (*remoteRuleSetPreview, error) {
@@ -3509,13 +3572,7 @@ func (u *UI) layoutRoutesSetsTab(gtx layout.Context, bp windowBreakpoint) {
 				o2.Pop()
 			}
 
-			actLbl := u.t("routes.tabBypass")
-			switch rs.DefaultAction {
-			case profiles.RouteActionProxy:
-				actLbl = u.t("conn.filterProxied")
-			case profiles.RouteActionBlock:
-				actLbl = u.t("conn.blocked")
-			}
+			actLbl := u.ruleSetActionLabel(rs.DefaultAction)
 			o3 := op.Offset(image.Pt(cAct, ty)).Push(gtx.Ops)
 			g3 := gtx
 			g3.Constraints = layout.Constraints{Max: image.Pt(max(40, cSt-cAct-gtx.Dp(8)), gtx.Dp(20))}

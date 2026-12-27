@@ -14,21 +14,32 @@ import xml.etree.ElementTree as ET
 
 res = pathlib.Path("android/app/src/main/res")
 src = pathlib.Path("android/app/src/main/java")
-EN, RU = res / "values/strings.xml", res / "values-ru/strings.xml"
+EN, RU = res / "values", res / "values-ru"
 FMT = re.compile(r"%(?:\d+\$)?[-#+ 0,(]*\d*(?:\.\d+)?[sdfxXc]")
 errors = []
 
-def load(path):
-    root = ET.parse(path).getroot()
+
+def load_dir(directory, label):
     strings, plurals, untranslatable = {}, {}, set()
-    for el in root:
-        name = el.get("name")
-        if el.tag == "string":
-            if el.get("translatable") == "false":
-                untranslatable.add(name)
-            strings[name] = "".join(el.itertext())
-        elif el.tag == "plurals":
-            plurals[name] = {i.get("quantity"): "".join(i.itertext()) for i in el.findall("item")}
+    files = sorted(directory.glob("*.xml")) if directory.is_dir() else []
+    if not files:
+        errors.append(f"{label}: no XML resources under {directory}")
+    for path in files:
+        root = ET.parse(path).getroot()
+        for el in root:
+            name = el.get("name")
+            if name is None:
+                continue
+            if el.tag == "string":
+                if name in strings:
+                    errors.append(f"{label}:{path.name}: duplicate string {name}")
+                if el.get("translatable") == "false":
+                    untranslatable.add(name)
+                strings[name] = "".join(el.itertext())
+            elif el.tag == "plurals":
+                if name in plurals:
+                    errors.append(f"{label}:{path.name}: duplicate plurals {name}")
+                plurals[name] = {i.get("quantity"): "".join(i.itertext()) for i in el.findall("item")}
     return strings, plurals, untranslatable
 
 def check_text(locale, key, text):
@@ -40,8 +51,8 @@ def check_text(locale, key, text):
     if t[:1] in ("@", "?"):
         errors.append(f"{locale}:{key}: leading {t[0]} must be escaped")
 
-en_s, en_p, en_untr = load(EN)
-ru_s, ru_p, ru_untr = load(RU)
+en_s, en_p, en_untr = load_dir(EN, "en")
+ru_s, ru_p, ru_untr = load_dir(RU, "ru")
 
 en_keys = set(en_s) - en_untr
 for k in sorted(en_keys - set(ru_s)):

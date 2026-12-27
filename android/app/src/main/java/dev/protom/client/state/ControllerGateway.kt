@@ -1100,25 +1100,6 @@ object MobileJsonParser {
         } else {
             SplitTunnelUi()
         }
-        val mascotObj = obj.optJSONObject("mascot") ?: obj.optJSONObject("shoroh")
-        val shoroh = if (mascotObj != null) {
-            ShorohSettingsUi(
-                enabled = mascotObj.optBoolean("enabled", true),
-                reducedMotion = mascotObj.optBoolean("reduced_motion", false),
-                interactive = if (mascotObj.has("cursor_reaction")) {
-                    mascotObj.optBoolean("cursor_reaction", true)
-                } else {
-                    mascotObj.optBoolean("interactive", true)
-                },
-                roamOutsideHeader = mascotObj.optBoolean("roam_outside_header", true),
-                autonomousFreq = mascotObj.optString("autonomous_freq", "sometimes").ifEmpty { "sometimes" },
-                posX = mascotObj.optDouble("pos_x", 0.0).toFloat(),
-                posY = mascotObj.optDouble("pos_y", 0.0).toFloat(),
-                hasCustomPos = mascotObj.optBoolean("has_custom_pos", false),
-            )
-        } else {
-            ShorohSettingsUi()
-        }
         val workspaceObj = obj.optJSONObject("workspace")
         val wideSplit = when {
             obj.has("wide_split_panels") -> obj.optBoolean("wide_split_panels", true)
@@ -1137,7 +1118,6 @@ object MobileJsonParser {
             updateRepo = obj.optString("update_repo", "dracula-q/protoM-client").ifEmpty { "dracula-q/protoM-client" },
             updateEndpoint = obj.optString("update_endpoint"),
             skippedVersion = obj.optString("skipped_version"),
-            shoroh = shoroh,
             wideSplitPanels = wideSplit,
             ruleSetMirror = normalizeMirror(obj.optString("rule_set_mirror", "direct")),
         )

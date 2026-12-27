@@ -218,6 +218,8 @@ private fun ServerLibraryPane(
                     onClick = {
                         selectedServerId = if (expanded) null else srv.id
                         deletingId = null
+                        renamingId = null
+                        replacementId = ""
                     },
                 ),
             ) {
@@ -279,29 +281,35 @@ private fun ServerLibraryPane(
                     }
 
                     if (isRenaming) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
                             PmTextInput(
                                 value = renameDraft,
                                 onValueChange = { renameDraft = it },
                                 placeholder = stringResource(R.string.profile_name_placeholder),
-                                modifier = Modifier.weight(1f),
                             )
-                            Spacer(modifier = Modifier.width(PmSpace.s2))
-                            PmGhostButton(
-                                label = stringResource(R.string.action_save),
-                                tint = PmColor.AccentBase,
-                                onClick = {
-                                    callbacks.onRenameServer(srv.id, renameDraft.trim())
-                                    renamingId = null
-                                },
-                            )
-                            PmGhostButton(
-                                label = stringResource(R.string.action_cancel),
-                                onClick = { renamingId = null },
-                            )
+                            Spacer(modifier = Modifier.height(PmSpace.s2))
+                            FlowRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(PmSpace.s2),
+                                verticalArrangement = Arrangement.spacedBy(PmSpace.s2),
+                            ) {
+                                PmGhostButton(
+                                    label = stringResource(R.string.action_save),
+                                    enabled = renameDraft.trim().isNotEmpty(),
+                                    tint = PmColor.AccentBase,
+                                    onClick = {
+                                        val clean = renameDraft.trim()
+                                        if (clean.isNotEmpty()) {
+                                            callbacks.onRenameServer(srv.id, clean)
+                                            renamingId = null
+                                        }
+                                    },
+                                )
+                                PmGhostButton(
+                                    label = stringResource(R.string.action_cancel),
+                                    onClick = { renamingId = null },
+                                )
+                            }
                         }
                     } else if (isDeleting) {
                         Text(
@@ -331,7 +339,11 @@ private fun ServerLibraryPane(
                             )
                         }
                         Spacer(modifier = Modifier.height(PmSpace.s3))
-                        Row(horizontalArrangement = Arrangement.spacedBy(PmSpace.s2)) {
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(PmSpace.s2),
+                            verticalArrangement = Arrangement.spacedBy(PmSpace.s2),
+                        ) {
                             PmGhostButton(
                                 label = stringResource(R.string.action_cancel),
                                 onClick = { deletingId = null },
@@ -366,7 +378,12 @@ private fun ServerLibraryPane(
                             )
                             PmGhostButton(
                                 label = stringResource(R.string.action_duplicate),
-                                onClick = { callbacks.onDuplicateServer(srv.id, "${srv.name} (2)") },
+                                onClick = {
+                                    callbacks.onDuplicateServer(
+                                        srv.id,
+                                        uniqueDuplicateName(srv.name, uiState.serversLibrary.map { it.name }),
+                                    )
+                                },
                             )
                             PmDestructiveButton(
                                 label = stringResource(R.string.action_delete),
@@ -383,6 +400,7 @@ private fun ServerLibraryPane(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ImportAddPane(
     uiState: ClientUiState,
@@ -402,10 +420,20 @@ private fun ImportAddPane(
         }
     }
 
-    // Clear editor text once an import completes cleanly.
-    LaunchedEffect(importState.hasBuffer, importState.importing) {
-        if (!importState.hasBuffer && !importState.importing && editorText.isNotEmpty()) {
-            editorText = ""
+    // Keep the visible editor in sync with the write-only import buffer:
+    //  - clear leftover text once an import completes or is cleared;
+    //  - drop stale editor text when a file picker (SAF) replaces the buffer,
+    //    because the buffer intentionally never exposes raw file bytes to UI.
+    LaunchedEffect(importState.hasBuffer, importState.importing, importState.summary) {
+        if (!importState.hasBuffer && !importState.importing) {
+            if (editorText.isNotEmpty()) {
+                editorText = ""
+            }
+        } else if (importState.hasBuffer && editorText.isNotEmpty()) {
+            val editorSummary = Formatters.summarizeImportBuffer(editorText.toByteArray(Charsets.UTF_8))
+            if (editorSummary != importState.summary) {
+                editorText = ""
+            }
         }
     }
 
@@ -424,10 +452,26 @@ private fun ImportAddPane(
             .padding(horizontal = gutter)
             .padding(top = PmSpace.s5, bottom = PmSpace.s7),
     ) {
-        Text(
-            text = stringResource(R.string.import_heading),
-            style = PmType.Section,
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(R.string.import_heading),
+                style = PmType.Section,
+                modifier = Modifier.weight(1f),
+            )
+            if (editorText.isNotEmpty() || importState.hasBuffer) {
+                PmGhostButton(
+                    label = stringResource(R.string.action_clear),
+                    enabled = !importState.importing,
+                    onClick = {
+                        editorText = ""
+                        callbacks.onClearImport()
+                    },
+                )
+            }
+        }
         Spacer(modifier = Modifier.height(PmSpace.s4))
 
         // Real multi-line editor with IME, cursor, selection, scroll (B2).
@@ -441,7 +485,16 @@ private fun ImportAddPane(
             isError = hasError,
             enabled = !importState.importing,
             minHeight = 188.dp,
+            maxHeight = 288.dp,
         )
+
+        if (importState.hasBuffer && editorText.isEmpty()) {
+            Spacer(modifier = Modifier.height(PmSpace.s2))
+            PmMonoBadge(
+                text = stringResource(R.string.import_from_file),
+                color = PmColor.LevelInfo,
+            )
+        }
 
         Spacer(modifier = Modifier.height(PmSpace.s4))
         Text(
@@ -593,7 +646,7 @@ private fun ImportAddPane(
                             valResult.valid -> stringResource(
                                 R.string.import_valid,
                                 serversLabel(valResult.serverCount),
-                                valResult.balanceMode.ifEmpty { "single" },
+                                balanceModeLabel(valResult.balanceMode.ifEmpty { "single" }),
                             )
                             importState.requiresExternalAck -> stringResource(R.string.import_needs_ack)
                             else -> valResult.message.ifEmpty { stringResource(R.string.import_invalid) }
@@ -661,7 +714,14 @@ private fun ImportAddPane(
         if (importState.requiresExternalAck) {
             Spacer(modifier = Modifier.height(PmSpace.s4))
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = PmSize.TouchTargetMin)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = { callbacks.onExternalAckChange(!importState.externalAckChecked) },
+                    ),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 PmCheckbox(
@@ -695,7 +755,11 @@ private fun ImportAddPane(
                     style = PmType.Caption.copy(color = PmColor.LevelWarn),
                 )
                 Spacer(modifier = Modifier.height(PmSpace.s3))
-                Row(horizontalArrangement = Arrangement.spacedBy(PmSpace.s3)) {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(PmSpace.s3),
+                    verticalArrangement = Arrangement.spacedBy(PmSpace.s2),
+                ) {
                     PmSecondaryButton(
                         label = stringResource(R.string.import_keep_in_memory),
                         onClick = callbacks.onConfirmMemoryOnlyImport,

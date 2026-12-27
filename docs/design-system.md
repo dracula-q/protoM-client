@@ -75,9 +75,9 @@ Every token is defined for both `dark` and `light` in [design-tokens.json](desig
 ## 3. Grid, geometry, iconography, and Shoroh choreography (`F06`)
 
 - **4dp spacing & corner radii:** spacing scale `2, 4, 8, 12, 16, 20, 24, 32, 40, 48, 64` dp (`24dp` desktop page margin, `20dp` panel inset, `12dp` cell gap, `16dp` Android padding). Radii: cards `16dp`; buttons, nav rows, and mode track `14dp`; inputs and switches `12dp`; `32×32dp` tool buttons and active segment indicator `10dp`. Android touch targets are at least `48×48dp`.
-- **42 custom `24×24` vector icons:** `1.75dp` rounded strokes (`3.4dp` dots for `grip` and `more`) in `internal/gui/icons` and `res/drawable/ic_pm_*.xml`, plus dual-theme topography (`icons.DrawTopographyForPalette`, `bg_pm_topography.xml`, `bg_pm_topography_light.xml`).
+- **42 custom `24×24` vector icons:** `1.75dp` rounded strokes (`3.4dp` dots for `grip` and `more`) in `internal/gui/icons` and `res/drawable/ic_pm_*.xml`, plus dual-theme Desktop topography (`icons.DrawTopographyForPalette`). Android ships only the vector icons and has no topography background drawables.
 - **Shoroh free-roaming workspace overlay (`F06`):**
-  - Rendered on a dedicated non-blocking overlay layer above the inner workspace (`internal/gui/mascot`, `internal/gui/bridge.go`, `android/.../ShorohMascot.kt`), never trapped inside the header box when roaming or dragged.
+  - Rendered on a dedicated non-blocking overlay layer above the inner workspace on Desktop (`internal/gui/mascot`, `internal/gui/bridge.go`); Android does not ship a mascot. Never trapped inside the header box when roaming or dragged.
   - **All 30 poses mapped to 5 reachable choreography families:**
     1. *Behind-panel entry, perch & return:* `hide → peek → emerge → rise → idle`
     2. *Waiting, gaze & nearby pointer:* `blink`, `look`, `up`, `down`, `lean`, `squint`

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Настройки · автозапуск, согласие VPN и состояния результата обновления (RU). -->
+    <string name="setting_start_on_boot_help">Подключать выбранный профиль после перезагрузки. Включите также «Подключаться при запуске» и один раз разрешите VPN: Android запустит подключение после первой разблокировки.</string>
+    <string name="setting_auto_connect_help">Подключаться сразу после открытия protoM. Вместе с «Запускать при загрузке» и разрешённым VPN также подключается после перезагрузки.</string>
+    <string name="setting_vpn_permission">Разрешение VPN</string>
+    <string name="setting_vpn_permission_granted">Выдано. Android сможет запустить VPN после перезагрузки, если включён автозапуск.</string>
+    <string name="setting_vpn_permission_missing">Android требует явное согласие для любого VPN-подключения, включая автозапуск. Нажмите «Разрешить» и подтвердите системный запрос.</string>
+    <string name="setting_vpn_permission_allowed">Разрешено</string>
+    <string name="action_allow_vpn">Разрешить</string>
+    <string name="update_skipped">Пропущено</string>
+    <string name="update_error">Ошибка: %1$s</string>
+</resources>

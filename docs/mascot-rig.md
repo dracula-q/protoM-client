@@ -1,4 +1,4 @@
-# protoM Mascot Asset & Rig Pipeline (`v2` Unified-Body Desktop + Android Compat)
+# protoM Mascot Asset & Rig Pipeline (`v2` Unified-Body Desktop)
 
 This document describes the reproducible preparation pipeline, manual contour/bounds table, anchor geometry, and atlas/rig schema for the **protoM** mascot.
 
@@ -17,14 +17,12 @@ This document describes the reproducible preparation pipeline, manual contour/bo
 
 ---
 
-## 2. Production Assets & Android Compatibility Split
+## 2. Production Assets (Desktop Only)
 
 - **Desktop Gio (Linux & Windows, `//go:embed`)**:
   - `internal/gui/mascot/assets/atlas.png` (`2048×1024`, `version: 2`, 50 parts)
   - `internal/gui/mascot/assets/rig.json` (47 bones, `unified_body` LBS deformable mesh + `unified_bangs` + independent eyes/limbs/scarves/props)
-- **Android Jetpack Compose (`android/app/src/main/assets/mascot/`)**:
-  - `atlas.png` (`2048×1344`, `version: 1`, 58 parts) and `rig.json` (47 bones) — current Android renderer schema.
-  - **Preserved untouched by default** (`scripts/build-mascot-atlas.py` writes Desktop-only unless `--sync-android` is explicitly passed) so the existing Android Compose renderer stays 100% compatible without breaking mobile builds. Do not use `--sync-android` until Android is migrated to the v2 schema.
+- **Android:** no mascot assets, renderer, settings or build dependency. `scripts/build-mascot-atlas.py` writes only Desktop assets, and Android builds verify that APKs contain no `assets/mascot/`.
 
 ---
 
@@ -72,7 +70,7 @@ This document describes the reproducible preparation pipeline, manual contour/bo
 Requirements: Python 3 (`>=3.10`, stdlib only) and ImageMagick 7 (`magick`). The deterministic inputs are the tracked PNGs under `maskot/source/` plus the five root `maskot/*.png` files; no ZIP archive is read.
 
 ```bash
-# Rebuild Desktop unified-body atlas.png + rig.json ONLY (preserves Android untouched):
+# Rebuild Desktop unified-body atlas.png + rig.json ONLY:
 python3 scripts/build-mascot-atlas.py
 
 # Rebuild AND render Original vs Static Prototype comparison + QA atlas previews:

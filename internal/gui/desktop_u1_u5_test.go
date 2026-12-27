@@ -434,7 +434,7 @@ func TestU3_FirstFrameTabSelectionZeroLag(t *testing.T) {
 	// 1. Direct drawPMTabs first-frame verification: single click on tab 2 updates
 	//    rendered active tab BEFORE drawing in that exact frame!
 	var btns [4]widget.Clickable
-	labels := []string{"Выбор сервера", "Обход VPN", "Наборы правил", "Приложения"}
+	labels := []string{"Выбор сервера", "Домены", "Наборы правил", "Приложения"}
 	var ops op.Ops
 	gtx := layout.Context{
 		Ops:         &ops,
@@ -1380,8 +1380,8 @@ func TestUXPolish_ClearAppsModesCleanProfilesEmptyRoutesAndElevationCancel(t *te
 	if got := ui.t("apps.modeInclude"); got != "Только выбранные" {
 		t.Fatalf("RU apps.modeInclude = %q, want Только выбранные", got)
 	}
-	if got := ui.t("routes.quickZones"); got != "В обход VPN:" {
-		t.Fatalf("RU routes.quickZones = %q, want В обход VPN:", got)
+	if got := ui.t("routes.quickZones"); got != "Домены — напрямую:" {
+		t.Fatalf("RU routes.quickZones = %q, want Домены — напрямую:", got)
 	}
 	ui.Navigate(PageRoutes)
 	ui.routesPage.tab = routesTabApps
@@ -1409,8 +1409,8 @@ func TestUXPolish_ClearAppsModesCleanProfilesEmptyRoutesAndElevationCancel(t *te
 	if got := ui.t("apps.modeDisabled"); got != "All via VPN" {
 		t.Fatalf("EN apps.modeDisabled = %q, want All via VPN", got)
 	}
-	if got := ui.t("routes.quickZones"); got != "Bypass VPN:" {
-		t.Fatalf("EN routes.quickZones = %q, want Bypass VPN:", got)
+	if got := ui.t("routes.quickZones"); got != "Domains — direct:" {
+		t.Fatalf("EN routes.quickZones = %q, want Domains — direct:", got)
 	}
 	_ = layoutFrame(ui, 1440, 900, 1.0)
 	_ = layoutFrame(ui, 440, 680, 1.0)
@@ -1483,7 +1483,7 @@ func TestLiveUXBatch2_UnreachableNoOverlapBypassCopyAndNoFalseConflict(t *testin
 		}
 	}
 
-	// 2. Verify clear Bypass VPN labels/subtitles & plain-Russian Routes copy (RU & EN).
+	// 2. Verify clear Domains labels/subtitles & plain-Russian Routes copy (RU & EN).
 	ui, err := buildRedesignDemoUIWithTheme(LangSettingRU, theme.ThemeDark, true)
 	if err != nil {
 		t.Fatalf("buildRedesignDemoUIWithTheme: %v", err)
@@ -1519,8 +1519,8 @@ func TestLiveUXBatch2_UnreachableNoOverlapBypassCopyAndNoFalseConflict(t *testin
 	_ = layoutFrame(ui, 440, 680, 1.0)
 
 	ui.SetLanguageSetting(LangSettingEN)
-	if got := ui.t("split.exclude"); got != "Bypass list" {
-		t.Fatalf("EN split.exclude = %q, want Bypass list", got)
+	if got := ui.t("split.exclude"); got != "List — direct" {
+		t.Fatalf("EN split.exclude = %q, want List — direct", got)
 	}
 	if got := ui.catchAllActionLabel("", "", "site", nil); got != "Via VPN (auto-select server)" {
 		t.Fatalf("EN catchAll(site) = %q", got)

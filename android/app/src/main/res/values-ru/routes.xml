@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Маршрутизация · вкладка «Домены» (общие списки доменов и сетей) -->
+    <string name="routes_tab_domains">Домены</string>
+    <string name="routes_domains_mode_label">Режим</string>
+    <string name="routes_split_mode_disabled">Все через VPN</string>
+    <string name="routes_split_mode_exclude">Список — напрямую</string>
+    <string name="routes_split_mode_include">Только список — через VPN</string>
+    <string name="routes_split_desc_disabled">Общий список доменов и сетей не используется — сайты идут по правилам профиля.</string>
+    <string name="routes_split_desc_exclude">Домены и IP из списка ниже идут напрямую (без VPN), всё остальное — через VPN.</string>
+    <string name="routes_split_desc_include">Только домены и IP из списка ниже идут через VPN, всё остальное — напрямую.</string>
+    <string name="routes_domains_section">Домены</string>
+    <string name="routes_domains_hint">Домен включает поддомены; *.example.com — только поддомены.</string>
+    <string name="routes_domains_placeholder">example.com / .ru / .рф</string>
+    <string name="routes_domains_empty">Доменов пока нет</string>
+    <string name="routes_domains_invalid">Укажите корректный домен, например example.com, .ru или *.example.com</string>
+    <string name="routes_domains_duplicate">Такая запись уже есть в списке</string>
+    <string name="routes_cidrs_section">Сети (CIDR)</string>
+    <string name="routes_cidrs_placeholder">10.0.0.0/8 или 2001:db8::/32</string>
+    <string name="routes_cidrs_empty">Сетей пока нет</string>
+    <string name="routes_cidrs_invalid">Укажите корректный IP или CIDR, например 10.0.0.0/8 или 2001:db8::/32</string>
+    <string name="routes_cidrs_duplicate">Такая сеть уже есть в списке</string>
+    <string name="routes_domains_apply_next">Изменения раздельного туннелирования применятся при следующем подключении.</string>
+    <string name="routes_domains_summary">Домены: %1$d · сети: %2$d</string>
+    <string name="routes_apps_details_toggle">О фильтре приложений</string>
+</resources>

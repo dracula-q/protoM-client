@@ -288,7 +288,6 @@
 
     <string name="android_vpn_badge">Android VPN</string>
     <string name="a11y_select_profile">Select profile</string>
-    <string name="a11y_shoroh_mascot">Mascot</string>
     <string name="badge_running">running</string>
     <string name="state_enabled">Enabled</string>
     <string name="state_disabled">Disabled</string>
@@ -426,13 +425,6 @@
     <string name="settings_appearance">Appearance &amp; layout</string>
     <string name="setting_wide_split_panels">Split panels on wide screens</string>
     <string name="setting_wide_split_panels_caption">Show Charts alongside Connections and Logs on tablets.</string>
-    <string name="settings_shoroh">Mascot</string>
-    <string name="setting_shoroh_enabled">Show mascot</string>
-    <string name="setting_shoroh_enabled_caption">Display the mascot over topographic contours on Overview.</string>
-    <string name="setting_shoroh_reduced_motion">Reduced motion</string>
-    <string name="setting_shoroh_reduced_motion_caption">Disable spontaneous flights and idle sway while keeping clear static reactions.</string>
-    <string name="setting_shoroh_interactive">Pointer &amp; touch reactions</string>
-    <string name="setting_shoroh_interactive_caption">Track touch and hover gaze and respond to taps and long-press drag.</string>
     <string name="settings_about">About</string>
     <string name="about_storage_title">Secret storage</string>
 
@@ -443,7 +435,6 @@
     <string name="toast_copied">Copied</string>
     <string name="toast_profile_conflict">Profile was updated elsewhere; reloaded latest version</string>
     <string name="toast_theme_save_failed">Could not save theme</string>
-    <string name="toast_shoroh_reset">Mascot returned to header</string>
     <string name="toast_ruleset_updated">Rule set updated</string>
     <string name="action_move_left">Move tab left</string>
     <string name="action_move_right">Move tab right</string>
@@ -453,16 +444,6 @@
     <string name="theme_dark">Dark</string>
     <string name="theme_light">Light</string>
     <string name="settings_theme_caption">Applies immediately without reconnecting VPN.</string>
-
-    <!-- F06 Shoroh roaming & reset -->
-    <string name="setting_shoroh_roam">Roam outside header</string>
-    <string name="setting_shoroh_roam_caption">Allow the mascot to explore panel edges and return home.</string>
-    <string name="setting_shoroh_freq">Autonomous activity</string>
-    <string name="shoroh_freq_never">Never</string>
-    <string name="shoroh_freq_rarely">Rarely</string>
-    <string name="shoroh_freq_sometimes">Sometimes</string>
-    <string name="shoroh_freq_often">Often</string>
-    <string name="action_shoroh_reset">Reset position</string>
 
     <!-- F03 Routes & RuleSets -->
     <string name="routes_match_type_label">Match type</string>

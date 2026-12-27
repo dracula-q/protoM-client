@@ -39,6 +39,7 @@ interface ToastStrings {
     fun updateDownloaded(): String = "Update downloaded and verified"
     fun updateCheckFailed(reason: String): String = "Could not check for updates · $reason"
     fun updateDownloadFailed(reason: String): String = "Download failed · $reason"
+    fun vpnPermissionDenied(): String = "VPN permission denied"
     fun logsCopied(): String = "Logs copied"
     fun logsCleared(): String = "Logs cleared"
     fun bundleExportSaved(): String = "Diagnostic report saved"
@@ -51,7 +52,6 @@ interface ToastStrings {
 
     fun routeConflictError(): String = "Profile was modified elsewhere; reloaded latest version"
     fun themeSaveFailed(): String = "Could not save theme"
-    fun shorohReset(): String = "Mascot returned to header"
     fun ruleSetUpdated(): String = "Rule set updated"
     fun routingPresetApplied(): String = "Routing preset applied"
     fun ruleSetMirrorSaved(): String = "Rule set mirror updated"
@@ -90,6 +90,7 @@ class ClientStateController(
     private val onLoadInstalledApps: suspend () -> List<InstalledAppInfo> = { emptyList() },
     private val onDisengageKillSwitchVpn: () -> Unit = {},
     private val onOpenSystemVpnSettings: () -> Unit = {},
+    private val onRequestVpnPermission: () -> Unit = {},
     private val onInstallApk: (apkPath: String) -> Unit = {},
     private val updateDownloadDirProvider: () -> String = { "" },
     private val onSyncBootPreferences: (SettingsUi) -> Unit = {},
@@ -225,6 +226,7 @@ class ClientStateController(
                 lastObservedSessionId = snap.sessionId
             }
 
+            val vpnGranted = runCatching { isVpnPermissionGranted() }.getOrDefault(false)
             var resolvedActiveId: String? = null
             var resolvedKsActive = false
             _state.update { cur ->
@@ -257,6 +259,7 @@ class ClientStateController(
                     killSwitchActive = ksActive,
                     subscriptionsState = cur.subscriptionsState.copy(items = subs),
                     banner = computeBanner(effectiveSnap, cur.banner),
+                    vpnPermissionGranted = vpnGranted,
                 )
             }
 
@@ -284,7 +287,7 @@ class ClientStateController(
                     !targetId.isNullOrBlank() &&
                     snap.state == SessionState.IDLE &&
                     !resolvedKsActive &&
-                    isVpnPermissionGranted()
+                    vpnGranted
                 ) {
                     onStartVpnRequested(targetId)
                 }
@@ -452,6 +455,7 @@ class ClientStateController(
                     refreshRuleSets()
                 }
             }
+            RulesTab.DOMAINS -> Unit
         }
     }
 
@@ -627,8 +631,6 @@ class ClientStateController(
             "" to ""
         }
         _state.update { cur ->
-            val prevState = cur.snapshot.state
-            val prevServer = cur.snapshot.serverState
             val nextKs = when {
                 event.killSwitchActive -> true
                 event.state == SessionState.RUNNING || event.state == SessionState.IDLE -> {
@@ -638,14 +640,6 @@ class ClientStateController(
                 event.state == SessionState.FAILED -> serviceKillSwitchActive
                 else -> cur.killSwitchActive
             }
-            val netEvent = when {
-                event.state == SessionState.FAILED && prevState != SessionState.FAILED -> "error"
-                event.server == ServerHealth.DEGRADED && prevServer != ServerHealth.DEGRADED -> "lag"
-                event.server == ServerHealth.FAILED && prevServer != ServerHealth.FAILED -> "drop"
-                event.state == SessionState.RUNNING &&
-                    (prevState == SessionState.FAILED || prevServer == ServerHealth.DEGRADED || prevServer == ServerHealth.FAILED) -> "recover"
-                else -> null
-            }
             val updatedSnap = cur.snapshot.copy(
                 sessionId = event.session,
                 state = event.state,
@@ -654,16 +648,12 @@ class ClientStateController(
                 lastErrorCode = errCode,
                 killSwitchActive = nextKs,
             )
-            val triggerKnock = netEvent == "error" || netEvent == "drop" || (nextKs && !cur.killSwitchActive)
             cur.copy(
                 snapshot = updatedSnap,
                 killSwitchActive = nextKs,
                 banner = computeBanner(updatedSnap, cur.banner),
                 activeProfileNeedsReconnect = if (event.state == SessionState.IDLE) false else cur.activeProfileNeedsReconnect,
                 routingApplyStatus = if (event.state == SessionState.RUNNING) RoutingApplyStatus.ACTIVE else cur.routingApplyStatus,
-                mascotNetworkEvent = netEvent ?: cur.mascotNetworkEvent,
-                mascotNetworkEventSeq = if (netEvent != null) cur.mascotNetworkEventSeq + 1 else cur.mascotNetworkEventSeq,
-                mascotScreenKnockSignal = if (triggerKnock) cur.mascotScreenKnockSignal + 1 else cur.mascotScreenKnockSignal,
             )
         }
         refreshSnapshot()
@@ -672,12 +662,34 @@ class ClientStateController(
     fun onVpnPermissionDenied() {
         _state.update { cur ->
             cur.copy(
+                vpnPermissionGranted = false,
                 snapshot = cur.snapshot.copy(
                     state = SessionState.FAILED,
                     lastError = "VPN permission denied",
                     lastErrorCode = "VPN_DENIED",
-                )
+                ),
             )
+        }
+    }
+
+    /** Re-reads Android's one-time VpnService consent state without prompting. */
+    fun refreshVpnPermission() {
+        val granted = runCatching { isVpnPermissionGranted() }.getOrDefault(false)
+        _state.update { cur ->
+            if (cur.vpnPermissionGranted == granted) cur else cur.copy(vpnPermissionGranted = granted)
+        }
+    }
+
+    /** Explicit user action: host shows Android's system VPN consent dialog. */
+    fun requestVpnPermission() {
+        if (_state.value.vpnPermissionGranted) return
+        onRequestVpnPermission()
+    }
+
+    fun onVpnPermissionResult(granted: Boolean) {
+        _state.update { cur -> cur.copy(vpnPermissionGranted = granted) }
+        if (!granted) {
+            showToast(toastStrings.vpnPermissionDenied())
         }
     }
 
@@ -1419,7 +1431,7 @@ class ClientStateController(
         }
     }
 
-    // --- Settings, Split Tunneling, Shoroh & Kill Switch ---
+    // --- Settings, Split Tunneling & Kill Switch ---
 
     fun setLanguage(language: String) {
         val normalized = BootPreferences.normalizeLanguageCode(language)
@@ -1459,6 +1471,9 @@ class ClientStateController(
             cur.copy(settings = cur.settings.copy(startOnBoot = enabled))
         }
         onSyncBootPreferences(_state.value.settings)
+        if (enabled && !_state.value.vpnPermissionGranted) {
+            requestVpnPermission()
+        }
         scope.launch {
             val res = withContext(ioDispatcher) {
                 runCatching {
@@ -1486,6 +1501,9 @@ class ClientStateController(
             cur.copy(settings = cur.settings.copy(autoConnect = enabled))
         }
         onSyncBootPreferences(_state.value.settings)
+        if (enabled && !_state.value.vpnPermissionGranted) {
+            requestVpnPermission()
+        }
         scope.launch {
             val res = withContext(ioDispatcher) {
                 runCatching {
@@ -1505,49 +1523,6 @@ class ClientStateController(
                 showToast(Formatters.sanitizeText(res.exceptionOrNull()?.message).ifEmpty { "Failed to update setting" })
             }
         }
-    }
-
-    fun updateShorohSettings(shoroh: ShorohSettingsUi) {
-        _state.update { cur ->
-            cur.copy(settings = cur.settings.copy(shoroh = shoroh))
-        }
-        scope.launch {
-            withContext(ioDispatcher) {
-                runCatching {
-                    val shObj = JSONObject()
-                        .put("enabled", shoroh.enabled)
-                        .put("reduced_motion", shoroh.reducedMotion)
-                        .put("interactive", shoroh.interactive)
-                        .put("cursor_reaction", shoroh.interactive)
-                        .put("roam_outside_header", shoroh.roamOutsideHeader)
-                        .put("autonomous_freq", shoroh.autonomousFreq)
-                        .put("pos_x", shoroh.posX.toDouble())
-                        .put("pos_y", shoroh.posY.toDouble())
-                        .put("has_custom_pos", shoroh.hasCustomPos)
-                    val patch = JSONObject()
-                        .put("shoroh", shObj)
-                        .put("mascot", shObj)
-                        .toString()
-                    gateway.updateSettingsPatch(patch)
-                }
-            }
-        }
-    }
-
-    fun resetShorohPosition() {
-        val next = _state.value.settings.shoroh.copy(
-            posX = 0f,
-            posY = 0f,
-            hasCustomPos = false,
-        )
-        _state.update { cur ->
-            cur.copy(
-                settings = cur.settings.copy(shoroh = next),
-                shorohResetSignal = cur.shorohResetSignal + 1,
-            )
-        }
-        updateShorohSettings(next)
-        showToast(toastStrings.shorohReset())
     }
 
     fun setWideSplitPanels(enabled: Boolean) {
@@ -1840,8 +1815,6 @@ class ClientStateController(
                 val newReleaseVersion = res.release?.version?.trim()
                 val oldReleaseVersion = cur.updateState.release?.version?.trim()
                 val releaseChanged = res.ok && newReleaseVersion != oldReleaseVersion
-                val newUpdateFound = res.ok && res.release?.updateAvailable == true &&
-                    newReleaseVersion != oldReleaseVersion
                 cur.copy(
                     updateState = cur.updateState.copy(
                         checking = false,
@@ -1851,7 +1824,6 @@ class ClientStateController(
                         downloadedApkPath = if (releaseChanged) null else cur.updateState.downloadedApkPath,
                         downloadProgress = if (releaseChanged) 0f else cur.updateState.downloadProgress,
                     ),
-                    mascotScreenKnockSignal = if (newUpdateFound) cur.mascotScreenKnockSignal + 1 else cur.mascotScreenKnockSignal,
                 )
             }
             if (res.ok) {
@@ -2038,6 +2010,7 @@ class ClientStateController(
         onSetKillSwitch = ::setKillSwitch,
         onDisengageKillSwitch = ::disengageKillSwitch,
         onOpenSystemVpnSettings = ::openSystemVpnSettings,
+        onRequestVpnPermission = ::requestVpnPermission,
         onSaveSplitTunnel = ::saveSplitTunnel,
         onRefreshInstalledApps = ::refreshInstalledApps,
         onAddSubscription = ::addSubscription,
@@ -2050,8 +2023,6 @@ class ClientStateController(
         onDownloadUpdate = ::downloadUpdate,
         onInstallDownloadedApk = ::installDownloadedApk,
         onSkipUpdateVersion = ::skipUpdateVersion,
-        onUpdateShorohSettings = ::updateShorohSettings,
-        onResetShorohPosition = ::resetShorohPosition,
         onSetTheme = ::setTheme,
         onSetWideSplitPanels = ::setWideSplitPanels,
         onRetryStorage = ::retrySecureStorage,
@@ -2374,7 +2345,6 @@ class ClientStateController(
                 diagnosticsState = cur.diagnosticsState.copy(
                     probingIndices = cur.diagnosticsState.probingIndices + serverIndex
                 ),
-                mascotScreenWipeSignal = cur.mascotScreenWipeSignal + 1,
             )
         }
 
@@ -2414,7 +2384,6 @@ class ClientStateController(
                     diagnoseCancelled = false,
                     diagnosePassed = null,
                 ),
-                mascotScreenWipeSignal = cur.mascotScreenWipeSignal + 1,
             )
         }
 
@@ -2524,10 +2493,7 @@ class ClientStateController(
                 runCatching { gateway.clearLogs() }
             }
             _state.update {
-                it.copy(
-                    logs = emptyList(),
-                    mascotScreenWipeSignal = it.mascotScreenWipeSignal + 1,
-                )
+                it.copy(logs = emptyList())
             }
             showToast(toastStrings.logsCleared())
         }

@@ -1,5 +1,6 @@
 package dev.protom.client.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -71,7 +72,7 @@ fun ProfilesScreen(
     gutter: Dp = PmSpace.s5,
     modifier: Modifier = Modifier,
 ) {
-    var selectedEditId by remember(uiState.activeProfileId, uiState.profiles) {
+    var selectedEditId by remember {
         mutableStateOf(
             uiState.editingProfileDetail?.id?.takeIf { id -> uiState.profiles.any { it.id == id } }
                 ?: uiState.activeProfile?.id
@@ -80,6 +81,22 @@ fun ProfilesScreen(
         )
     }
     var creatingNew by remember { mutableStateOf(false) }
+
+    // Keep the user's chosen profile across metadata refreshes; only repair the
+    // selection when that profile has disappeared or the list was initially empty.
+    LaunchedEffect(uiState.profiles, uiState.activeProfileId, creatingNew) {
+        if (!creatingNew && uiState.profiles.none { it.id == selectedEditId }) {
+            selectedEditId = uiState.activeProfile?.id
+                ?: uiState.profiles.firstOrNull()?.id
+                ?: ""
+        }
+    }
+
+    // Hardware/system Back while composing a new profile returns to the list
+    // instead of leaving the Profiles section and silently dropping the draft.
+    BackHandler(enabled = creatingNew) {
+        creatingNew = false
+    }
 
     LaunchedEffect(selectedEditId, creatingNew) {
         if (!creatingNew && selectedEditId.isNotEmpty()) {
@@ -267,32 +284,58 @@ private fun ProfileEditorBody(
     val loadedDetail = uiState.editingProfileDetail?.takeIf { it.id == selectedId }
     val isRunningThis = !creatingNew && uiState.isSessionActive && uiState.snapshot.profileId == selectedId
 
-    var nameDraft by remember(selectedId, creatingNew, loadedDetail?.name, meta?.name) {
-        mutableStateOf(if (creatingNew) "" else loadedDetail?.name ?: meta?.name ?: "")
+    val sourceName = loadedDetail?.name ?: meta?.name ?: ""
+    val sourceBalanceMode = loadedDetail?.balanceMode ?: meta?.balanceMode ?: "single"
+    val sourceActiveCount = loadedDetail?.activeCount ?: meta?.activeCount ?: 0
+    val sourceFailover = loadedDetail?.failover ?: meta?.failover ?: true
+    val sourceServerIds = loadedDetail?.serverIds?.ifEmpty { null } ?: meta?.serverIds ?: emptyList()
+    val sourceServerNames = loadedDetail?.serverNames?.ifEmpty { null } ?: meta?.serverNames ?: emptyList()
+    val sourceRuleSetIds = loadedDetail?.ruleSetIds ?: meta?.ruleSetIds ?: emptyList()
+
+    var nameDraft by remember(selectedId, creatingNew) {
+        mutableStateOf(if (creatingNew) "" else sourceName)
     }
-    var balanceMode by remember(selectedId, creatingNew, loadedDetail?.balanceMode, meta?.balanceMode) {
-        mutableStateOf(if (creatingNew) "single" else loadedDetail?.balanceMode ?: meta?.balanceMode ?: "single")
+    var nameEdited by remember(selectedId, creatingNew) { mutableStateOf(false) }
+    var balanceMode by remember(selectedId, creatingNew) {
+        mutableStateOf(if (creatingNew) "single" else sourceBalanceMode)
     }
-    var activeCount by remember(selectedId, creatingNew, loadedDetail?.activeCount, meta?.activeCount) {
-        mutableIntStateOf(if (creatingNew) 0 else loadedDetail?.activeCount ?: meta?.activeCount ?: 0)
+    var balanceEdited by remember(selectedId, creatingNew) { mutableStateOf(false) }
+    var activeCount by remember(selectedId, creatingNew) {
+        mutableIntStateOf(if (creatingNew) 0 else sourceActiveCount)
     }
-    var failover by remember(selectedId, creatingNew, loadedDetail?.failover, meta?.failover) {
-        mutableStateOf(if (creatingNew) true else loadedDetail?.failover ?: meta?.failover ?: true)
+    var activeCountEdited by remember(selectedId, creatingNew) { mutableStateOf(false) }
+    var failover by remember(selectedId, creatingNew) {
+        mutableStateOf(if (creatingNew) true else sourceFailover)
     }
-    var serverIds by remember(selectedId, creatingNew, loadedDetail?.serverIds, meta?.serverIds) {
-        mutableStateOf(if (creatingNew) emptyList() else loadedDetail?.serverIds?.ifEmpty { meta?.serverIds ?: emptyList() } ?: emptyList())
+    var failoverEdited by remember(selectedId, creatingNew) { mutableStateOf(false) }
+    var serverIds by remember(selectedId, creatingNew) {
+        mutableStateOf(if (creatingNew) emptyList() else sourceServerIds)
     }
-    var serverNames by remember(selectedId, creatingNew, loadedDetail?.serverNames, meta?.serverNames) {
-        mutableStateOf(if (creatingNew) emptyList() else loadedDetail?.serverNames?.ifEmpty { meta?.serverNames ?: emptyList() } ?: emptyList())
+    var serverNames by remember(selectedId, creatingNew) {
+        mutableStateOf(if (creatingNew) emptyList() else sourceServerNames)
     }
-    var ruleSetIds by remember(selectedId, creatingNew, loadedDetail?.ruleSetIds, meta?.ruleSetIds) {
-        mutableStateOf(if (creatingNew) emptyList() else (loadedDetail?.ruleSetIds ?: meta?.ruleSetIds ?: emptyList()))
+    var serversEdited by remember(selectedId, creatingNew) { mutableStateOf(false) }
+    var ruleSetIds by remember(selectedId, creatingNew) {
+        mutableStateOf(if (creatingNew) emptyList() else sourceRuleSetIds)
     }
-    var ruleSetEdited by remember(selectedId, creatingNew, loadedDetail?.ruleSetIds, meta?.ruleSetIds) {
-        mutableStateOf(false)
+    var ruleSetEdited by remember(selectedId, creatingNew) { mutableStateOf(false) }
+    var showAddServerMenu by remember(selectedId, creatingNew) { mutableStateOf(false) }
+    var confirmingDelete by remember(selectedId, creatingNew) { mutableStateOf(false) }
+
+    // Detail arrives asynchronously after metadata. Refresh only fields the user
+    // has not edited so manual edits and an explicit empty server draft survive.
+    LaunchedEffect(selectedId, creatingNew, loadedDetail, meta) {
+        if (creatingNew) return@LaunchedEffect
+        if (!nameEdited) nameDraft = sourceName
+        if (!balanceEdited) balanceMode = sourceBalanceMode
+        if (!activeCountEdited) activeCount = sourceActiveCount
+        if (!failoverEdited) failover = sourceFailover
+        if (!serversEdited) {
+            serverIds = sourceServerIds
+            serverNames = sourceServerNames
+        }
+        if (!ruleSetEdited) ruleSetIds = sourceRuleSetIds
     }
-    var showAddServerMenu by remember { mutableStateOf(false) }
-    var confirmingDelete by remember(selectedId) { mutableStateOf(false) }
 
     LaunchedEffect(confirmingDelete) {
         if (confirmingDelete) {
@@ -319,30 +362,36 @@ private fun ProfileEditorBody(
     Spacer(modifier = Modifier.height(PmSpace.s2))
     PmTextInput(
         value = nameDraft,
-        onValueChange = { nameDraft = it },
+        onValueChange = {
+            nameEdited = true
+            nameDraft = it
+        },
         placeholder = stringResource(R.string.profile_name_placeholder),
     )
 
     if (!creatingNew && meta != null) {
         Spacer(modifier = Modifier.height(PmSpace.s2))
         if (confirmingDelete) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
                 Text(
                     text = stringResource(R.string.profile_delete_confirm, meta.name),
                     style = PmType.Caption,
-                    modifier = Modifier.weight(1f),
                 )
-                PmGhostButton(label = stringResource(R.string.action_cancel), onClick = { confirmingDelete = false })
-                PmDestructiveButton(
-                    label = stringResource(R.string.action_delete),
-                    onClick = {
-                        confirmingDelete = false
-                        callbacks.onDeleteProfile(meta.id)
-                    },
-                )
+                Spacer(modifier = Modifier.height(PmSpace.s2))
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(PmSpace.s2),
+                    verticalArrangement = Arrangement.spacedBy(PmSpace.s2),
+                ) {
+                    PmGhostButton(label = stringResource(R.string.action_cancel), onClick = { confirmingDelete = false })
+                    PmDestructiveButton(
+                        label = stringResource(R.string.action_delete),
+                        onClick = {
+                            confirmingDelete = false
+                            callbacks.onDeleteProfile(meta.id)
+                        },
+                    )
+                }
             }
         } else {
             FlowRow(
@@ -359,7 +408,12 @@ private fun ProfileEditorBody(
                 }
                 PmGhostButton(
                     label = stringResource(R.string.action_duplicate),
-                    onClick = { callbacks.onDuplicateProfile(meta.id, "${meta.name} (2)") },
+                    onClick = {
+                        callbacks.onDuplicateProfile(
+                            meta.id,
+                            uniqueDuplicateName(meta.name, uiState.profiles.map { it.name }),
+                        )
+                    },
                 )
                 PmDestructiveButton(
                     label = stringResource(R.string.action_delete),
@@ -379,7 +433,10 @@ private fun ProfileEditorBody(
         label = stringResource(R.string.profile_distribution),
         selectedText = balanceModeLabel(balanceMode),
         options = balanceLabels,
-        onSelect = { idx -> balanceMode = balanceModes[idx] },
+        onSelect = { idx ->
+            balanceEdited = true
+            balanceMode = balanceModes[idx]
+        },
     )
 
     if (balanceMode != "single" && serverNames.size > 1) {
@@ -392,7 +449,10 @@ private fun ProfileEditorBody(
             label = stringResource(R.string.profile_active_count),
             selectedText = if (activeCount <= 0) stringResource(R.string.profile_active_all) else activeCount.toString(),
             options = countLabels,
-            onSelect = { idx -> activeCount = countOptions[idx] },
+            onSelect = { idx ->
+                activeCountEdited = true
+                activeCount = countOptions[idx]
+            },
         )
     }
 
@@ -401,7 +461,10 @@ private fun ProfileEditorBody(
         title = stringResource(R.string.profile_failover),
         caption = stringResource(R.string.profile_failover_caption),
         checked = failover,
-        onCheckedChange = { failover = it },
+        onCheckedChange = {
+            failoverEdited = true
+            failover = it
+        },
     )
 
     Spacer(modifier = Modifier.height(PmSpace.s5))
@@ -416,6 +479,7 @@ private fun ProfileEditorBody(
             style = PmType.Section,
             modifier = Modifier.weight(1f),
         )
+        val availableServers = uiState.serversLibrary.filter { srv -> srv.id !in serverIds }
         Box {
             PmIconButton(
                 iconRes = R.drawable.ic_pm_add,
@@ -435,18 +499,34 @@ private fun ProfileEditorBody(
                 containerColor = PmColor.SurfacePopover,
                 shape = RoundedCornerShape(PmRadius.Md),
             ) {
-                uiState.serversLibrary.forEach { srv: ServerLibraryItemUi ->
+                availableServers.forEach { srv: ServerLibraryItemUi ->
                     DropdownMenuItem(
                         text = { Text(text = srv.name, style = PmType.Body) },
                         onClick = {
                             showAddServerMenu = false
                             if (srv.id !in serverIds) {
+                                serversEdited = true
                                 serverIds = serverIds + srv.id
                                 serverNames = serverNames + srv.name
                             }
                         },
                     )
                 }
+                if (availableServers.isNotEmpty()) {
+                    PmHairlineDivider()
+                }
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = stringResource(R.string.profile_add_server),
+                            style = PmType.Body.copy(color = PmColor.AccentBase),
+                        )
+                    },
+                    onClick = {
+                        showAddServerMenu = false
+                        callbacks.onOpenAddServer()
+                    },
+                )
             }
         }
     }
@@ -467,8 +547,9 @@ private fun ProfileEditorBody(
                 name = srvName,
                 canMoveUp = idx > 0,
                 canMoveDown = idx < serverNames.lastIndex,
-                canRemove = serverNames.size > 1,
+                canRemove = true,
                 onMoveUp = {
+                    serversEdited = true
                     val newNames = serverNames.toMutableList()
                     val n = newNames.removeAt(idx)
                     newNames.add(idx - 1, n)
@@ -481,6 +562,7 @@ private fun ProfileEditorBody(
                     }
                 },
                 onMoveDown = {
+                    serversEdited = true
                     val newNames = serverNames.toMutableList()
                     val n = newNames.removeAt(idx)
                     newNames.add(idx + 1, n)
@@ -493,6 +575,7 @@ private fun ProfileEditorBody(
                     }
                 },
                 onRemove = {
+                    serversEdited = true
                     serverNames = serverNames.filterIndexed { i, _ -> i != idx }
                     if (idx < serverIds.size) {
                         serverIds = serverIds.filterIndexed { i, _ -> i != idx }

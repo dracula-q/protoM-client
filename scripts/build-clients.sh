@@ -4,6 +4,9 @@
 #
 #   bash scripts/build-clients.sh [output-dir]
 #
+# Outputs: protom-desktop-linux-amd64.tar.gz, protom-desktop-win-amd64.zip,
+# standalone protom-gui.exe (Windows amd64 GUI), and (when Android toolchain is
+# available) protom-android-arm64.aar and protom-android-arm64-debug.apk.
 # Reads pinned toolchain versions from scripts/versions.env.
 set -euo pipefail
 
@@ -105,9 +108,14 @@ Local SOCKS5/HTTP proxy and Windows System Proxy modes work from a standard non-
 EOF
 
 (cd "$WORK" && python3 -m zipfile -c "$OUT/protom-desktop-win-amd64.zip" protom-desktop-win-amd64)
+# Standalone Windows GUI binary for users. The name deliberately has no
+# win/amd64 tokens so the in-app updater keeps selecting the versioned desktop
+# zip (whose entry protom-gui.exe matches this executable for self-update).
+cp -- "$WSTAGE/protom-gui.exe" "$OUT/protom-gui.exe"
+chmod 0644 "$OUT/protom-gui.exe"
 rm -rf "$WSTAGE"
 # Only advertise files built by this invocation, even if OUT was reused.
-artifacts=(protom-desktop-linux-amd64.tar.gz protom-desktop-win-amd64.zip)
+artifacts=(protom-desktop-linux-amd64.tar.gz protom-desktop-win-amd64.zip protom-gui.exe)
 
 # ---- 3. Android arm64-v8a (16 KB ELF aligned AAR + debug APK) ----
 echo "[3/3] Building Android arm64-v8a AAR and debug APK..."
@@ -148,6 +156,16 @@ PY
 
   (cd "$ROOT/android" && ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug)
   cp "$ROOT/android/app/build/outputs/apk/debug/app-debug.apk" "$OUT/protom-android-arm64-debug.apk"
+
+  # Android packaging must not depend on or ship mascot assets (desktop-only).
+  python3 - "$OUT/protom-android-arm64-debug.apk" <<'PY'
+import sys, zipfile
+with zipfile.ZipFile(sys.argv[1]) as z:
+    banned = sorted(n for n in z.namelist() if n == "assets/mascot" or n.startswith("assets/mascot/"))
+if banned:
+    raise SystemExit("Android APK must not contain mascot assets: " + ", ".join(banned[:5]))
+print("Verified Android APK contains no assets/mascot/")
+PY
 
   if command -v zipalign >/dev/null 2>&1; then
     zipalign -c -P 16 4 "$OUT/protom-android-arm64-debug.apk"

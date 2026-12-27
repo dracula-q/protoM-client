@@ -697,6 +697,7 @@ func (u *UI) layoutSettingsUpdatesCard(gtx layout.Context) int {
 	checking := u.set.async.checking
 	downloading := u.set.async.downloading
 	checkErr := u.set.async.checkErr
+	checkOK := u.set.async.checkOK
 	checkedAt := u.set.async.checkedAt
 	dlDone, dlTotal := u.set.async.dlDone, u.set.async.dlTotal
 	u.asyncMu.Unlock()
@@ -810,17 +811,11 @@ func (u *UI) layoutSettingsUpdatesCard(gtx layout.Context) int {
 		layoutStyledText(mg, u.shaper, pmStyleTableBold, u.pal.Accent, text.Start, 1, msg)
 		mo.Pop()
 	default:
-		lbl := u.t("set.upToDate")
-		lastCheck := checkedAt
-		if lastCheck.IsZero() {
-			lastCheck = u.prefs.LastUpdateCheck
+		if lbl, ok := u.updateUpToDateStatus(gtx.Now, checking, checkErr, checkOK, checkedAt); ok {
+			mo := op.Offset(image.Pt(padH, y)).Push(gtx.Ops)
+			layoutStyledText(gtx, u.shaper, pmStyleCaption, u.pal.Muted, text.Start, 1, lbl)
+			mo.Pop()
 		}
-		if !lastCheck.IsZero() {
-			lbl = u.t("set.upToDate") + " · " + u.tf("set.checked", u.loc.Ago(gtx.Now, lastCheck))
-		}
-		mo := op.Offset(image.Pt(padH, y)).Push(gtx.Ops)
-		layoutStyledText(gtx, u.shaper, pmStyleCaption, u.pal.Muted, text.Start, 1, lbl)
-		mo.Pop()
 	}
 
 	actionsY := gtx.Dp(252)

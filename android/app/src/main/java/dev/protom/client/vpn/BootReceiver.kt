@@ -11,14 +11,15 @@ import dev.protom.client.state.BootPreferences
  * Starts ProtomVpnService automatically on device boot (or app update) when
  * both `startOnBoot` (autostart) and `autoConnect` are enabled, a profile is
  * selected, and Android VPN consent has already been granted.
+ *
+ * Uses BOOT_COMPLETED (delivered after the first user unlock) instead of
+ * LOCKED_BOOT_COMPLETED because settings live in credential-protected storage.
+ * Never requests VPN consent from the background: without prior explicit
+ * consent the launch is skipped.
  */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
-        val action = intent?.action ?: return
-        if (action != Intent.ACTION_BOOT_COMPLETED &&
-            action != Intent.ACTION_LOCKED_BOOT_COMPLETED &&
-            action != Intent.ACTION_MY_PACKAGE_REPLACED
-        ) {
+        if (!BootAutoConnectDecider.acceptsBootAction(intent?.action)) {
             return
         }
 

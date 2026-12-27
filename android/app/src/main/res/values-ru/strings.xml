@@ -295,7 +295,6 @@
 
     <string name="android_vpn_badge">Android VPN</string>
     <string name="a11y_select_profile">Выбрать профиль</string>
-    <string name="a11y_shoroh_mascot">Маскот</string>
     <string name="badge_running">активен</string>
     <string name="state_enabled">Включено</string>
     <string name="state_disabled">Выключено</string>
@@ -433,13 +432,6 @@
     <string name="settings_appearance">Вид и раскладка</string>
     <string name="setting_wide_split_panels">Делить панели на широких экранах</string>
     <string name="setting_wide_split_panels_caption">Показывать графики рядом с соединениями и логами на планшетах.</string>
-    <string name="settings_shoroh">Маскот</string>
-    <string name="setting_shoroh_enabled">Показывать маскота</string>
-    <string name="setting_shoroh_enabled_caption">Отображать маскота над контурными линиями на главном экране.</string>
-    <string name="setting_shoroh_reduced_motion">Сокращённое движение</string>
-    <string name="setting_shoroh_reduced_motion_caption">Отключить самопроизвольные перелёты и раскачку, оставив понятные статичные реакции.</string>
-    <string name="setting_shoroh_interactive">Реакция на указатель и касания</string>
-    <string name="setting_shoroh_interactive_caption">Следить взглядом за касанием и наведением, откликаться на нажатия и перенос.</string>
     <string name="settings_about">О программе</string>
     <string name="about_storage_title">Хранилище секретов</string>
 
@@ -450,7 +442,6 @@
     <string name="toast_copied">Скопировано</string>
     <string name="toast_profile_conflict">Профиль изменён в другом месте; загружена актуальная версия</string>
     <string name="toast_theme_save_failed">Не удалось сохранить тему</string>
-    <string name="toast_shoroh_reset">Маскот возвращён в шапку</string>
     <string name="toast_ruleset_updated">Набор правил обновлён</string>
     <string name="action_move_left">Сдвинуть вкладку влево</string>
     <string name="action_move_right">Сдвинуть вкладку вправо</string>
@@ -460,16 +451,6 @@
     <string name="theme_dark">Тёмная</string>
     <string name="theme_light">Светлая</string>
     <string name="settings_theme_caption">Применяется сразу, без переподключения VPN.</string>
-
-    <!-- F06 Прогулки и сброс позиции Шороха -->
-    <string name="setting_shoroh_roam">Прогулки за пределами шапки</string>
-    <string name="setting_shoroh_roam_caption">Разрешить маскоту гулять по границам панелей и возвращаться.</string>
-    <string name="setting_shoroh_freq">Частота самостоятельных действий</string>
-    <string name="shoroh_freq_never">Никогда</string>
-    <string name="shoroh_freq_rarely">Редко</string>
-    <string name="shoroh_freq_sometimes">Иногда</string>
-    <string name="shoroh_freq_often">Часто</string>
-    <string name="action_shoroh_reset">Вернуть на место</string>
 
     <!-- F03 Маршруты и наборы правил -->
     <string name="routes_match_type_label">Тип совпадения</string>

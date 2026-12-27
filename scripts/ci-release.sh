@@ -8,11 +8,13 @@
 #   bash scripts/ci-release.sh publish <tag> <sha> <branch> <release-dir>
 #
 # Release tag v1.0.<github.run_number> reuses the same tag/version on retry.
-# Publication creates an unpublished draft through the API, addresses it by its
-# returned id, tolerates eventual consistency while assets and publication
-# status propagate, uploads all assets, verifies remote checksums, verifies the
-# default branch is still at <sha>, and only then publishes and marks the
-# release as latest.
+# The release ships the signed arm64 APK, a standalone Windows GUI
+# (protom-gui.exe), the desktop bundles, the CLI archives, the Android AAR and
+# one SHA256SUMS manifest. Publication creates an unpublished draft through the
+# API, addresses it by its returned id, tolerates eventual consistency while
+# assets and publication status propagate, uploads all assets, verifies remote
+# checksums, verifies the default branch is still at <sha>, and only then
+# publishes and marks the release as latest.
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -23,6 +25,7 @@ FIND_ATTEMPTS=5
 MANIFEST=SHA256SUMS
 UNSIGNED_APK=protom-android-arm64-release-unsigned.apk
 SIGNED_APK=protom-android-arm64-release.apk
+WINDOWS_EXE=protom-gui.exe
 CLI_FILES=(
   protom-client-linux-amd64.tar.gz
   protom-client-linux-arm64.tar.gz
@@ -33,6 +36,7 @@ CLI_FILES=(
 CLIENT_FILES=(
   protom-desktop-linux-amd64.tar.gz
   protom-desktop-win-amd64.zip
+  "$WINDOWS_EXE"
   protom-android-arm64.aar
 )
 REQUIRED_RELEASE=("${CLI_FILES[@]}" "${CLIENT_FILES[@]}" "$SIGNED_APK")
@@ -91,7 +95,7 @@ copy_release_archives() {
     [ -f "$path" ] || continue
     name=$(basename "$path")
     case "$name" in
-      *.tar.gz|*.zip|*.aar) ;;
+      *.tar.gz|*.zip|*.aar|*.exe) ;;
       *) continue ;;
     esac
     if is_forbidden_name "$name"; then continue; fi
@@ -125,7 +129,7 @@ cmd_collect() {
   cp -- "$unsigned" "$staging/$UNSIGNED_APK"
   require_files "$staging" "$UNSIGNED_APK"
   echo "ci-release: staged build artifacts:"
-  (cd "$staging" && LC_ALL=C ls -1 -- *.tar.gz *.zip *.aar *.apk)
+  (cd "$staging" && LC_ALL=C ls -1 -- *.tar.gz *.zip *.aar *.exe *.apk)
 }
 
 verify_release() {
@@ -144,7 +148,7 @@ verify_release() {
       die "debug/unsigned artifact must not be released: $name"
     fi
     case "$name" in
-      *.tar.gz|*.zip|*.aar|"$SIGNED_APK"|"$MANIFEST") ;;
+      *.tar.gz|*.zip|*.aar|"$WINDOWS_EXE"|"$SIGNED_APK"|"$MANIFEST") ;;
       *) die "unexpected release file: $name" ;;
     esac
     [[ $name =~ ^[A-Za-z0-9._+-]+$ ]] || die "unsupported release filename: $name"
@@ -538,8 +542,18 @@ cmd_publish() {
       if [ -n "${GITHUB_RUN_NUMBER:-}" ]; then
         echo "- Android: versionName \`1.0.${GITHUB_RUN_NUMBER}\`, versionCode \`$((GITHUB_RUN_NUMBER + 1))\`"
       fi
-      echo "- Assets are covered by \`$MANIFEST\`."
       echo "- Workflow: ${GITHUB_SERVER_URL:-https://github.com}/${repo}/actions/runs/${GITHUB_RUN_ID:-unknown}"
+      echo
+      echo "Recommended downloads:"
+      echo '- Windows amd64 GUI: `protom-gui.exe` — standalone executable (optional `wintun.dll` beside it for TUN mode; local/system proxy need no extra files or admin rights).'
+      echo '- Windows bundle: `protom-desktop-win-amd64.zip` — `protom-gui.exe`, `protom-desktop.exe`, example config, icon, license and Wintun notes; also used by in-app auto-update.'
+      echo '- Linux amd64 GUI + CLI: `protom-desktop-linux-amd64.tar.gz` — run `./install.sh` inside (no root) to install `protom-gui`, `protom-desktop`, launcher and SVG icon.'
+      echo '- Android arm64: `protom-android-arm64-release.apk` — signed release APK for Android 8.0+ (arm64-v8a).'
+      echo
+      echo "Other files:"
+      echo '- `protom-client-*.tar.gz` / `protom-client-*.zip` — minimal static console SOCKS5/HTTP client for Linux/Windows and Android Termux.'
+      echo '- `protom-android-arm64.aar` — Go mobile SDK bridge for embedding into custom Android apps.'
+      echo "- \`$MANIFEST\` — SHA-256 checksums for every release file; verify with \`sha256sum -c $MANIFEST\`."
     } >"$notes"
     echo "Creating draft release $tag"
     if gh api --method POST "repos/$repo/releases" \

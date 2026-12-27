@@ -114,11 +114,12 @@ jobs:
           rm -rf "$RUNNER_TEMP/protom-cli" "$RUNNER_TEMP/protom-client-package" "$RUNNER_TEMP/protom-android"
           bash scripts/build.sh "$PROTOM_VERSION_NAME" "$RUNNER_TEMP/protom-cli"
 
-      - name: Build desktop packages and Android AAR
+      - name: Build desktop packages, standalone Windows GUI and Android AAR
         run: |
           set -euo pipefail
           bash scripts/build-clients.sh "$RUNNER_TEMP/protom-client-package"
           [ -s "$RUNNER_TEMP/protom-client-package/protom-android-arm64.aar" ]
+          [ -s "$RUNNER_TEMP/protom-client-package/protom-gui.exe" ]
 
       - name: Build unsigned release APK
         run: bash scripts/ci-android.sh build-unsigned "$RUNNER_TEMP/protom-android/protom-android-arm64-release-unsigned.apk"

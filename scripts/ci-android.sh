@@ -158,7 +158,10 @@ other_abis = sorted({
 })
 if other_abis:
     raise SystemExit(f"signed APK contains unexpected ABIs: {other_abis}")
-print("ci-android: verified arm64-v8a native library in signed release APK")
+mascot_assets = sorted(n for n in names if n == "assets/mascot" or n.startswith("assets/mascot/"))
+if mascot_assets:
+    raise SystemExit(f"signed APK must not contain mascot assets: {mascot_assets[:5]}")
+print("ci-android: verified arm64-v8a native library in signed release APK; no mascot assets")
 PY
 
   mkdir -p "$(dirname "$output")"

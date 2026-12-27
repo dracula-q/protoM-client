@@ -38,7 +38,6 @@ import dev.protom.client.state.ServerLibraryItemUi
 import dev.protom.client.state.SessionState
 import dev.protom.client.state.SettingsActions
 import dev.protom.client.state.SettingsUi
-import dev.protom.client.state.ShorohSettingsUi
 import dev.protom.client.state.SnapshotUi
 import dev.protom.client.state.SplitTunnelMode
 import dev.protom.client.state.SplitTunnelUi
@@ -177,7 +176,6 @@ class ProtomComposeUiTest {
                     mode = SplitTunnelMode.EXCLUDE,
                     apps = listOf("org.example.video", "org.example.removed"),
                 ),
-                shoroh = ShorohSettingsUi(enabled = true, reducedMotion = true, interactive = true),
             ),
             installedApps = listOf(
                 InstalledAppInfo("org.example.browser", "Browser"),
@@ -194,7 +192,6 @@ class ProtomComposeUiTest {
             onConfirmProfileSwitch = {},
             onCancelProfileSwitch = {},
             onEditProfile = {},
-            onOpenSettings = {},
             onOpenDiagnostics = {},
             onOpenUpdates = {},
             onRetryStorage = {},

@@ -60,6 +60,7 @@ type settingsAsync struct {
 	checking       bool
 	checkedAt      time.Time
 	checkErr       bool
+	checkOK        bool
 	checkedRelease *updater.ReleaseInfo
 
 	downloading    bool
@@ -371,6 +372,7 @@ func (u *UI) checkForUpdateAsync() {
 	}
 	u.set.async.checking = true
 	u.set.async.checkErr = false
+	u.set.async.checkOK = false
 	u.asyncMu.Unlock()
 	loc := u.loc
 	go func() {
@@ -381,6 +383,7 @@ func (u *UI) checkForUpdateAsync() {
 		u.set.async.checking = false
 		u.set.async.checkedAt = time.Now()
 		u.set.async.checkErr = err != nil
+		u.set.async.checkOK = err == nil
 		if err == nil {
 			u.set.async.checkedRelease = rel
 		}
@@ -395,6 +398,22 @@ func (u *UI) checkForUpdateAsync() {
 			u.invalidate()
 		}
 	}()
+}
+
+// updateUpToDateStatus reports whether the Updates UI may present the
+// "up to date" result and returns its localized status line. A completed
+// successful check (checkOK) is required: an in-flight request, a failed
+// attempt, or a persisted LastUpdateCheck timestamp from an earlier attempt is
+// never sufficient on its own.
+func (u *UI) updateUpToDateStatus(now time.Time, checking, checkErr, checkOK bool, checkedAt time.Time) (string, bool) {
+	if checking || checkErr || !checkOK {
+		return "", false
+	}
+	msg := u.t("set.upToDate")
+	if !checkedAt.IsZero() {
+		msg += " · " + u.tf("set.checked", u.loc.Ago(now, checkedAt))
+	}
+	return msg, true
 }
 
 // downloadAndApplyUpdateAsync starts the existing verified download/apply flow
@@ -794,17 +813,15 @@ func (u *UI) processNetworkActions(gtx layout.Context, snap core.Snapshot) {
 		if raw := strings.TrimSpace(s.domainEd.Text()); raw != "" {
 			if d, ok := normalizeDomainEntry(raw); !ok {
 				s.domainErr = u.t("set.invalidDomain")
-			} else if slices.Contains(cur.Domains, d) {
+			} else if splitDomainExists(cur.Domains, d) {
 				s.domainErr = u.t("set.duplicate")
 			} else {
 				next := cur.Clone()
 				next.Domains = append(next.Domains, d)
 				if u.saveSplitTunnel(next) {
 					s.domainEd.SetText("")
-					s.domainErr = ""
-				} else {
-					s.domainErr = u.t("set.invalidDomain")
 				}
+				s.domainErr = ""
 				cur = u.prefs.SplitTunnel.Clone()
 			}
 		}
@@ -827,17 +844,15 @@ func (u *UI) processNetworkActions(gtx layout.Context, snap core.Snapshot) {
 		if raw := strings.TrimSpace(s.cidrEd.Text()); raw != "" {
 			if c, ok := normalizeCIDREntry(raw); !ok {
 				s.cidrErr = u.t("set.invalidCIDR")
-			} else if slices.Contains(cur.CIDRs, c) {
+			} else if splitCIDRExists(cur.CIDRs, c) {
 				s.cidrErr = u.t("set.duplicate")
 			} else {
 				next := cur.Clone()
 				next.CIDRs = append(next.CIDRs, c)
 				if u.saveSplitTunnel(next) {
 					s.cidrEd.SetText("")
-					s.cidrErr = ""
-				} else {
-					s.cidrErr = u.t("set.invalidCIDR")
 				}
+				s.cidrErr = ""
 				cur = u.prefs.SplitTunnel.Clone()
 			}
 		}
@@ -1346,18 +1361,16 @@ func (u *UI) layoutSettingsUpdates(gtx layout.Context) int {
 	})
 	rel := u.knownRelease()
 	status, statusCol := "", theme.TextTertiary
-	lastCheck := a.checkedAt
-	if lastCheck.IsZero() {
-		lastCheck = u.prefs.LastUpdateCheck
-	}
 	switch {
 	case a.checking:
 	case a.checkErr:
 		status, statusCol = u.t("toast.checkFailed"), theme.StatusDanger
 	case rel != nil && rel.UpdateAvailable:
 		status, statusCol = u.tf("footer.update", displayVersion(rel.Version)), theme.TextPrimary
-	case !lastCheck.IsZero():
-		status = u.t("set.upToDate") + " · " + u.tf("set.checked", u.loc.Ago(gtx.Now, lastCheck))
+	default:
+		if msg, ok := u.updateUpToDateStatus(gtx.Now, a.checking, a.checkErr, a.checkOK, a.checkedAt); ok {
+			status, statusCol = msg, theme.TextTertiary
+		}
 	}
 	if status != "" {
 		sx := gutter + cbw + gtx.Dp(theme.Space12)

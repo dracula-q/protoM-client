@@ -71,17 +71,6 @@ data class SubscriptionUi(
         get() = if (totalBytes > 0L) (usedBytes.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f) else null
 }
 
-data class ShorohSettingsUi(
-    val enabled: Boolean = true,
-    val reducedMotion: Boolean = false,
-    val interactive: Boolean = true,
-    val roamOutsideHeader: Boolean = true,
-    val autonomousFreq: String = "sometimes",
-    val posX: Float = 0f,
-    val posY: Float = 0f,
-    val hasCustomPos: Boolean = false,
-)
-
 data class SettingsUi(
     val selectedProfileId: String = "",
     val startOnBoot: Boolean = false,
@@ -94,7 +83,6 @@ data class SettingsUi(
     val updateRepo: String = "dracula-q/protoM-client",
     val updateEndpoint: String = "",
     val skippedVersion: String = "",
-    val shoroh: ShorohSettingsUi = ShorohSettingsUi(),
     val wideSplitPanels: Boolean = true,
     val ruleSetMirror: String = "direct",
 )
@@ -113,6 +101,14 @@ data class ReleaseInfoUi(
     val rawJson: String = "",
 )
 
+enum class UpdatePhase {
+    IDLE,
+    CHECKING,
+    UPDATE_AVAILABLE,
+    UP_TO_DATE,
+    FAILED,
+}
+
 data class UpdateUiState(
     val currentVersion: String = "1.0.0",
     val checking: Boolean = false,
@@ -125,6 +121,20 @@ data class UpdateUiState(
 ) {
     val hasAvailableUpdate: Boolean
         get() = release != null && release.updateAvailable
+
+    /**
+     * Result state for the Settings > Updates card. A check in progress always
+     * takes precedence so a previous "up to date" result is never shown before
+     * the new result arrives.
+     */
+    val phase: UpdatePhase
+        get() = when {
+            checking -> UpdatePhase.CHECKING
+            release?.updateAvailable == true -> UpdatePhase.UPDATE_AVAILABLE
+            error.isNotBlank() -> UpdatePhase.FAILED
+            checkedOnce -> UpdatePhase.UP_TO_DATE
+            else -> UpdatePhase.IDLE
+        }
 }
 
 /**
@@ -555,6 +565,7 @@ enum class ServersTab {
 
 enum class RulesTab {
     RULES,
+    DOMAINS,
     SETS,
     APPS,
 }
@@ -587,7 +598,6 @@ enum class SettingsTab {
     SUBSCRIPTIONS,
     UPDATES,
     APPEARANCE,
-    SHOROH,
     ABOUT,
 }
 
@@ -663,6 +673,7 @@ data class SettingsActions(
     val onSetKillSwitch: (Boolean) -> Unit,
     val onDisengageKillSwitch: () -> Unit,
     val onOpenSystemVpnSettings: () -> Unit,
+    val onRequestVpnPermission: () -> Unit = {},
     val onSaveSplitTunnel: (SplitTunnelUi) -> Unit,
     val onRefreshInstalledApps: () -> Unit,
     val onAddSubscription: (name: String, url: String, autoUpdate: Boolean, intervalHours: Int) -> Unit,
@@ -675,8 +686,6 @@ data class SettingsActions(
     val onDownloadUpdate: () -> Unit,
     val onInstallDownloadedApk: () -> Unit,
     val onSkipUpdateVersion: (String) -> Unit,
-    val onUpdateShorohSettings: (ShorohSettingsUi) -> Unit = {},
-    val onResetShorohPosition: () -> Unit = {},
     val onSetTheme: (String) -> Unit = {},
     val onSetWideSplitPanels: (Boolean) -> Unit = {},
     val onRetryStorage: () -> Unit = {},
@@ -771,12 +780,7 @@ data class ClientUiState(
     val lastActiveRouteEval: RouteDecisionUi? = null,
     val ruleSetRemotePreview: RemoteRuleSetPreviewUi? = null,
     val ruleSetRemoteLoading: Boolean = false,
-    val shorohResetSignal: Int = 0,
     val profileSelectedSignal: Int = 0,
-    val mascotNetworkEvent: String? = null,
-    val mascotNetworkEventSeq: Int = 0,
-    val mascotScreenKnockSignal: Int = 0,
-    val mascotScreenWipeSignal: Int = 0,
     val banner: BannerUi? = null,
     val toastMessage: String? = null,
     val activeSheet: ActiveSheet = ActiveSheet.NONE,
@@ -799,6 +803,7 @@ data class ClientUiState(
     val updateNotice: UpdateNoticeUi? = null,
     val versionLabel: String = "v1.0.0",
     val abiLabel: String = "arm64-v8a",
+    val vpnPermissionGranted: Boolean = false,
 ) {
     val activeProfile: ProfileMetaUi?
         get() = profiles.firstOrNull { it.id == activeProfileId } ?: profiles.firstOrNull()

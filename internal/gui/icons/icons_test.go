@@ -173,7 +173,8 @@ func TestDrawIconsAndTopographyAcrossScales(t *testing.T) {
 }
 
 func TestAndroidVectorDrawablesExistAndValidXML(t *testing.T) {
-	resDir := filepath.Join("..", "..", "..", "android", "app", "src", "main", "res", "drawable")
+	androidAppDir := filepath.Join("..", "..", "..", "android", "app")
+	resDir := filepath.Join(androidAppDir, "src", "main", "res", "drawable")
 	type vecXML struct {
 		XMLName        xml.Name `xml:"vector"`
 		Width          string   `xml:"http://schemas.android.com/apk/res/android width,attr"`
@@ -202,39 +203,23 @@ func TestAndroidVectorDrawablesExistAndValidXML(t *testing.T) {
 		}
 	}
 
-	for _, tc := range []struct {
-		file      string
-		fgHex     string
-		bgHex     string
-	}{
-		{"bg_pm_topography.xml", "#4D3D2D", "#30271F"},
-		{"bg_pm_topography_light.xml", "#CBB796", "#E0D3BF"},
-	} {
-		topoPath := filepath.Join(resDir, tc.file)
-		rawTopo, err := os.ReadFile(topoPath)
-		if err != nil {
-			t.Fatalf("missing Android topography drawable %s: %v", topoPath, err)
-		}
-		var vt vecXML
-		if err := xml.Unmarshal(rawTopo, &vt); err != nil {
-			t.Fatalf("invalid XML in %s: %v", topoPath, err)
-		}
-		if vt.Width != "444dp" || vt.Height != "160dp" || vt.ViewportWidth != "444" || vt.ViewportHeight != "160" {
-			t.Fatalf("%s dimensions = (%s x %s, vp %s x %s), want 444dp x 160dp",
-				tc.file, vt.Width, vt.Height, vt.ViewportWidth, vt.ViewportHeight)
-		}
-		if len(vt.Paths) != 15 {
-			t.Fatalf("%s paths = %d, want 15", tc.file, len(vt.Paths))
-		}
-		for i, pth := range vt.Paths {
-			wantCol := tc.bgHex
-			if i < 2 {
-				wantCol = tc.fgHex
-			}
-			if pth.StrokeColor != wantCol || pth.StrokeWidth != "0.85" || pth.PathData == "" {
-				t.Errorf("%s path[%d] = (col=%q, w=%q), want (%q, 0.85)",
-					tc.file, i, pth.StrokeColor, pth.StrokeWidth, wantCol)
-			}
+	// The Android client intentionally removed the decorative topography
+	// backgrounds together with the mascot and its settings. Guard against
+	// any of those assets or implementation files returning (mirrors
+	// android/app/src/test/.../MascotRemovalRegressionTest.kt).
+	removedPaths := []string{
+		filepath.Join(resDir, "bg_pm_topography.xml"),
+		filepath.Join(resDir, "bg_pm_topography_light.xml"),
+		filepath.Join(androidAppDir, "src", "main", "assets", "mascot"),
+		filepath.Join(androidAppDir, "src", "main", "java", "dev", "protom", "client", "ui", "MascotEngine.kt"),
+		filepath.Join(androidAppDir, "src", "main", "java", "dev", "protom", "client", "ui", "MascotRenderer.kt"),
+		filepath.Join(androidAppDir, "src", "test", "java", "dev", "protom", "client", "ui", "MascotEngineTest.kt"),
+	}
+	for _, p := range removedPaths {
+		if _, err := os.Stat(p); err == nil {
+			t.Errorf("removed Android mascot/topography path still exists: %s", p)
+		} else if !os.IsNotExist(err) {
+			t.Errorf("stat %s: %v", p, err)
 		}
 	}
 }

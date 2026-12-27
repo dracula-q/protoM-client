@@ -12,11 +12,10 @@ globe/rings) and companion cozy props from `maskot/*.png`. The five source PNGs
 are tracked directly under `maskot/source/` with SHA-256 integrity checks; no ZIP
 archive is required.
 
-ANDROID COMPATIBILITY:
-  By default this script writes ONLY Desktop Gio assets into
-  `internal/gui/mascot/assets/{atlas.png,rig.json}` and does NOT modify
-  `android/app/src/main/assets/mascot/`. Pass `--sync-android` only when the
-  Android renderer has been explicitly updated to the same unified-body schema.
+DESKTOP ONLY:
+  This script writes ONLY Desktop Gio assets into
+  `internal/gui/mascot/assets/{atlas.png,rig.json}`. Android no longer ships a
+  mascot and its build does not depend on this pipeline or on mascot assets.
 
 Zero third-party Python packages required: uses Python 3 stdlib + ImageMagick 7
 (`magick`). Never generates or paints new poses; only extracts, masks, cleans,
@@ -31,7 +30,6 @@ import hashlib
 import json
 import math
 import pathlib
-import shutil
 import struct
 import subprocess
 import sys
@@ -2206,12 +2204,6 @@ def main() -> int:
         default=None,
         help="Optional path to write Original vs Static Unified Prototype comparison PNG",
     )
-    parser.add_argument(
-        "--sync-android",
-        action="store_true",
-        default=False,
-        help="Explicitly mirror output to android/app/src/main/assets/mascot/ (OFF by default to preserve Android renderer compatibility)",
-    )
     args = parser.parse_args()
 
     repo = args.repo_root.resolve()
@@ -2267,7 +2259,7 @@ def main() -> int:
     bx, by, bw, bh = rest_render.trim_bbox(alpha_thresh=16)
     rig["bounds"] = [bx, by, bw, bh]
 
-    # Desktop ONLY by default (Android preserved untouched unless --sync-android!)
+    # Desktop only: Android does not ship or build a mascot.
     desktop_dir = repo / "internal" / "gui" / "mascot" / "assets"
     desktop_dir.mkdir(parents=True, exist_ok=True)
     atlas_desktop = desktop_dir / "atlas.png"
@@ -2276,12 +2268,6 @@ def main() -> int:
     rig_bytes = (json.dumps(rig, indent=2) + "\n").encode("utf-8")
     rig_desktop.write_bytes(rig_bytes)
 
-    if args.sync_android:
-        android_dir = repo / "android" / "app" / "src" / "main" / "assets" / "mascot"
-        android_dir.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(atlas_desktop, android_dir / "atlas.png")
-        shutil.copyfile(rig_desktop, android_dir / "rig.json")
-
     atlas_sha = hashlib.sha256(atlas_desktop.read_bytes()).hexdigest()[:16]
     rig_sha = hashlib.sha256(rig_bytes).hexdigest()[:16]
     print(
@@ -2289,7 +2275,6 @@ def main() -> int:
         f"+ rig.json (v2, {len(bones)} bones, {len(parts_json)} parts, bounds={rig['bounds']}, sha256:{rig_sha}...)"
     )
     print(f"  Desktop: {desktop_dir}")
-    print(f"  Android: {'SYNCED' if args.sync_android else 'UNTOUCHED (preserved compatible)'}")
 
     if args.prototype_compare is not None:
         render_prototype_comparison(args.prototype_compare, source_dir, rig, atlas)

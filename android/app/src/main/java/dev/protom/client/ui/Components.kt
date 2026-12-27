@@ -101,6 +101,7 @@ import dev.protom.client.state.BannerTone
 import dev.protom.client.state.BannerUi
 import dev.protom.client.state.SessionState
 import dev.protom.client.state.TrafficSampleUi
+import java.util.Locale
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -111,6 +112,21 @@ enum class DotKind {
     DANGER,
     UNKNOWN,
     DIM_CREAM,
+}
+
+/**
+ * Returns a free "Name (2)", "Name (3)"… copy name, avoiding collisions
+ * (case-insensitive) with existing profile/server names.
+ */
+internal fun uniqueDuplicateName(name: String, existingNames: Iterable<String>): String {
+    val base = name.trim().ifEmpty { name }
+    val taken = existingNames.map { it.trim().lowercase(Locale.ROOT) }.toHashSet()
+    var index = 2
+    while (true) {
+        val candidate = "$base ($index)"
+        if (candidate.lowercase(Locale.ROOT) !in taken) return candidate
+        index++
+    }
 }
 
 @Composable
@@ -1799,6 +1815,7 @@ fun PmMultiLineEditor(
     isError: Boolean = false,
     enabled: Boolean = true,
     minHeight: Dp = 184.dp,
+    maxHeight: Dp = 320.dp,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val focused by interactionSource.collectIsFocusedAsState()
@@ -1809,6 +1826,10 @@ fun PmMultiLineEditor(
         else -> PmColor.LineStrong
     }
     val scrollState = rememberScrollState()
+    // Bound the height BEFORE verticalScroll: an unbounded maxHeight inherited
+    // from an outer verticalScroll form triggers Compose's infinity-constraints
+    // crash ("Vertically scrollable component was measured with an infinity...").
+    val resolvedMaxHeight = if (maxHeight < minHeight) minHeight else maxHeight
 
     BasicTextField(
         value = value,
@@ -1827,7 +1848,7 @@ fun PmMultiLineEditor(
         interactionSource = interactionSource,
         modifier = modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = minHeight)
+            .heightIn(min = minHeight, max = resolvedMaxHeight)
             .clip(shape)
             .background(PmColor.MultilineBg)
             .border(1.dp, borderColor, shape)

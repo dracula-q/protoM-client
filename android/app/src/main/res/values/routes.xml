@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Routing · Domains tab (global domain and network lists) -->
+    <string name="routes_tab_domains">Domains</string>
+    <string name="routes_domains_mode_label">Mode</string>
+    <string name="routes_split_mode_disabled">All via VPN</string>
+    <string name="routes_split_mode_exclude">List — direct</string>
+    <string name="routes_split_mode_include">Only list via VPN</string>
+    <string name="routes_split_desc_disabled">The global domain and network list is not used — sites follow the profile rules.</string>
+    <string name="routes_split_desc_exclude">Domains and IPs listed below go direct (without VPN); everything else goes through VPN.</string>
+    <string name="routes_split_desc_include">Only domains and IPs listed below go through VPN; everything else goes direct.</string>
+    <string name="routes_domains_section">Domains</string>
+    <string name="routes_domains_hint">A domain covers subdomains; *.example.com covers subdomains only.</string>
+    <string name="routes_domains_placeholder">example.com / .ru / *.example.com</string>
+    <string name="routes_domains_empty">No domains yet</string>
+    <string name="routes_domains_invalid">Enter a valid domain, e.g. example.com, .ru or *.example.com</string>
+    <string name="routes_domains_duplicate">This entry is already in the list</string>
+    <string name="routes_cidrs_section">Networks (CIDR)</string>
+    <string name="routes_cidrs_placeholder">10.0.0.0/8 or 2001:db8::/32</string>
+    <string name="routes_cidrs_empty">No networks yet</string>
+    <string name="routes_cidrs_invalid">Enter a valid IP or CIDR, e.g. 10.0.0.0/8 or 2001:db8::/32</string>
+    <string name="routes_cidrs_duplicate">This network is already in the list</string>
+    <string name="routes_domains_apply_next">Split tunnel changes apply on next connect.</string>
+    <string name="routes_domains_summary">%1$d domains · %2$d networks</string>
+    <string name="routes_apps_details_toggle">About app filtering</string>
+</resources>

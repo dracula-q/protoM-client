@@ -54,12 +54,13 @@ import dev.protom.client.state.MorePage
 import dev.protom.client.state.ServerHealth
 import dev.protom.client.state.SettingsActions
 import dev.protom.client.state.SubscriptionUi
+import dev.protom.client.state.UpdateNoticePolicy
+import dev.protom.client.state.UpdatePhase
 import kotlinx.coroutines.delay
 import java.util.Locale
 
 private val MORE_LANGUAGE_CODES = listOf("auto", "en", "ru")
 private val MORE_THEME_CODES = listOf(THEME_DARK, THEME_LIGHT)
-private val MORE_SHOROH_FREQS = listOf("never", "rarely", "sometimes", "often")
 private val MORE_SUB_INTERVALS = listOf(6, 12, 24, 72)
 
 /**
@@ -878,14 +879,14 @@ private fun FullSettingsPage(
             PmHairlineDivider()
             PmToggleRow(
                 title = stringResource(R.string.setting_start_on_boot),
-                caption = stringResource(R.string.setting_start_on_boot_caption),
+                caption = stringResource(R.string.setting_start_on_boot_help),
                 checked = settings.startOnBoot,
                 onCheckedChange = actions.onSetStartOnBoot,
             )
             PmHairlineDivider()
             PmToggleRow(
                 title = stringResource(R.string.setting_auto_connect),
-                caption = stringResource(R.string.setting_auto_connect_caption),
+                caption = stringResource(R.string.setting_auto_connect_help),
                 checked = settings.autoConnect,
                 onCheckedChange = actions.onSetAutoConnect,
             )
@@ -944,6 +945,40 @@ private fun FullSettingsPage(
                 }
             }
             PmHairlineDivider()
+            if (uiState.vpnPermissionGranted) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = PmSize.ProfileRowHeight)
+                        .padding(vertical = PmSpace.s3),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.setting_vpn_permission),
+                            style = PmType.Body,
+                        )
+                        Spacer(modifier = Modifier.height(PmSpace.s1))
+                        Text(
+                            text = stringResource(R.string.setting_vpn_permission_granted),
+                            style = PmType.Caption,
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(PmSpace.s3))
+                    PmStatusWord(
+                        kind = DotKind.OK,
+                        text = stringResource(R.string.setting_vpn_permission_allowed),
+                    )
+                }
+            } else {
+                PmActionRow(
+                    title = stringResource(R.string.setting_vpn_permission),
+                    caption = stringResource(R.string.setting_vpn_permission_missing),
+                    actionLabel = stringResource(R.string.action_allow_vpn),
+                    onClick = actions.onRequestVpnPermission,
+                )
+            }
+            PmHairlineDivider()
             PmActionRow(
                 title = stringResource(R.string.setting_system_vpn),
                 caption = stringResource(R.string.setting_system_vpn_caption),
@@ -952,87 +987,7 @@ private fun FullSettingsPage(
             )
         }
 
-        // 4. Mascot
-        PmPanelCard {
-            Text(text = stringResource(R.string.settings_shoroh), style = PmType.SectionSmall)
-            if (settings.shoroh.enabled) {
-                Spacer(modifier = Modifier.height(PmSpace.s3))
-                Box(
-                    modifier = Modifier.fillMaxWidth(),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    MascotHeaderPreview(
-                        state = uiState.snapshot.state,
-                        killSwitchActive = killSwitchActive,
-                        hasProfile = uiState.activeProfile != null,
-                        enabled = settings.shoroh.enabled,
-                        userReducedMotion = settings.shoroh.reducedMotion,
-                        interactive = settings.shoroh.interactive,
-                        size = 112.dp,
-                    )
-                }
-            }
-            Spacer(modifier = Modifier.height(PmSpace.s2))
-            PmToggleRow(
-                title = stringResource(R.string.setting_shoroh_enabled),
-                caption = stringResource(R.string.setting_shoroh_enabled_caption),
-                checked = settings.shoroh.enabled,
-                onCheckedChange = { actions.onUpdateShorohSettings(settings.shoroh.copy(enabled = it)) },
-            )
-            PmHairlineDivider()
-            PmToggleRow(
-                title = stringResource(R.string.setting_shoroh_reduced_motion),
-                caption = stringResource(R.string.setting_shoroh_reduced_motion_caption),
-                checked = settings.shoroh.reducedMotion,
-                enabled = settings.shoroh.enabled,
-                onCheckedChange = { actions.onUpdateShorohSettings(settings.shoroh.copy(reducedMotion = it)) },
-            )
-            PmHairlineDivider()
-            PmToggleRow(
-                title = stringResource(R.string.setting_shoroh_interactive),
-                caption = stringResource(R.string.setting_shoroh_interactive_caption),
-                checked = settings.shoroh.interactive,
-                enabled = settings.shoroh.enabled,
-                onCheckedChange = { actions.onUpdateShorohSettings(settings.shoroh.copy(interactive = it)) },
-            )
-            PmHairlineDivider()
-            PmToggleRow(
-                title = stringResource(R.string.setting_shoroh_roam),
-                caption = stringResource(R.string.setting_shoroh_roam_caption),
-                checked = settings.shoroh.roamOutsideHeader,
-                enabled = settings.shoroh.enabled && !settings.shoroh.reducedMotion,
-                onCheckedChange = { actions.onUpdateShorohSettings(settings.shoroh.copy(roamOutsideHeader = it)) },
-            )
-            PmHairlineDivider()
-            Spacer(modifier = Modifier.height(PmSpace.s3))
-            val freqOptions = listOf(
-                stringResource(R.string.shoroh_freq_never),
-                stringResource(R.string.shoroh_freq_rarely),
-                stringResource(R.string.shoroh_freq_sometimes),
-                stringResource(R.string.shoroh_freq_often),
-            )
-            val freqSelectedIdx = MORE_SHOROH_FREQS.indexOf(settings.shoroh.autonomousFreq.lowercase(Locale.ROOT)).let {
-                if (it < 0) 2 else it
-            }
-            PmDropdownField(
-                label = stringResource(R.string.setting_shoroh_freq),
-                selectedText = freqOptions[freqSelectedIdx],
-                options = freqOptions,
-                enabled = settings.shoroh.enabled && !settings.shoroh.reducedMotion,
-                onSelect = { idx ->
-                    actions.onUpdateShorohSettings(settings.shoroh.copy(autonomousFreq = MORE_SHOROH_FREQS[idx]))
-                },
-            )
-            Spacer(modifier = Modifier.height(PmSpace.s3))
-            PmSecondaryButton(
-                label = stringResource(R.string.action_shoroh_reset),
-                enabled = settings.shoroh.enabled,
-                onClick = actions.onResetShorohPosition,
-                fillWidth = true,
-            )
-        }
-
-        // 5. Updates
+        // 4. Updates
         PmPanelCard {
             Text(text = stringResource(R.string.settings_tab_updates), style = PmType.SectionSmall)
             Spacer(modifier = Modifier.height(PmSpace.s2))
@@ -1050,51 +1005,73 @@ private fun FullSettingsPage(
                 fillWidth = true,
             )
             val release = update.release
-            if (release != null && release.updateAvailable) {
-                Spacer(modifier = Modifier.height(PmSpace.s4))
-                Text(
-                    text = stringResource(R.string.update_available_title, release.version),
-                    style = PmType.SectionSmall.copy(color = PmColor.AccentBase),
-                )
-                if (release.releaseNotes.isNotBlank()) {
-                    Spacer(modifier = Modifier.height(PmSpace.s2))
-                    Text(text = release.releaseNotes, style = PmType.Caption)
-                }
-                Spacer(modifier = Modifier.height(PmSpace.s3))
-                val hasApk = release.assetUrl.isNotEmpty()
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(PmSpace.s3),
-                    verticalArrangement = Arrangement.spacedBy(PmSpace.s2),
-                ) {
-                    if (update.downloadedApkPath != null) {
-                        PmPrimaryButton(
-                            label = stringResource(R.string.update_install),
-                            onClick = actions.onInstallDownloadedApk,
+            when (update.phase) {
+                UpdatePhase.UPDATE_AVAILABLE -> {
+                    if (release != null) {
+                        Spacer(modifier = Modifier.height(PmSpace.s4))
+                        Text(
+                            text = stringResource(R.string.update_available_title, release.version),
+                            style = PmType.SectionSmall.copy(color = PmColor.AccentBase),
                         )
-                    } else if (hasApk) {
-                        PmPrimaryButton(
-                            label = stringResource(if (update.downloading) R.string.update_downloading else R.string.update_download_install),
-                            enabled = !update.downloading,
-                            onClick = actions.onDownloadUpdate,
-                        )
+                        if (release.releaseNotes.isNotBlank()) {
+                            Spacer(modifier = Modifier.height(PmSpace.s2))
+                            Text(text = release.releaseNotes, style = PmType.Caption)
+                        }
+                        Spacer(modifier = Modifier.height(PmSpace.s3))
+                        val hasApk = release.assetUrl.isNotEmpty()
+                        val skipped = UpdateNoticePolicy.sameVersion(release.version, settings.skippedVersion)
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(PmSpace.s3),
+                            verticalArrangement = Arrangement.spacedBy(PmSpace.s2),
+                        ) {
+                            if (update.downloadedApkPath != null) {
+                                PmPrimaryButton(
+                                    label = stringResource(R.string.update_install),
+                                    onClick = actions.onInstallDownloadedApk,
+                                )
+                            } else if (hasApk) {
+                                PmPrimaryButton(
+                                    label = stringResource(if (update.downloading) R.string.update_downloading else R.string.update_download_install),
+                                    enabled = !update.downloading,
+                                    onClick = actions.onDownloadUpdate,
+                                )
+                            }
+                            if (skipped) {
+                                Text(
+                                    text = stringResource(R.string.update_skipped),
+                                    style = PmType.Caption,
+                                    modifier = Modifier.padding(vertical = PmSpace.s3),
+                                )
+                            } else {
+                                PmGhostButton(
+                                    label = stringResource(R.string.update_skip),
+                                    onClick = { actions.onSkipUpdateVersion(release.version) },
+                                )
+                            }
+                        }
                     }
-                    PmGhostButton(
-                        label = stringResource(R.string.update_skip),
-                        onClick = { actions.onSkipUpdateVersion(release.version) },
-                    )
                 }
-            } else if (update.checkedOnce && update.error.isEmpty()) {
-                Spacer(modifier = Modifier.height(PmSpace.s2))
-                Text(text = stringResource(R.string.update_up_to_date), style = PmType.Caption)
+                UpdatePhase.CHECKING -> {
+                    Spacer(modifier = Modifier.height(PmSpace.s2))
+                    Text(text = stringResource(R.string.update_checking), style = PmType.Caption)
+                }
+                UpdatePhase.UP_TO_DATE -> {
+                    Spacer(modifier = Modifier.height(PmSpace.s2))
+                    Text(text = stringResource(R.string.update_up_to_date), style = PmType.Caption)
+                }
+                UpdatePhase.FAILED, UpdatePhase.IDLE -> Unit
             }
             if (update.error.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(PmSpace.s2))
-                Text(text = update.error, style = PmType.Caption.copy(color = PmColor.LevelError))
+                Text(
+                    text = stringResource(R.string.update_error, update.error),
+                    style = PmType.Caption.copy(color = PmColor.LevelError),
+                )
             }
         }
 
-        // 6. About (B3: version, ABI, and storage status live here, NEVER on Overview!).
+        // 5. About (B3: version, ABI, and storage status live here, NEVER on Overview!).
         PmPanelCard {
             Text(text = stringResource(R.string.settings_about), style = PmType.SectionSmall)
             Spacer(modifier = Modifier.height(PmSpace.s3))

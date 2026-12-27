@@ -22,7 +22,7 @@ import java.util.TimeZone
  * U3 (synchronous first-frame tab sync), U4 (CreateDocument export, cancel, error+retry,
  * single-flight, separate Share, no private URI leaks), and R1-R4 (decoupled editing vs active
  * profile, layered routes, per-profile links, conflict preview, Saved/PendingApply/Active status,
- * Throne catalog & two-level updater, and mascot settings migration).
+ * Throne catalog & two-level updater, and legacy desktop mascot key compatibility).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class ParityAndRoutingU1ToU5R1ToR4Test {
@@ -440,7 +440,7 @@ class ParityAndRoutingU1ToU5R1ToR4Test {
     }
 
     @Test
-    fun r1PreSaveConflictDetectionAndJsonParsersForLayersAndMascotMigration() {
+    fun r1PreSaveConflictDetectionAndJsonParsersForLayersAndLegacySettings() {
         val rules = listOf(
             RouteRuleEditorLogic.buildRule(
                 id = "r1",
@@ -482,29 +482,24 @@ class ParityAndRoutingU1ToU5R1ToR4Test {
         assertEquals(1, detail.routingLayers.size)
         assertEquals("preset-proxy-refilter", detail.routingLayers.first().presetId)
 
-        // Lossless mascot settings migration from legacy "shoroh" AND new "mascot" keys.
-        val fromLegacy = MobileJsonParser.parseSettings("""{"shoroh":{"enabled":false,"reduced_motion":true,"autonomous_freq":"rarely"}}""")
-        assertFalse(fromLegacy.shoroh.enabled)
-        assertTrue(fromLegacy.shoroh.reducedMotion)
-        assertEquals("rarely", fromLegacy.shoroh.autonomousFreq)
-
-        val fromNew = MobileJsonParser.parseSettings("""{"mascot":{"enabled":true,"reduced_motion":false,"autonomous_freq":"often"}}""")
-        assertTrue(fromNew.shoroh.enabled)
-        assertEquals("often", fromNew.shoroh.autonomousFreq)
+        // Android no longer owns desktop mascot settings; legacy "shoroh"/"mascot"
+        // keys must still parse without disturbing unrelated Android settings.
+        val withLegacyMascot = MobileJsonParser.parseSettings(
+            """{"language":"ru","shoroh":{"enabled":false,"reduced_motion":true,"autonomous_freq":"rarely"},"mascot":{"enabled":true,"autonomous_freq":"often"},"workspace":{"compact_sidebar":true}}"""
+        )
+        assertEquals("ru", withLegacyMascot.language)
+        assertFalse(withLegacyMascot.wideSplitPanels)
     }
 
     @Test
-    fun mascotInteractionSignalsFireOnErrorUpdateAndDiagnosticsClear() = runTest {
+    fun lifecycleErrorDiagnosticsAndLogsStillWorkAfterMascotRemoval() = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         val gw = ParityFakeGateway()
         val ctrl = ClientStateController(gateway = gw, scope = this, ioDispatcher = dispatcher)
         ctrl.refreshAll()
         runCurrent()
 
-        val knock0 = ctrl.state.value.mascotScreenKnockSignal
-        val wipe0 = ctrl.state.value.mascotScreenWipeSignal
-
-        // Connection error edge triggers screen knock signal.
+        // Connection error edge updates the snapshot state/error.
         val nextSession = ctrl.state.value.snapshot.sessionId + 1L
         ctrl.onLifecycleEvent(
             LifecycleEventUi(
@@ -515,15 +510,17 @@ class ParityAndRoutingU1ToU5R1ToR4Test {
                 error = "network dropped",
             ),
         )
-        assertEquals(knock0 + 1, ctrl.state.value.mascotScreenKnockSignal)
+        assertEquals(SessionState.FAILED, ctrl.state.value.snapshot.state)
+        assertEquals(nextSession, ctrl.state.value.snapshot.sessionId)
+        assertTrue(ctrl.state.value.snapshot.lastError.isNotEmpty())
 
-        // Clearing logs and running diagnostics trigger screen wipe signal.
+        // Clearing logs and probing a server still update their respective state.
         ctrl.clearLogs()
         runCurrent()
-        assertEquals(wipe0 + 1, ctrl.state.value.mascotScreenWipeSignal)
+        assertTrue(ctrl.state.value.logs.isEmpty())
 
         ctrl.probeServer(0)
         runCurrent()
-        assertEquals(wipe0 + 2, ctrl.state.value.mascotScreenWipeSignal)
+        assertEquals(true, ctrl.state.value.diagnosticsState.probeResults[0]?.reachable)
     }
 }

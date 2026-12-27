@@ -82,6 +82,7 @@ class MainActivityViewModel : ViewModel() {
         suspend fun loadInstalledApps(): List<InstalledAppInfo>
         fun disengageKillSwitch()
         fun openSystemVpnSettings()
+        fun requestVpnPermission()
         fun installApk(apkPath: String)
         fun updateDownloadDir(): String
         fun syncBootPreferences(settings: SettingsUi, activeProfileName: String, inMemoryOnly: Boolean)
@@ -117,6 +118,7 @@ class MainActivityViewModel : ViewModel() {
         override fun updateDownloaded(): String = cur().updateDownloaded()
         override fun updateCheckFailed(reason: String): String = cur().updateCheckFailed(reason)
         override fun updateDownloadFailed(reason: String): String = cur().updateDownloadFailed(reason)
+        override fun vpnPermissionDenied(): String = cur().vpnPermissionDenied()
         override fun logsCopied(): String = cur().logsCopied()
         override fun logsCleared(): String = cur().logsCleared()
         override fun bundleExportSaved(): String = cur().bundleExportSaved()
@@ -128,7 +130,6 @@ class MainActivityViewModel : ViewModel() {
         override fun copied(): String = cur().copied()
         override fun routeConflictError(): String = cur().routeConflictError()
         override fun themeSaveFailed(): String = cur().themeSaveFailed()
-        override fun shorohReset(): String = cur().shorohReset()
         override fun ruleSetUpdated(): String = cur().ruleSetUpdated()
         override fun routingPresetApplied(): String = cur().routingPresetApplied()
         override fun ruleSetMirrorSaved(): String = cur().ruleSetMirrorSaved()
@@ -155,6 +156,7 @@ class MainActivityViewModel : ViewModel() {
         onLoadInstalledApps = { host?.loadInstalledApps() ?: emptyList() },
         onDisengageKillSwitchVpn = { host?.disengageKillSwitch() },
         onOpenSystemVpnSettings = { host?.openSystemVpnSettings() },
+        onRequestVpnPermission = { host?.requestVpnPermission() },
         onInstallApk = { apkPath -> host?.installApk(apkPath) },
         updateDownloadDirProvider = { host?.updateDownloadDir().orEmpty() },
         onSyncBootPreferences = { settings ->
@@ -215,9 +217,18 @@ class MainActivity : ComponentActivity() {
         val profileId = pendingStartProfileId
         pendingStartProfileId = null
         if (result.resultCode == Activity.RESULT_OK && !profileId.isNullOrBlank()) {
+            stateController.onVpnPermissionResult(true)
             launchVpnService(profileId)
         } else {
             stateController.onVpnPermissionDenied()
+        }
+    }
+
+    private val vpnPermissionOnlyLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (::stateController.isInitialized) {
+            stateController.onVpnPermissionResult(result.resultCode == Activity.RESULT_OK)
         }
     }
 
@@ -338,6 +349,7 @@ class MainActivity : ComponentActivity() {
             override fun updateDownloaded(): String = getString(R.string.toast_update_downloaded)
             override fun updateCheckFailed(reason: String): String = getString(R.string.update_check_failed, reason)
             override fun updateDownloadFailed(reason: String): String = getString(R.string.update_download_failed, reason)
+            override fun vpnPermissionDenied(): String = getString(R.string.error_vpn_denied)
             override fun logsCopied(): String = getString(R.string.toast_logs_copied)
             override fun logsCleared(): String = getString(R.string.toast_logs_cleared)
             override fun bundleExportSaved(): String = getString(R.string.toast_bundle_export_saved)
@@ -349,7 +361,6 @@ class MainActivity : ComponentActivity() {
             override fun copied(): String = getString(R.string.toast_copied)
             override fun routeConflictError(): String = getString(R.string.toast_profile_conflict)
             override fun themeSaveFailed(): String = getString(R.string.toast_theme_save_failed)
-            override fun shorohReset(): String = getString(R.string.toast_shoroh_reset)
             override fun ruleSetUpdated(): String = getString(R.string.toast_ruleset_updated)
             override fun routingPresetApplied(): String = getString(R.string.toast_routing_preset_applied)
             override fun ruleSetMirrorSaved(): String = getString(R.string.toast_ruleset_mirror_saved)
@@ -369,6 +380,7 @@ class MainActivity : ComponentActivity() {
             override suspend fun loadInstalledApps(): List<InstalledAppInfo> = this@MainActivity.queryInstalledApps()
             override fun disengageKillSwitch() = this@MainActivity.disengageKillSwitchVpn()
             override fun openSystemVpnSettings() = this@MainActivity.openSystemVpnSettings()
+            override fun requestVpnPermission() = this@MainActivity.requestVpnPermissionOnly()
             override fun installApk(apkPath: String) = this@MainActivity.installDownloadedApk(apkPath)
             override fun updateDownloadDir(): String = this@MainActivity.getUpdateStagingDir().absolutePath
             override fun syncBootPreferences(settings: SettingsUi, activeProfileName: String, inMemoryOnly: Boolean) {
@@ -427,7 +439,6 @@ class MainActivity : ComponentActivity() {
                             stateController.loadProfileDetail(id)
                             stateController.selectSection(AppSection.PROFILES)
                         },
-                        onOpenSettings = { stateController.openSettingsScreen(SettingsTab.GENERAL) },
                         onOpenDiagnostics = {
                             stateController.selectSection(AppSection.MORE)
                             stateController.selectMorePage(MorePage.DIAGNOSTICS)
@@ -455,12 +466,6 @@ class MainActivity : ComponentActivity() {
                         onClearLogs = { stateController.clearLogs() },
                         onCopyLogs = { stateController.copyFilteredLogs() },
                         onExportBundle = { stateController.exportDiagnosticBundle() },
-                        onUpdateShorohPosition = { x, y, hasCustom ->
-                            val curShoroh = stateController.state.value.settings.shoroh
-                            stateController.updateShorohSettings(
-                                curShoroh.copy(posX = x, posY = y, hasCustomPos = hasCustom)
-                            )
-                        },
                     )
                 }
 
@@ -599,6 +604,9 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         resumePendingInstallIfAllowed()
+        if (::stateController.isInitialized) {
+            stateController.refreshVpnPermission()
+        }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -636,7 +644,26 @@ class MainActivity : ComponentActivity() {
             pendingStartProfileId = profileId
             vpnConsentLauncher.launch(consentIntent)
         } else {
+            stateController.onVpnPermissionResult(true)
             launchVpnService(profileId)
+        }
+    }
+
+    /** Explicit user request from Settings to grant Android VPN consent once. */
+    private fun requestVpnPermissionOnly() {
+        val consentResult = runCatching { VpnService.prepare(this) }
+        if (consentResult.isFailure) {
+            stateController.onVpnPermissionResult(false)
+            return
+        }
+        val consentIntent = consentResult.getOrNull()
+        if (consentIntent == null) {
+            stateController.onVpnPermissionResult(true)
+            return
+        }
+        val launched = runCatching { vpnPermissionOnlyLauncher.launch(consentIntent) }.isSuccess
+        if (!launched) {
+            stateController.onVpnPermissionResult(false)
         }
     }
 

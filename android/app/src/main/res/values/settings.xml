@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Settings · autostart, VPN consent and update result states (EN). -->
+    <string name="setting_start_on_boot_help">Connect the selected profile after a reboot. Also turn on Auto-connect on launch and allow VPN access once; Android starts it after the first unlock.</string>
+    <string name="setting_auto_connect_help">Connect as soon as protoM opens. With Start on boot enabled and VPN access allowed, it also connects after a reboot.</string>
+    <string name="setting_vpn_permission">VPN permission</string>
+    <string name="setting_vpn_permission_granted">Granted. Android can start the VPN after a reboot when autostart is enabled.</string>
+    <string name="setting_vpn_permission_missing">Android requires explicit consent before any VPN session, including autostart. Allow it and confirm the system dialog.</string>
+    <string name="setting_vpn_permission_allowed">Allowed</string>
+    <string name="action_allow_vpn">Allow</string>
+    <string name="update_skipped">Skipped</string>
+    <string name="update_error">Error: %1$s</string>
+</resources>

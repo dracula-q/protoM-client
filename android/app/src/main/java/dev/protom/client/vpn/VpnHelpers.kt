@@ -222,6 +222,17 @@ class KillSwitchStateMachine {
  * profile selection.
  */
 object BootAutoConnectDecider {
+    private const val ACTION_BOOT_COMPLETED = "android.intent.action.BOOT_COMPLETED"
+    private const val ACTION_MY_PACKAGE_REPLACED = "android.intent.action.MY_PACKAGE_REPLACED"
+
+    /**
+     * BootReceiver runs after the first unlock and on app update only.
+     * LOCKED_BOOT_COMPLETED is intentionally unsupported because prefs/secrets
+     * are not direct-boot aware.
+     */
+    fun acceptsBootAction(action: String?): Boolean =
+        action == ACTION_BOOT_COMPLETED || action == ACTION_MY_PACKAGE_REPLACED
+
     /**
      * Returns the profile ID to start on device boot, or null if boot
      * autostart should not run.

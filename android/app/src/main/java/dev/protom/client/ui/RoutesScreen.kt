@@ -1,8 +1,5 @@
 package dev.protom.client.ui
 
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.drawable.BitmapDrawable
 import android.view.HapticFeedbackConstants
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -12,7 +9,6 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -20,16 +16,19 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -38,7 +37,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
@@ -54,15 +52,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.zIndex
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -74,7 +68,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.protom.client.R
 import dev.protom.client.state.ClientUiState
-import dev.protom.client.state.InstalledAppInfo
 import dev.protom.client.state.ProfileRuleSetLinkUi
 import dev.protom.client.state.RouteRuleUi
 import dev.protom.client.state.RoutingApplyStatus
@@ -85,8 +78,6 @@ import dev.protom.client.state.RuleSetUi
 import dev.protom.client.state.RulesTab
 import dev.protom.client.state.SplitTunnelMode
 import dev.protom.client.state.SplitTunnelUi
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import java.util.Locale
 
 data class RoutesScreenCallbacks(
@@ -498,9 +489,10 @@ fun RoutesScreen(
     gutter: Dp = PmSpace.s5,
     modifier: Modifier = Modifier,
 ) {
-    val tabs = listOf(RulesTab.RULES, RulesTab.SETS, RulesTab.APPS)
+    val tabs = listOf(RulesTab.RULES, RulesTab.DOMAINS, RulesTab.SETS, RulesTab.APPS)
     val tabLabels = listOf(
         stringResource(R.string.routes_tab_rules),
+        stringResource(R.string.routes_tab_domains),
         stringResource(R.string.routes_tab_sets),
         stringResource(R.string.routes_tab_apps),
     )
@@ -514,75 +506,119 @@ fun RoutesScreen(
         }
     }
 
-    Column(
+    val density = LocalDensity.current
+    val imeVisible = WindowInsets.ime.getBottom(density) > 0
+    val onAddClick: () -> Unit = {
+        if (uiState.activeRulesTab == RulesTab.RULES) {
+            showNewRuleEditor = !showNewRuleEditor
+        } else if (uiState.activeRulesTab == RulesTab.SETS) {
+            showNewSetEditor = !showNewSetEditor
+        }
+    }
+
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .background(PmColor.BgBase)
             .imePadding(),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(PmSize.TopBarHeight)
-                .padding(start = gutter, end = (gutter - 8.dp).coerceAtLeast(8.dp)),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = stringResource(R.string.routes_title),
-                style = PmType.PageTitle,
-                modifier = Modifier
-                    .weight(1f)
-                    .semantics { heading() },
-            )
-            if (uiState.activeRulesTab == RulesTab.RULES || uiState.activeRulesTab == RulesTab.SETS) {
-                PmIconButton(
-                    iconRes = R.drawable.ic_pm_add,
-                    contentDescription = stringResource(R.string.action_add),
-                    onClick = {
-                        if (uiState.activeRulesTab == RulesTab.RULES) {
-                            showNewRuleEditor = !showNewRuleEditor
-                        } else {
-                            showNewSetEditor = !showNewSetEditor
-                        }
+        val compactHeight = maxHeight < 480.dp
+        val landscape = maxWidth > maxHeight
+        val compactHeader = imeVisible || (landscape && compactHeight)
+        val hideTabsForIme = imeVisible && (
+            uiState.activeRulesTab == RulesTab.APPS || uiState.activeRulesTab == RulesTab.DOMAINS
+        )
+        Column(modifier = Modifier.fillMaxSize()) {
+            if (!compactHeader) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(PmSize.TopBarHeight)
+                        .padding(start = gutter, end = (gutter - 8.dp).coerceAtLeast(8.dp)),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(R.string.routes_title),
+                        style = PmType.PageTitle,
+                        modifier = Modifier
+                            .weight(1f)
+                            .semantics { heading() },
+                    )
+                    if (uiState.activeRulesTab == RulesTab.RULES || uiState.activeRulesTab == RulesTab.SETS) {
+                        PmIconButton(
+                            iconRes = R.drawable.ic_pm_add,
+                            contentDescription = stringResource(R.string.action_add),
+                            onClick = onAddClick,
+                            iconSize = 24.dp,
+                        )
+                    }
+                }
+
+                PmUnderlineTabs(
+                    tabs = tabLabels,
+                    selectedIndex = tabs.indexOf(uiState.activeRulesTab).coerceAtLeast(0),
+                    onSelect = { idx -> callbacks.onSelectTab(tabs[idx]) },
+                    modifier = Modifier.padding(horizontal = gutter),
+                )
+            } else if (!hideTabsForIme) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = gutter),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    PmUnderlineTabs(
+                        tabs = tabLabels,
+                        selectedIndex = tabs.indexOf(uiState.activeRulesTab).coerceAtLeast(0),
+                        onSelect = { idx -> callbacks.onSelectTab(tabs[idx]) },
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (uiState.activeRulesTab == RulesTab.RULES || uiState.activeRulesTab == RulesTab.SETS) {
+                        PmIconButton(
+                            iconRes = R.drawable.ic_pm_add,
+                            contentDescription = stringResource(R.string.action_add),
+                            onClick = onAddClick,
+                            iconSize = 24.dp,
+                        )
+                    }
+                }
+            }
+
+            when (uiState.activeRulesTab) {
+                RulesTab.RULES -> ProfileRulesPane(
+                    uiState = uiState,
+                    showNewRuleEditor = showNewRuleEditor,
+                    onDismissNewRule = {
+                        showNewRuleEditor = false
+                        callbacks.onConsumePendingDraft()
                     },
-                    iconSize = 24.dp,
+                    callbacks = callbacks,
+                    gutter = gutter,
+                    modifier = Modifier.weight(1f),
+                )
+                RulesTab.DOMAINS -> RoutesDomainsPane(
+                    uiState = uiState,
+                    callbacks = callbacks,
+                    gutter = gutter,
+                    imeVisible = imeVisible,
+                    modifier = Modifier.weight(1f),
+                )
+                RulesTab.SETS -> RuleSetsPane(
+                    uiState = uiState,
+                    showNewSetEditor = showNewSetEditor,
+                    onDismissNewSet = { showNewSetEditor = false },
+                    callbacks = callbacks,
+                    gutter = gutter,
+                    modifier = Modifier.weight(1f),
+                )
+                RulesTab.APPS -> AppsSplitPane(
+                    uiState = uiState,
+                    callbacks = callbacks,
+                    gutter = gutter,
+                    imeVisible = imeVisible,
+                    modifier = Modifier.weight(1f),
                 )
             }
-        }
-
-        PmUnderlineTabs(
-            tabs = tabLabels,
-            selectedIndex = tabs.indexOf(uiState.activeRulesTab).coerceAtLeast(0),
-            onSelect = { idx -> callbacks.onSelectTab(tabs[idx]) },
-            modifier = Modifier.padding(horizontal = gutter),
-        )
-
-        when (uiState.activeRulesTab) {
-            RulesTab.RULES -> ProfileRulesPane(
-                uiState = uiState,
-                showNewRuleEditor = showNewRuleEditor,
-                onDismissNewRule = {
-                    showNewRuleEditor = false
-                    callbacks.onConsumePendingDraft()
-                },
-                callbacks = callbacks,
-                gutter = gutter,
-                modifier = Modifier.weight(1f),
-            )
-            RulesTab.SETS -> RuleSetsPane(
-                uiState = uiState,
-                showNewSetEditor = showNewSetEditor,
-                onDismissNewSet = { showNewSetEditor = false },
-                callbacks = callbacks,
-                gutter = gutter,
-                modifier = Modifier.weight(1f),
-            )
-            RulesTab.APPS -> AppsSplitPane(
-                uiState = uiState,
-                callbacks = callbacks,
-                gutter = gutter,
-                modifier = Modifier.weight(1f),
-            )
         }
     }
 }
@@ -2254,354 +2290,6 @@ internal fun parseRuleLinesToSet(
     raw: String,
     existing: RuleSetUi? = null,
 ): RuleSetUi = RouteRuleEditorLogic.validateRuleSetLines(id, name, raw, existing).ruleSet
-
-/**
- * Full-page Per-App Split Tunneling screen matching design-handoff/light/layout/android-apps.png (F05):
- *  - Mode selector (Disabled / Exclude from VPN / Only selected in VPN)
- *  - Clear explanation distinguishing Android VPN app filter vs outbound domain/IP rules
- *  - Search by package & label + real OS app icons via PackageManager
- *  - Selected-first sort toggle + Clear selection + uninstalled saved-package handling
- *  - Explicit empty-selection guidance in Include mode
- */
-@Composable
-private fun AppsSplitPane(
-    uiState: ClientUiState,
-    callbacks: RoutesScreenCallbacks,
-    gutter: Dp,
-    modifier: Modifier = Modifier,
-) {
-    val persisted = uiState.settings.splitTunnel
-    var draftMode by remember(persisted.mode) { mutableStateOf(persisted.mode) }
-    var draftApps by remember(persisted.apps) { mutableStateOf(persisted.apps) }
-    var query by remember { mutableStateOf("") }
-    var selectedFirst by remember { mutableStateOf(false) }
-
-    LaunchedEffect(Unit) {
-        if (uiState.installedApps.isEmpty() && !uiState.loadingInstalledApps) {
-            callbacks.onRefreshInstalledApps()
-        }
-    }
-
-    val installedPkgSet = remember(uiState.installedApps) {
-        uiState.installedApps.mapTo(HashSet()) { it.packageName }
-    }
-    val uninstalledSelected = remember(draftApps, installedPkgSet, query) {
-        val q = query.trim().lowercase(Locale.ROOT)
-        draftApps.filter { pkg ->
-            pkg !in installedPkgSet && (q.isEmpty() || pkg.lowercase(Locale.ROOT).contains(q))
-        }
-    }
-    val selectedSet = remember(draftApps) { draftApps.toSet() }
-    val filtered = remember(uiState.installedApps, query, selectedFirst, selectedSet) {
-        val q = query.trim().lowercase(Locale.ROOT)
-        val matched = uiState.installedApps.filter { app ->
-            q.isEmpty() ||
-                app.label.lowercase(Locale.ROOT).contains(q) ||
-                app.packageName.lowercase(Locale.ROOT).contains(q)
-        }
-        if (selectedFirst) {
-            matched.sortedWith(
-                compareByDescending<InstalledAppInfo> { it.packageName in selectedSet }
-                    .thenBy { it.label.lowercase(Locale.ROOT) }
-            )
-        } else {
-            matched.sortedBy { it.label.lowercase(Locale.ROOT) }
-        }
-    }
-
-    val modes = listOf(SplitTunnelMode.DISABLED, SplitTunnelMode.EXCLUDE, SplitTunnelMode.INCLUDE)
-    val modeLabels = listOf(
-        stringResource(R.string.apps_mode_off),
-        stringResource(R.string.apps_mode_exclude),
-        stringResource(R.string.apps_mode_include),
-    )
-
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = gutter)
-            .padding(top = PmSpace.s5, bottom = PmSpace.s5),
-    ) {
-        PmDropdownField(
-            label = stringResource(R.string.apps_for_apps_label),
-            selectedText = modeLabels[modes.indexOf(draftMode).coerceAtLeast(0)],
-            options = modeLabels,
-            onSelect = { idx -> draftMode = modes[idx] },
-        )
-        Spacer(modifier = Modifier.height(PmSpace.s3))
-        Text(
-            text = stringResource(
-                when (draftMode) {
-                    SplitTunnelMode.DISABLED -> R.string.split_caption_off
-                    SplitTunnelMode.EXCLUDE -> R.string.apps_caption_exclude
-                    SplitTunnelMode.INCLUDE -> R.string.apps_caption_include
-                },
-            ),
-            style = PmType.BodySmall.copy(color = PmColor.TextSecondary),
-        )
-        Spacer(modifier = Modifier.height(PmSpace.s1))
-        Text(
-            text = stringResource(R.string.apps_vpn_filter_note),
-            style = PmType.CaptionSmall,
-        )
-        if (draftMode == SplitTunnelMode.INCLUDE && draftApps.isEmpty()) {
-            Spacer(modifier = Modifier.height(PmSpace.s2))
-            Text(
-                text = stringResource(R.string.apps_empty_include_warning),
-                style = PmType.Caption.copy(color = PmColor.LevelWarn),
-            )
-        }
-        Spacer(modifier = Modifier.height(PmSpace.s4))
-
-        PmTextInput(
-            value = query,
-            onValueChange = { query = it },
-            placeholder = stringResource(R.string.split_apps_search),
-            leadingIcon = R.drawable.ic_pm_search,
-            imeAction = ImeAction.Search,
-        )
-        Spacer(modifier = Modifier.height(PmSpace.s2))
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            PmGhostButton(
-                label = stringResource(R.string.apps_selected_first),
-                active = selectedFirst,
-                onClick = { selectedFirst = !selectedFirst },
-            )
-            if (draftApps.isNotEmpty()) {
-                PmGhostButton(
-                    label = stringResource(R.string.apps_clear_selection),
-                    onClick = { draftApps = emptyList() },
-                )
-            }
-            Spacer(modifier = Modifier.weight(1f))
-            PmGhostButton(
-                label = stringResource(R.string.action_refresh),
-                enabled = !uiState.loadingInstalledApps,
-                onClick = callbacks.onRefreshInstalledApps,
-            )
-        }
-
-        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-            when {
-                uiState.loadingInstalledApps && uiState.installedApps.isEmpty() && uninstalledSelected.isEmpty() -> {
-                    Text(
-                        text = stringResource(R.string.split_apps_loading),
-                        style = PmType.Caption,
-                        modifier = Modifier.align(Alignment.Center),
-                    )
-                }
-                filtered.isEmpty() && uninstalledSelected.isEmpty() -> {
-                    Text(
-                        text = stringResource(R.string.split_apps_empty),
-                        style = PmType.Caption,
-                        modifier = Modifier.align(Alignment.Center),
-                    )
-                }
-                else -> {
-                    LazyColumn(modifier = Modifier.fillMaxSize()) {
-                        if (uninstalledSelected.isNotEmpty()) {
-                            item(key = "uninstalled-header") {
-                                Text(
-                                    text = stringResource(R.string.apps_uninstalled_section),
-                                    style = PmType.Overline,
-                                    modifier = Modifier.padding(top = PmSpace.s2, bottom = PmSpace.s2),
-                                )
-                            }
-                            itemsIndexed(uninstalledSelected, key = { _, pkg -> "missing:$pkg" }) { idx, pkg ->
-                                UninstalledAppSplitRow(
-                                    packageName = pkg,
-                                    onRemove = { draftApps = draftApps - pkg },
-                                )
-                                if (idx < uninstalledSelected.lastIndex || filtered.isNotEmpty()) {
-                                    PmHairlineDivider(color = PmColor.LineSubtle)
-                                }
-                            }
-                        }
-                        itemsIndexed(filtered, key = { _, app -> app.packageName }) { idx, app ->
-                            val checked = app.packageName in selectedSet
-                            AppSplitRow(
-                                app = app,
-                                checked = checked,
-                                onToggle = { nextChecked ->
-                                    draftApps = if (nextChecked) {
-                                        if (app.packageName in draftApps) draftApps else draftApps + app.packageName
-                                    } else {
-                                        draftApps - app.packageName
-                                    }
-                                },
-                            )
-                            if (idx < filtered.lastIndex) {
-                                PmHairlineDivider(color = PmColor.LineSubtle)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(PmSpace.s3))
-        val countText = if (selectedSet.isEmpty()) {
-            stringResource(R.string.split_apps_none_selected)
-        } else {
-            pluralStringResource(R.plurals.apps_selected, selectedSet.size, selectedSet.size)
-        }
-        Text(
-            text = "$countText · ${stringResource(R.string.profile_after_reconnect)}",
-            style = PmType.BodySmall.copy(color = PmColor.TextSecondary),
-        )
-        Spacer(modifier = Modifier.height(PmSpace.s3))
-        PmPrimaryButton(
-            label = stringResource(R.string.action_save),
-            fillWidth = true,
-            onClick = {
-                callbacks.onSaveSplitTunnel(
-                    persisted.copy(
-                        mode = draftMode,
-                        apps = draftApps,
-                    )
-                )
-            },
-        )
-    }
-}
-
-@Composable
-private fun UninstalledAppSplitRow(
-    packageName: String,
-    onRemove: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .defaultMinSize(minHeight = 56.dp)
-            .padding(vertical = PmSpace.s2),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        PmIcon(
-            resId = R.drawable.ic_pm_apps,
-            contentDescription = null,
-            tint = PmColor.TextDisabled,
-            size = 24.dp,
-        )
-        Spacer(modifier = Modifier.width(PmSpace.s4))
-        Column(modifier = Modifier.weight(1f)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(PmSpace.s2),
-            ) {
-                Text(
-                    text = packageName,
-                    style = PmType.MonoBody.copy(color = PmColor.TextSecondary),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-                PmMonoBadge(
-                    text = stringResource(R.string.apps_uninstalled_badge),
-                    color = PmColor.LevelWarn,
-                )
-            }
-        }
-        Spacer(modifier = Modifier.width(PmSpace.s2))
-        PmGhostButton(
-            label = stringResource(R.string.action_remove),
-            tint = PmColor.LevelError,
-            onClick = onRemove,
-        )
-    }
-}
-
-@Composable
-private fun AppSplitRow(
-    app: InstalledAppInfo,
-    checked: Boolean,
-    onToggle: (Boolean) -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .defaultMinSize(minHeight = 64.dp)
-            .toggleable(
-                value = checked,
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                role = Role.Checkbox,
-                onValueChange = onToggle,
-            )
-            .padding(vertical = PmSpace.s2),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        OsAppIcon(packageName = app.packageName)
-        Spacer(modifier = Modifier.width(PmSpace.s4))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = app.label.ifEmpty { app.packageName },
-                style = PmType.BodyLarge,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = app.packageName,
-                style = PmType.MonoSmall.copy(color = PmColor.TextSecondary),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        Spacer(modifier = Modifier.width(PmSpace.s2))
-        PmCheckbox(checked = checked, onCheckedChange = onToggle)
-    }
-}
-
-/**
- * Loads the real installed app icon asynchronously via PackageManager without blocking
- * the main thread, falling back cleanly to ic_pm_apps.
- */
-@Composable
-private fun OsAppIcon(packageName: String) {
-    val context = LocalContext.current
-    var bitmap by remember(packageName) { mutableStateOf<ImageBitmap?>(null) }
-
-    LaunchedEffect(packageName) {
-        bitmap = withContext(Dispatchers.IO) {
-            runCatching {
-                val drawable = context.packageManager.getApplicationIcon(packageName)
-                if (drawable is BitmapDrawable && drawable.bitmap != null) {
-                    drawable.bitmap.asImageBitmap()
-                } else {
-                    val w = drawable.intrinsicWidth.coerceIn(32, 96)
-                    val h = drawable.intrinsicHeight.coerceIn(32, 96)
-                    val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-                    val canvas = Canvas(bmp)
-                    drawable.setBounds(0, 0, canvas.width, canvas.height)
-                    drawable.draw(canvas)
-                    bmp.asImageBitmap()
-                }
-            }.getOrNull()
-        }
-    }
-
-    val img = bitmap
-    if (img != null) {
-        Image(
-            bitmap = img,
-            contentDescription = null,
-            modifier = Modifier
-                .size(28.dp)
-                .clip(RoundedCornerShape(PmRadius.Sm)),
-        )
-    } else {
-        PmIcon(
-            resId = R.drawable.ic_pm_apps,
-            contentDescription = null,
-            tint = PmColor.AccentBase,
-            size = 24.dp,
-        )
-    }
-}
 
 @Composable
 private fun matchKindLabel(kind: RouteMatchKind): String = when (kind) {

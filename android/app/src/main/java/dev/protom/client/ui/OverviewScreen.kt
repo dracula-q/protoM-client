@@ -12,19 +12,16 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -39,7 +36,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -47,10 +43,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInRoot
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -80,7 +72,6 @@ data class OverviewCallbacks(
     val onConfirmProfileSwitch: () -> Unit,
     val onCancelProfileSwitch: () -> Unit,
     val onEditProfile: (String) -> Unit,
-    val onOpenSettings: () -> Unit,
     val onOpenDiagnostics: () -> Unit,
     val onOpenUpdates: () -> Unit,
     val onRetryStorage: () -> Unit,
@@ -102,7 +93,6 @@ data class OverviewCallbacks(
     val onClearLogs: () -> Unit,
     val onCopyLogs: () -> Unit,
     val onExportBundle: () -> Unit,
-    val onUpdateShorohPosition: (x: Float, y: Float, hasCustomPos: Boolean) -> Unit = { _, _, _ -> },
 )
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -116,15 +106,8 @@ fun OverviewScreen(
     modifier: Modifier = Modifier,
 ) {
     val view = LocalView.current
-    val density = LocalDensity.current
     val killSwitchActive = uiState.killSwitchActive || uiState.snapshot.killSwitchActive
     var showProfileDetails by remember { mutableStateOf(false) }
-    var serverSelectMenuOpen by remember { mutableStateOf(false) }
-    var workspaceOriginY by remember { mutableFloatStateOf(0f) }
-    var workspaceOriginX by remember { mutableFloatStateOf(0f) }
-    var statsAnchorRect by remember { mutableStateOf<Rect?>(null) }
-    var monitorAnchorRect by remember { mutableStateOf<Rect?>(null) }
-    val imeBottomPx = WindowInsets.ime.getBottom(density).toFloat()
 
     LaunchedEffect(uiState.snapshot.state) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -152,20 +135,16 @@ fun OverviewScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(PmColor.BgBase)
-            .onGloballyPositioned { coords ->
-                val pos = coords.positionInRoot()
-                workspaceOriginX = pos.x
-                workspaceOriginY = pos.y
-            },
+            .background(PmColor.BgBase),
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-        // Top header bar matching android-home.png: "protoM" + Settings gear icon.
+        // Top header bar matching android-home.png: "protoM" wordmark + optional update chip.
+        // Settings lives in the More hub to avoid a duplicate gear.
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(PmSize.TopBarHeight)
-                .padding(start = gutter, end = (gutter - 8.dp).coerceAtLeast(8.dp)),
+                .padding(horizontal = gutter),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
@@ -181,14 +160,7 @@ fun OverviewScreen(
                     version = release.version,
                     onClick = callbacks.onOpenUpdates,
                 )
-                Spacer(modifier = Modifier.width(PmSpace.s2))
             }
-            PmIconButton(
-                iconRes = R.drawable.ic_pm_settings,
-                contentDescription = stringResource(R.string.top_settings),
-                onClick = callbacks.onOpenSettings,
-                iconSize = 24.dp,
-            )
         }
 
         // Contextual banners (Kill Switch / Memory-only).
@@ -263,21 +235,8 @@ fun OverviewScreen(
                         onSelectProfile = callbacks.onSelectProfile,
                         onLongPressProfile = { if (uiState.activeProfile != null) showProfileDetails = true },
                         onOpenDiagnostics = callbacks.onOpenDiagnostics,
-                        onProfileMenuOpenChanged = { serverSelectMenuOpen = it },
                     )
-                    SessionStatsCard(
-                        uiState = uiState,
-                        modifier = Modifier.onGloballyPositioned { coords ->
-                            val p = coords.positionInRoot()
-                            val s = coords.size
-                            statsAnchorRect = Rect(
-                                left = p.x - workspaceOriginX,
-                                top = p.y - workspaceOriginY,
-                                right = p.x - workspaceOriginX + s.width,
-                                bottom = p.y - workspaceOriginY + s.height,
-                            )
-                        },
-                    )
+                    SessionStatsCard(uiState = uiState)
                 }
 
                 Column(
@@ -328,84 +287,13 @@ fun OverviewScreen(
                     onSelectProfile = callbacks.onSelectProfile,
                     onLongPressProfile = { if (uiState.activeProfile != null) showProfileDetails = true },
                     onOpenDiagnostics = callbacks.onOpenDiagnostics,
-                    onProfileMenuOpenChanged = { serverSelectMenuOpen = it },
                 )
 
-                SessionStatsCard(
-                    uiState = uiState,
-                    modifier = Modifier.onGloballyPositioned { coords ->
-                        val p = coords.positionInRoot()
-                        val s = coords.size
-                        statsAnchorRect = Rect(
-                            left = p.x - workspaceOriginX,
-                            top = p.y - workspaceOriginY,
-                            right = p.x - workspaceOriginX + s.width,
-                            bottom = p.y - workspaceOriginY + s.height,
-                        )
-                    },
-                )
+                SessionStatsCard(uiState = uiState)
 
-                Box(
-                    modifier = Modifier.onGloballyPositioned { coords ->
-                        val p = coords.positionInRoot()
-                        val s = coords.size
-                        monitorAnchorRect = Rect(
-                            left = p.x - workspaceOriginX,
-                            top = p.y - workspaceOriginY,
-                            right = p.x - workspaceOriginX + s.width,
-                            bottom = p.y - workspaceOriginY + s.height,
-                        )
-                    },
-                ) {
-                    OverviewMonitorTabbedArea(uiState = uiState, callbacks = callbacks)
-                }
+                OverviewMonitorTabbedArea(uiState = uiState, callbacks = callbacks)
             }
         }
-        }
-
-        // A5: New rigged 2D skeletal Mascot rendered on a transparent-passthrough overlay layer
-        // above Overview's workspace with continuous gaze, cloth physics, IK perches, and IME safety.
-        val mascotCfg = uiState.settings.shoroh
-        if (mascotCfg.enabled) {
-            val runningProfile = if (uiState.isSessionActive && uiState.snapshot.profileId.isNotEmpty()) {
-                uiState.profiles.firstOrNull { it.id == uiState.snapshot.profileId }
-            } else {
-                null
-            }
-            val displayedProfile = runningProfile ?: uiState.activeProfile
-            val latestSample = uiState.trafficHistory.lastOrNull()
-            val anchors = listOfNotNull(statsAnchorRect, monitorAnchorRect)
-            MascotWorkspaceOverlay(
-                state = uiState.snapshot.state,
-                killSwitchActive = killSwitchActive,
-                hasProfile = displayedProfile != null,
-                enabled = mascotCfg.enabled,
-                userReducedMotion = mascotCfg.reducedMotion,
-                interactive = mascotCfg.interactive,
-                roamOutsideHeader = mascotCfg.roamOutsideHeader,
-                autonomousFreq = mascotCfg.autonomousFreq,
-                savedPosX = mascotCfg.posX,
-                savedPosY = mascotCfg.posY,
-                hasCustomPos = mascotCfg.hasCustomPos,
-                resetSignal = uiState.shorohResetSignal,
-                onPositionChanged = callbacks.onUpdateShorohPosition,
-                size = 128.dp,
-                topHeaderOffset = PmSize.TopBarHeight + PmSpace.s2,
-                endGutter = gutter,
-                serverSelectActive = serverSelectMenuOpen,
-                trafficRxBps = latestSample?.rxBps?.toLong() ?: 0L,
-                trafficTxBps = latestSample?.txBps?.toLong() ?: 0L,
-                panelAnchorsPx = anchors,
-                profileSelectedSignal = uiState.profileSelectedSignal,
-                networkEvent = uiState.mascotNetworkEvent,
-                networkEventSeq = uiState.mascotNetworkEventSeq,
-                imeBottomPx = imeBottomPx,
-                privacyMode = uiState.snapshot.inMemoryOnly || killSwitchActive,
-                serverSearchActive = serverSelectMenuOpen || uiState.diagnosticsState.probingIndices.isNotEmpty(),
-                screenKnockSignal = uiState.mascotScreenKnockSignal,
-                screenWipeSignal = uiState.mascotScreenWipeSignal,
-                showHomePouf = true,
-            )
         }
     }
 }
@@ -419,7 +307,6 @@ private fun OverviewHeroHeader(
     onSelectProfile: (String) -> Unit,
     onLongPressProfile: () -> Unit,
     onOpenDiagnostics: () -> Unit,
-    onProfileMenuOpenChanged: (Boolean) -> Unit = {},
 ) {
     val snap = uiState.snapshot
     val runningProfile = if (uiState.isSessionActive && snap.profileId.isNotEmpty()) {
@@ -436,10 +323,6 @@ private fun OverviewHeroHeader(
         animationSpec = tween(durationMillis = if (reducedMotion) 0 else PmMotion.DropdownMs, easing = FastOutSlowInEasing),
         label = "heroProfileChevron",
     )
-    LaunchedEffect(profileMenuExpanded) {
-        onProfileMenuOpenChanged(profileMenuExpanded)
-    }
-
     val statusDot = when {
         killSwitchActive || snap.state == SessionState.FAILED -> DotKind.DANGER
         snap.state == SessionState.RUNNING -> DotKind.OK
@@ -463,139 +346,121 @@ private fun OverviewHeroHeader(
     }
 
     Column(modifier = Modifier.fillMaxWidth()) {
-        // Status + Profile name on left, topographic contour backdrop fixed behind right edge.
-        // U5: Smoothly scale mascot reserve based on available width & font scale instead of abrupt hide/clip.
-        val fontScale = LocalDensity.current.fontScale
-        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-            val mascotReserve = if (uiState.settings.shoroh.enabled) {
-                val base = (maxWidth * 0.30f).coerceIn(72.dp, 136.dp)
-                if (fontScale > 1.35f) (base * 0.82f).coerceAtLeast(64.dp) else base
-            } else {
-                0.dp
-            }
-            if (uiState.settings.shoroh.enabled) {
-                MascotTopographyBackdrop(
-                    size = mascotReserve,
-                    modifier = Modifier.align(Alignment.TopEnd),
+        // Status + profile name use the full header width.
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = PmSpace.s3, bottom = PmSpace.s3),
+        ) {
+            // Status + uptime row.
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(PmSpace.s3),
+            ) {
+                PmStatusDot(kind = statusDot, size = 8.dp)
+                Text(
+                    text = statusText,
+                    style = PmType.State.copy(color = statusColor),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
+                if (snap.state == SessionState.RUNNING) {
+                    Text(
+                        text = Formatters.formatUptime(snap.uptimeSec),
+                        style = PmType.MonoState,
+                        maxLines = 1,
+                    )
+                }
             }
 
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(end = mascotReserve)
-                    .padding(top = PmSpace.s3, bottom = PmSpace.s3),
-            ) {
-                // Status + uptime row.
+            Spacer(modifier = Modifier.height(PmSpace.s4))
+
+            // Profile name + chevron selector (click = list, long-press = quick detail card).
+            Box {
                 Row(
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = PmSize.TouchTargetMin)
+                        .combinedClickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            role = Role.Button,
+                            onClick = {
+                                if (uiState.profiles.isNotEmpty()) {
+                                    profileMenuExpanded = true
+                                } else {
+                                    onConnectClick()
+                                }
+                            },
+                            onLongClick = onLongPressProfile,
+                        ),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(PmSpace.s3),
                 ) {
-                    PmStatusDot(kind = statusDot, size = 8.dp)
                     Text(
-                        text = statusText,
-                        style = PmType.State.copy(color = statusColor),
-                        maxLines = 1,
+                        text = displayedProfile?.name ?: stringResource(R.string.hero_no_profile),
+                        style = PmType.ProfileName.copy(
+                            color = if (displayedProfile != null) PmColor.TextPrimary else PmColor.TextDisabled,
+                        ),
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
                     )
-                    if (snap.state == SessionState.RUNNING) {
-                        Text(
-                            text = Formatters.formatUptime(snap.uptimeSec),
-                            style = PmType.MonoState,
-                            maxLines = 1,
-                        )
-                    }
+                    Spacer(modifier = Modifier.width(PmSpace.s3))
+                    PmIcon(
+                        resId = R.drawable.ic_pm_down,
+                        contentDescription = stringResource(R.string.a11y_select_profile),
+                        tint = PmColor.AccentBase,
+                        size = 22.dp,
+                        modifier = Modifier.rotate(profileChevronDeg),
+                    )
                 }
 
-                Spacer(modifier = Modifier.height(PmSpace.s4))
-
-                // Profile name + chevron selector (click = list, long-press = quick detail card).
-                Box {
-                    Row(
-                        modifier = Modifier
-                            .defaultMinSize(minHeight = PmSize.TouchTargetMin)
-                            .combinedClickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                                role = Role.Button,
-                                onClick = {
-                                    if (uiState.profiles.isNotEmpty()) {
-                                        profileMenuExpanded = true
-                                    } else {
-                                        onConnectClick()
-                                    }
-                                },
-                                onLongClick = onLongPressProfile,
-                            ),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = displayedProfile?.name ?: stringResource(R.string.hero_no_profile),
-                            style = PmType.ProfileName.copy(
-                                color = if (displayedProfile != null) PmColor.TextPrimary else PmColor.TextDisabled,
-                            ),
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false),
-                        )
-                        Spacer(modifier = Modifier.width(PmSpace.s3))
-                        PmIcon(
-                            resId = R.drawable.ic_pm_down,
-                            contentDescription = stringResource(R.string.a11y_select_profile),
-                            tint = PmColor.AccentBase,
-                            size = 22.dp,
-                            modifier = Modifier.rotate(profileChevronDeg),
-                        )
-                    }
-
-                    DropdownMenu(
-                        expanded = profileMenuExpanded,
-                        onDismissRequest = { profileMenuExpanded = false },
-                        containerColor = PmColor.SurfacePopover,
-                        shape = RoundedCornerShape(PmRadius.Md),
-                    ) {
-                        uiState.profiles.forEach { p ->
-                            val isRunningThis = uiState.isSessionActive && snap.profileId == p.id
-                            val isSelected = p.id == uiState.activeProfileId
-                            DropdownMenuItem(
-                                text = {
-                                    Column {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Text(
-                                                text = p.name,
-                                                style = PmType.Body.copy(
-                                                    color = if (isRunningThis || isSelected) PmColor.AccentBase else PmColor.TextPrimary,
-                                                ),
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                            if (isRunningThis) {
-                                                Spacer(modifier = Modifier.width(PmSpace.s2))
-                                                PmMonoBadge(
-                                                    text = stringResource(R.string.badge_running),
-                                                    color = PmColor.LevelInfo,
-                                                )
-                                            }
-                                        }
+                DropdownMenu(
+                    expanded = profileMenuExpanded,
+                    onDismissRequest = { profileMenuExpanded = false },
+                    containerColor = PmColor.SurfacePopover,
+                    shape = RoundedCornerShape(PmRadius.Md),
+                ) {
+                    uiState.profiles.forEach { p ->
+                        val isRunningThis = uiState.isSessionActive && snap.profileId == p.id
+                        val isSelected = p.id == uiState.activeProfileId
+                        DropdownMenuItem(
+                            text = {
+                                Column {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text(
-                                            text = "${serversLabel(p.serverCount)} · ${p.balanceMode}",
-                                            style = PmType.CaptionSmall,
+                                            text = p.name,
+                                            style = PmType.Body.copy(
+                                                color = if (isRunningThis || isSelected) PmColor.AccentBase else PmColor.TextPrimary,
+                                            ),
                                             maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
                                         )
+                                        if (isRunningThis) {
+                                            Spacer(modifier = Modifier.width(PmSpace.s2))
+                                            PmMonoBadge(
+                                                text = stringResource(R.string.badge_running),
+                                                color = PmColor.LevelInfo,
+                                            )
+                                        }
                                     }
-                                },
-                                onClick = {
-                                    profileMenuExpanded = false
-                                    onSelectProfile(p.id)
-                                },
-                            )
-                        }
+                                    Text(
+                                        text = "${serversLabel(p.serverCount)} · ${p.balanceMode}",
+                                        style = PmType.CaptionSmall,
+                                        maxLines = 1,
+                                    )
+                                }
+                            },
+                            onClick = {
+                                profileMenuExpanded = false
+                                onSelectProfile(p.id)
+                            },
+                        )
                     }
                 }
             }
         }
 
-        // Session error card (never replaced by mascot).
+        // Session error card.
         if (snap.state == SessionState.FAILED && snap.lastError.isNotEmpty()) {
             Spacer(modifier = Modifier.height(PmSpace.s3))
             PmPanelCard(

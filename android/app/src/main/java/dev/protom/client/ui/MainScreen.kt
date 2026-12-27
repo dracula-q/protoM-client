@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -32,6 +34,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
@@ -62,9 +65,9 @@ private val APP_NAV_TABS = listOf(
 
 /**
  * Responsive root shell for protoM Android:
- * - Phone (<600dp): 5-tab bottom navigation bar matching design-handoff/layout/android-*.png
- * - Medium tablet (600-839dp): Left navigation rail + 2-pane content
- * - Expanded (>=840dp): Left navigation rail + 2-column & dockable split monitoring panels
+ * - Phone (<600dp or short <480dp height): 5-tab bottom navigation bar
+ * - Medium tablet (>=600dp wide, >=480dp tall, <840dp): Left navigation rail + 2-pane content
+ * - Expanded (>=840dp wide, >=480dp tall): Left navigation rail + 2-column & dockable split monitoring panels
  */
 @Composable
 fun ProtomAppShell(
@@ -94,10 +97,14 @@ fun ProtomAppShell(
             .fillMaxSize()
             .background(PmColor.BgBase),
     ) {
-        val isMedium = maxWidth >= 600.dp && maxWidth < 840.dp
-        val isExpanded = maxWidth >= 840.dp
+        // Short landscape windows keep the bottom tabs and a single scrollable pane;
+        // the vertical navigation rail would clip its five tabs below ~480dp height.
+        val hasWideHeight = maxHeight >= 480.dp
+        val isMedium = hasWideHeight && maxWidth >= 600.dp && maxWidth < 840.dp
+        val isExpanded = hasWideHeight && maxWidth >= 840.dp
         val isWide = isMedium || isExpanded
         val gutter = PmSpace.s5
+        val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
 
         if (isWide) {
             Row(
@@ -172,7 +179,8 @@ fun ProtomAppShell(
                     }
                 }
 
-                if (uiState.fullscreenMonitorTab == null) {
+                // Let forms and app/domain search use the full height above the keyboard.
+                if (uiState.fullscreenMonitorTab == null && !imeVisible) {
                     PmBottomNavigationBar(
                         activeSection = uiState.activeSection,
                         onSelectSection = onSelectSection,
@@ -184,7 +192,7 @@ fun ProtomAppShell(
         UpdateNoticeHost(
             notice = uiState.updateNotice,
             downloading = uiState.updateState.downloading,
-            reducedMotion = rememberReducedMotion() || uiState.settings.shoroh.reducedMotion,
+            reducedMotion = rememberReducedMotion(),
             onInstall = settingsActions.onInstallUpdateNotice,
             modifier = Modifier
                 .align(Alignment.TopCenter)

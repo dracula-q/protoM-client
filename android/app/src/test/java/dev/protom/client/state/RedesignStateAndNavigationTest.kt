@@ -1,9 +1,5 @@
 package dev.protom.client.state
 
-import dev.protom.client.ui.MascotCompiledRig
-import dev.protom.client.ui.MascotEngine
-import dev.protom.client.ui.MascotRigSpec
-import dev.protom.client.ui.MascotVpnState
 import dev.protom.client.ui.formatRuleSetLines
 import dev.protom.client.ui.parseRuleLinesToSet
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -127,7 +123,7 @@ class RedesignStateAndNavigationTest {
     }
 
     @Test
-    fun parsersDecodeConnectionsRuleSetsPreviewEnhancedTrafficAndShorohSettings() {
+    fun parsersDecodeConnectionsRuleSetsPreviewEnhancedTrafficAndSettings() {
         val conns = MobileJsonParser.parseConnections(
             """{"active_count":1,"closed_count":0,"connections":[{"id":9,"network":"tcp","destination":"www.twitch.tv","dest_ip":"1.1.1.1","dest_port":443,"outbound":"Amsterdam","rule":"twitch.tv","reason":"rule:server","tx_bytes":500,"rx_bytes":1500,"active":true}]}"""
         )
@@ -145,9 +141,7 @@ class RedesignStateAndNavigationTest {
         val settings = MobileJsonParser.parseSettings(
             """{"language":"ru","shoroh":{"enabled":false,"reduced_motion":true,"cursor_reaction":false},"workspace":{"compact_sidebar":true}}"""
         )
-        assertFalse(settings.shoroh.enabled)
-        assertTrue(settings.shoroh.reducedMotion)
-        assertFalse(settings.shoroh.interactive)
+        assertEquals("ru", settings.language)
         assertFalse(settings.wideSplitPanels)
 
         val preview = MobileJsonParser.parseImportPreview(
@@ -232,22 +226,6 @@ class RedesignStateAndNavigationTest {
         runCurrent()
         assertNotNull(ctrl.state.value.lastRouteEval)
         assertEquals("Amsterdam", ctrl.state.value.lastRouteEval?.outbound)
-    }
-
-    @Test
-    fun mascotEngineTransitionsDeterministicallyAcrossVpnStates() {
-        val engine = MascotEngine(MascotCompiledRig(MascotRigSpec.fallbackProcedural()))
-        engine.setVpnState(MascotVpnState.CONNECTING, nowSec = 1.0)
-        val snapConnecting = engine.step(1.016)
-        assertTrue(snapConnecting.animating)
-
-        engine.setVpnState(MascotVpnState.CONNECTED, nowSec = 2.0)
-        val snapConnected = engine.step(2.016)
-        assertTrue(snapConnected.animating)
-
-        engine.setVpnState(MascotVpnState.FAILED, nowSec = 3.0)
-        val snapFailed = engine.step(3.016)
-        assertTrue(snapFailed.animating)
     }
 
     @Test

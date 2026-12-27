@@ -3,11 +3,6 @@ package dev.protom.client.state
 import androidx.compose.ui.graphics.Color
 import dev.protom.client.ui.DarkProtomColors
 import dev.protom.client.ui.LightProtomColors
-import dev.protom.client.ui.MascotCompiledRig
-import dev.protom.client.ui.MascotEngine
-import dev.protom.client.ui.MascotRect
-import dev.protom.client.ui.MascotRigSpec
-import dev.protom.client.ui.MascotVpnState
 import dev.protom.client.ui.RouteMatchKind
 import dev.protom.client.ui.RouteRuleEditorLogic
 import dev.protom.client.ui.THEME_DARK
@@ -20,7 +15,6 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -33,7 +27,6 @@ import kotlin.math.pow
  * Comprehensive JVM unit tests covering:
  *  - F02: Lossless profile detail & routing persistence, revision conflicts, deleting last rule
  *  - F03: 100-rule ordering, unreachable/shadow detection, lossless RuleSets & remote preview parsing
- *  - F06: All 30 Shoroh poses genuinely reachable + clamping/roaming kinematics
  *  - T01–T04: Light Theme "Лён" exact palette, WCAG contrast, migration, 10x live switch, error rollback, memory-only
  */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -268,35 +261,6 @@ class AuditFixesAndLightThemeTest {
         assertEquals(52, preview.totalCount)
         assertEquals("2026.12", preview.sourceVersion)
         assertEquals("MIT", preview.sourceLicense)
-    }
-
-    // --- A5: New rigged MascotEngine kinematics, reduced-motion, and background pause ---
-
-    @Test
-    fun a5MascotEngineClampsInsideSafeBoundsAndStopsWhenBackgroundedOrReducedMotion() {
-        val safe = MascotRect(8f, 8f, 404f, 884f)
-        val clampedNeg = safe.clampBox(-500f, -200f, 128f, 128f)
-        assertEquals(8f, clampedNeg.x, 0.01f)
-        assertEquals(8f, clampedNeg.y, 0.01f)
-
-        val clampedMax = safe.clampBox(2000f, 2000f, 128f, 128f)
-        assertEquals(404f - 128f, clampedMax.x, 0.01f)
-        assertEquals(884f - 128f, clampedMax.y, 0.01f)
-
-        val engine = MascotEngine(MascotCompiledRig(MascotRigSpec.fallbackProcedural()))
-        engine.setWorkspace(safe = safe, home = MascotRect(268f, 64f, 396f, 192f), spriteSizePx = 128f)
-        engine.setVpnState(MascotVpnState.CONNECTED, nowSec = 1.0)
-        val activeSnap = engine.step(1.016)
-        assertTrue(activeSnap.animating)
-
-        engine.setBackground(true)
-        val bgSnap = engine.step(1.032)
-        assertFalse(bgSnap.animating)
-
-        engine.setBackground(false)
-        engine.reducedMotion = true
-        val rmSnap = engine.step(1.048)
-        assertFalse(rmSnap.animating)
     }
 
     // --- T01–T04: Light Theme "Лён" exact palette, contrast, migration & switching ---

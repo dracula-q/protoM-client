@@ -4,7 +4,7 @@ go 1.27.4
 
 require (
 	gioui.org v0.10.3
-	github.com/dracula-q/protoM v0.1.4
+	github.com/dracula-q/protoM v1.0.0
 	github.com/godbus/dbus/v5 v5.2.2
 	golang.org/x/crypto v0.61.0
 	golang.org/x/mobile v0.0.0-20261210021432-8278c22f72ca
