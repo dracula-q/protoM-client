@@ -95,6 +95,24 @@ object RoutesSplitTunnelLogic {
         apps: List<String>,
     ): SplitTunnelUi = persisted.copy(mode = mode, apps = apps)
 
+    /**
+     * App selection is active only when app routing is enabled. In DISABLED mode
+     * the saved selection is preserved for returning to EXCLUDE/INCLUDE, but it
+     * must not show checkmarks, sorting, counter or cleanup actions.
+     */
+    fun appSelectionEnabled(mode: SplitTunnelMode): Boolean = mode != SplitTunnelMode.DISABLED
+
+    fun visibleSelectedApps(mode: SplitTunnelMode, apps: List<String>): Set<String> =
+        if (appSelectionEnabled(mode)) apps.toSet() else emptySet()
+
+    fun visibleUninstalledSelected(mode: SplitTunnelMode, apps: List<String>): List<String> =
+        if (appSelectionEnabled(mode)) apps else emptyList()
+
+    fun effectiveSelectedFirst(mode: SplitTunnelMode, selectedFirst: Boolean): Boolean =
+        appSelectionEnabled(mode) && selectedFirst
+
+    fun appFooterCountVisible(mode: SplitTunnelMode): Boolean = appSelectionEnabled(mode)
+
     private fun parseIPv4(input: String): Long? {
         val octets = input.split('.')
         if (octets.size != 4) return null

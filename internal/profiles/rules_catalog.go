@@ -420,26 +420,27 @@ func BuiltinRuleSetTemplates() []RuleSet {
 	ruParts := []RuleSetSourcePart{
 		{
 			Tag:      "geoip-ru",
-			URL:      "https://raw.githubusercontent.com/SagerNet/sing-geoip/rule-set/geoip-ru.srs",
-			Mirrors:  []string{"https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geoip/ru.srs"},
+			URL:      "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geoip/ru.srs",
+			Mirrors:  []string{"https://raw.githubusercontent.com/SagerNet/sing-geoip/rule-set/geoip-ru.srs"},
 			Required: true,
 		},
 		{
+			// SagerNet/MetaCubeX no longer publish geosite-ru; Throne's current
+			// routeprofiles srslist maps it to hiddify-geo's country rule-set.
 			Tag:      "geosite-ru",
-			URL:      "https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/geosite-ru.srs",
-			Mirrors:  []string{"https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/ru.srs"},
+			URL:      "https://raw.githubusercontent.com/hiddify/hiddify-geo/rule-set/country/geosite-ru.srs",
 			Required: true,
 		},
 		{
 			Tag:      "geosite-category-ru",
-			URL:      "https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/geosite-category-ru.srs",
-			Mirrors:  []string{"https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/category-ru.srs"},
+			URL:      "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/category-ru.srs",
+			Mirrors:  []string{"https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/geosite-category-ru.srs"},
 			Required: true,
 		},
 		{
+			// Removed from SagerNet/MetaCubeX; current source per Throne srslist.
 			Tag:      "geosite-ru-available-only-inside",
-			URL:      "https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/geosite-ru-available-only-inside.srs",
-			Mirrors:  []string{"https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/ru-available-only-inside.srs"},
+			URL:      "https://raw.githubusercontent.com/runetfreedom/russia-v2ray-rules-dat/release/sing-box/rule-set-geosite/geosite-ru-available-only-inside.srs",
 			Required: true,
 		},
 	}
@@ -488,15 +489,18 @@ func BuiltinRuleSetTemplates() []RuleSet {
 
 	iranParts := []RuleSetSourcePart{
 		{
-			Tag:      "geoip-ir",
-			URL:      "https://raw.githubusercontent.com/SagerNet/sing-geoip/rule-set/geoip-ir.srs",
-			Mirrors:  []string{"https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geoip/ir.json"},
+			Tag: "geoip-ir",
+			URL: "https://raw.githubusercontent.com/Chocolate4U/Iran-sing-box-rules/rule-set/geoip-ir.srs",
+			Mirrors: []string{
+				"https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geoip/ir.srs",
+				"https://raw.githubusercontent.com/SagerNet/sing-geoip/rule-set/geoip-ir.srs",
+			},
 			Required: true,
 		},
 		{
+			// SagerNet/MetaCubeX no longer publish geosite-ir; current source per Throne srslist.
 			Tag:      "geosite-ir",
-			URL:      "https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/geosite-ir.srs",
-			Mirrors:  []string{"https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/category-ir.json"},
+			URL:      "https://raw.githubusercontent.com/Chocolate4U/Iran-sing-box-rules/rule-set/geosite-ir.srs",
 			Required: true,
 		},
 	}
@@ -505,14 +509,14 @@ func BuiltinRuleSetTemplates() []RuleSet {
 	chinaParts := []RuleSetSourcePart{
 		{
 			Tag:      "geoip-cn",
-			URL:      "https://raw.githubusercontent.com/SagerNet/sing-geoip/rule-set/geoip-cn.srs",
-			Mirrors:  []string{"https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geoip/cn.json"},
+			URL:      "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geoip/cn.srs",
+			Mirrors:  []string{"https://raw.githubusercontent.com/SagerNet/sing-geoip/rule-set/geoip-cn.srs"},
 			Required: true,
 		},
 		{
 			Tag:      "geosite-cn",
-			URL:      "https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/geosite-cn.srs",
-			Mirrors:  []string{"https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/cn.json"},
+			URL:      "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/cn.srs",
+			Mirrors:  []string{"https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/geosite-cn.srs"},
 			Required: true,
 		},
 	}
@@ -521,8 +525,8 @@ func BuiltinRuleSetTemplates() []RuleSet {
 	chinaBlockedParts := []RuleSetSourcePart{
 		{
 			Tag:      "geosite-geolocation-!cn",
-			URL:      "https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/geosite-geolocation-!cn.srs",
-			Mirrors:  []string{"https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/geolocation-!cn.srs"},
+			URL:      "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/geolocation-!cn.srs",
+			Mirrors:  []string{"https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/geosite-geolocation-!cn.srs"},
 			Required: true,
 		},
 	}
@@ -531,8 +535,8 @@ func BuiltinRuleSetTemplates() []RuleSet {
 	adsParts := []RuleSetSourcePart{
 		{
 			Tag:      "geosite-category-ads-all",
-			URL:      "https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/geosite-category-ads-all.srs",
-			Mirrors:  []string{"https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/category-ads-all.json"},
+			URL:      "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/category-ads-all.srs",
+			Mirrors:  []string{"https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/geosite-category-ads-all.srs"},
 			Required: true,
 		},
 	}
@@ -584,7 +588,7 @@ func BuiltinRuleSetTemplates() []RuleSet {
 			Country:       "RU",
 			Tags:          []string{"russia", "ru", ".ru", ".рф", "xn--p1ai", "geoip-ru", "geosite-ru", "geosite-category-ru", "geosite-ru-available-only-inside"},
 			SourceVersion: "starter-suffixes-2026.12",
-			SourceLicense: "CC0-1.0 starter / GPL-3.0-only SagerNet/MetaCubeX upstream",
+			SourceLicense: "CC0-1.0 starter / GPL-3.0-only MetaCubeX, SagerNet, hiddify-geo & RunetFreedom upstream",
 			Suffixes: []string{
 				"ru",
 				"xn--p1ai", // .рф
@@ -777,7 +781,7 @@ func BuiltinRuleSetTemplates() []RuleSet {
 			Country:       "IR",
 			Tags:          []string{"iran", "ir", ".ir", "bypass", "geosite-ir", "geoip-ir"},
 			SourceVersion: "starter-suffixes-2026.12",
-			SourceLicense: "CC0-1.0 (protoM starter domain-suffix template)",
+			SourceLicense: "CC0-1.0 starter / GPL-3.0-only Chocolate4U, MetaCubeX & SagerNet upstream",
 			Suffixes: []string{
 				"ir",
 				"gov.ir",
@@ -816,7 +820,7 @@ func BuiltinRuleSetTemplates() []RuleSet {
 			Country:       "CN",
 			Tags:          []string{"china", "cn", ".cn", "bypass", "geosite-cn", "geoip-cn"},
 			SourceVersion: "starter-suffixes-2026.12",
-			SourceLicense: "CC0-1.0 starter / GPL-3.0-only SagerNet/MetaCubeX upstream",
+			SourceLicense: "CC0-1.0 starter / GPL-3.0-only MetaCubeX & SagerNet upstream",
 			Suffixes: []string{
 				"cn",
 				"gov.cn",
@@ -862,7 +866,7 @@ func BuiltinRuleSetTemplates() []RuleSet {
 			Country:       "CN",
 			Tags:          []string{"china", "cn", "blocked", "gfw", "geosite-geolocation-!cn"},
 			SourceVersion: "starter-suffixes-2026.12",
-			SourceLicense: "CC0-1.0 starter / GPL-3.0-only SagerNet upstream",
+			SourceLicense: "CC0-1.0 starter / GPL-3.0-only MetaCubeX & SagerNet upstream",
 			Suffixes: []string{
 				"google.com",
 				"youtube.com",
@@ -896,7 +900,7 @@ func BuiltinRuleSetTemplates() []RuleSet {
 			Country:       "global",
 			Tags:          []string{"ads", "adblock", "trackers", "geosite-category-ads-all"},
 			SourceVersion: "starter-suffixes-2026.12",
-			SourceLicense: "CC0-1.0 starter / GPL-3.0-only SagerNet/MetaCubeX upstream",
+			SourceLicense: "CC0-1.0 starter / GPL-3.0-only MetaCubeX & SagerNet upstream",
 			Suffixes: []string{
 				"doubleclick.net",
 				"googlesyndication.com",

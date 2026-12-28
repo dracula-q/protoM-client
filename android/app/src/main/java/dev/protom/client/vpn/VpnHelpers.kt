@@ -1,5 +1,6 @@
 package dev.protom.client.vpn
 
+import dev.protom.client.state.SessionState
 import dev.protom.client.state.SplitTunnelMode
 import dev.protom.client.state.SplitTunnelUi
 
@@ -229,6 +230,36 @@ class KillSwitchStateMachine {
             runCatching { toClose.close() }
         }
     }
+}
+
+/**
+ * Pure safety gates for the in-place automatic restart of an already RUNNING VPN
+ * session. The restart must win against manual stop/revoke, profile changes, and
+ * Kill Switch activation, and must never start from IDLE/FAILED/STARTING/STOPPING.
+ */
+object VpnRestartPolicy {
+    fun canRestart(
+        state: SessionState?,
+        profileId: String,
+        requestedProfileId: String,
+        killSwitchActive: Boolean,
+        stopping: Boolean,
+        startInProgress: Boolean,
+    ): Boolean {
+        val requested = requestedProfileId.trim()
+        if (requested.isEmpty() || stopping || killSwitchActive || startInProgress) return false
+        if (state != SessionState.RUNNING) return false
+        return profileId.trim() == requested
+    }
+
+    fun stillOwnsRestart(
+        expectedGeneration: Long,
+        currentGeneration: Long,
+        stopping: Boolean,
+        killSwitchActive: Boolean,
+    ): Boolean = !stopping && !killSwitchActive && expectedGeneration == currentGeneration
+
+    fun stopIsClean(snapshotState: SessionState?): Boolean = snapshotState == SessionState.IDLE
 }
 
 /**

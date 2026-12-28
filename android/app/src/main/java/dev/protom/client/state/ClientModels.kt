@@ -760,7 +760,6 @@ data class ClientUiState(
     val routingCatalog: List<RoutingCatalogEntryUi> = emptyList(),
     val routingCatalogQuery: String = "",
     val routingCatalogLoading: Boolean = false,
-    val throneIndexSyncing: Boolean = false,
     val routingPolicyPreview: RoutingPolicyPreviewUi? = null,
     val routingApplyStatus: RoutingApplyStatus = RoutingApplyStatus.SAVED,
     val editingRoutesProfileId: String? = null,
@@ -791,7 +790,8 @@ data class ClientUiState(
     val lastRouteEval: RouteDecisionUi? = null,
     val lastActiveRouteEval: RouteDecisionUi? = null,
     val ruleSetRemotePreview: RemoteRuleSetPreviewUi? = null,
-    val ruleSetRemoteLoading: Boolean = false,
+    val ruleSetUpdatingIds: Set<String> = emptySet(),
+    val ruleSetPreviewLoadingIds: Set<String> = emptySet(),
     val profileSelectedSignal: Int = 0,
     val banner: BannerUi? = null,
     val toastMessage: String? = null,
@@ -839,4 +839,8 @@ data class ClientUiState(
         get() = updateState.hasAvailableUpdate &&
             updateState.release?.version?.isNotEmpty() == true &&
             updateState.release.version != settings.skippedVersion
+
+    /** Backward-compatible aggregate flag; UI tracks per-ID sets instead. */
+    val ruleSetRemoteLoading: Boolean
+        get() = ruleSetUpdatingIds.isNotEmpty() || ruleSetPreviewLoadingIds.isNotEmpty()
 }

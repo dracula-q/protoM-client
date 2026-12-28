@@ -20,7 +20,6 @@
     <string name="routes_cidrs_empty">No networks yet</string>
     <string name="routes_cidrs_invalid">Enter a valid IP or CIDR, e.g. 10.0.0.0/8 or 2001:db8::/32</string>
     <string name="routes_cidrs_duplicate">This network is already in the list</string>
-    <string name="routes_domains_apply_next">Split tunnel changes apply on next connect.</string>
     <string name="routes_domains_summary">%1$d domains · %2$d networks</string>
     <string name="routes_apps_details_toggle">About app filtering</string>
     <!-- Routes/Profiles refactor: clearer routing, updates and profile list -->
@@ -42,17 +41,8 @@
     <string name="routes_lists_domains_section">Domains and networks (split tunnel)</string>
     <string name="routes_lists_sets_section">Ready rule sets</string>
     <string name="routes_domains_footer">Domains &amp; networks · %1$s</string>
-    <string name="routes_catalog_title">Ready rules catalog</string>
-    <string name="routes_catalog_caption">Updates the list of templates and groups only. Rule set data is downloaded with Update on a set.</string>
-    <string name="routes_catalog_country">Country</string>
-    <string name="routes_country_russia">Russia</string>
-    <string name="routes_country_iran">Iran</string>
-    <string name="routes_country_china">China</string>
-    <string name="routes_catalog_update">Update catalog</string>
-    <string name="routes_catalog_updating">Updating catalog…</string>
     <string name="routes_catalog_results">Catalog results</string>
     <string name="routes_catalog_counts">%1$d domains · %2$d networks</string>
-    <string name="routes_advanced">Advanced</string>
     <string name="routes_mirror_title">Download mirror</string>
     <string name="routes_mirror_caption">Used when downloading GeoIP, GeoSite and remote sets over HTTPS.</string>
     <string name="ruleset_update_loading">Updating…</string>

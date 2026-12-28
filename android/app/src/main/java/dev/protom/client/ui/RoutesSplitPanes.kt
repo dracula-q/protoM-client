@@ -174,10 +174,6 @@ internal fun RoutesDomainsSectionContent(
             )
         }
 
-        Text(
-            text = stringResource(R.string.routes_domains_apply_next),
-            style = PmType.Caption,
-        )
     }
 }
 
@@ -309,8 +305,12 @@ internal fun AppsSplitPane(
     val draftMode = effectiveDraft.mode
     val draftApps = effectiveDraft.apps
     val hasUnsaved = effectiveDraft.mode != persisted.mode || effectiveDraft.apps != persisted.apps
+    val selectionEnabled = RoutesSplitTunnelLogic.appSelectionEnabled(draftMode)
     fun updateDraft(nextMode: SplitTunnelMode = draftMode, nextApps: List<String> = draftApps) {
-        val next = SplitAppsDraft(nextMode, nextApps)
+        // In DISABLED mode the remembered selection is preserved untouched; toggling
+        // or clearing apps is only allowed in EXCLUDE/INCLUDE modes.
+        val safeApps = if (RoutesSplitTunnelLogic.appSelectionEnabled(nextMode)) nextApps else draftApps
+        val next = SplitAppsDraft(nextMode, safeApps)
         onAppsDraftChange(if (next.matches(persisted)) null else next)
     }
     var query by remember { mutableStateOf("") }
@@ -334,15 +334,21 @@ internal fun AppsSplitPane(
             pkg !in installedPkgSet && (q.isEmpty() || pkg.lowercase(Locale.ROOT).contains(q))
         }
     }
-    val selectedSet = remember(draftApps) { draftApps.toSet() }
-    val filtered = remember(uiState.installedApps, query, selectedFirst, selectedSet) {
+    val visibleUninstalledSelected = remember(draftMode, uninstalledSelected) {
+        RoutesSplitTunnelLogic.visibleUninstalledSelected(draftMode, uninstalledSelected)
+    }
+    val selectedSet = remember(draftApps, draftMode) {
+        RoutesSplitTunnelLogic.visibleSelectedApps(draftMode, draftApps)
+    }
+    val sortSelectedFirst = RoutesSplitTunnelLogic.effectiveSelectedFirst(draftMode, selectedFirst)
+    val filtered = remember(uiState.installedApps, query, sortSelectedFirst, selectedSet) {
         val q = query.trim().lowercase(Locale.ROOT)
         val matched = uiState.installedApps.filter { app ->
             q.isEmpty() ||
                 app.label.lowercase(Locale.ROOT).contains(q) ||
                 app.packageName.lowercase(Locale.ROOT).contains(q)
         }
-        if (selectedFirst) {
+        if (sortSelectedFirst) {
             matched.sortedWith(
                 compareByDescending<InstalledAppInfo> { it.packageName in selectedSet }
                     .thenBy { it.label.lowercase(Locale.ROOT) }
@@ -425,10 +431,15 @@ internal fun AppsSplitPane(
                             modeLabels = modeLabels,
                             selectedModeIndex = selectedModeIndex,
                             onSelectMode = { updateDraft(nextMode = it) },
-                            selectedFirst = selectedFirst,
-                            onToggleSelectedFirst = { selectedFirst = !selectedFirst },
+                            selectionEnabled = selectionEnabled,
+                            selectedFirst = sortSelectedFirst,
+                            onToggleSelectedFirst = {
+                                if (selectionEnabled) selectedFirst = !selectedFirst
+                            },
                             hasSelection = draftApps.isNotEmpty(),
-                            onClearSelection = { updateDraft(nextApps = emptyList()) },
+                            onClearSelection = {
+                                if (selectionEnabled) updateDraft(nextApps = emptyList())
+                            },
                             showDetails = showDetails,
                             onToggleDetails = { showDetails = !showDetails },
                             caption = caption,
@@ -438,6 +449,7 @@ internal fun AppsSplitPane(
                     }
                     Spacer(modifier = Modifier.height(PmSpace.s2))
                     AppsFooter(
+                        mode = draftMode,
                         draftApps = draftApps,
                         hasUnsaved = hasUnsaved,
                         onSave = saveDraft,
@@ -453,18 +465,23 @@ internal fun AppsSplitPane(
                 ) {
                     appsListItems(
                         loading = uiState.loadingInstalledApps && uiState.installedApps.isEmpty(),
-                        uninstalledSelected = uninstalledSelected,
+                        uninstalledSelected = visibleUninstalledSelected,
                         filtered = filtered,
                         selectedSet = selectedSet,
-                        onRemoveUninstalled = { pkg -> updateDraft(nextApps = draftApps - pkg) },
+                        selectionEnabled = selectionEnabled,
+                        onRemoveUninstalled = { pkg ->
+                            if (selectionEnabled) updateDraft(nextApps = draftApps - pkg)
+                        },
                         onToggleApp = { pkg, nextChecked ->
-                            updateDraft(
-                                nextApps = if (nextChecked) {
-                                    if (pkg in draftApps) draftApps else draftApps + pkg
-                                } else {
-                                    draftApps - pkg
-                                }
-                            )
+                            if (selectionEnabled) {
+                                updateDraft(
+                                    nextApps = if (nextChecked) {
+                                        if (pkg in draftApps) draftApps else draftApps + pkg
+                                    } else {
+                                        draftApps - pkg
+                                    }
+                                )
+                            }
                         },
                     )
                 }
@@ -504,10 +521,15 @@ internal fun AppsSplitPane(
                                 modeLabels = modeLabels,
                                 selectedModeIndex = selectedModeIndex,
                                 onSelectMode = { updateDraft(nextMode = it) },
-                                selectedFirst = selectedFirst,
-                                onToggleSelectedFirst = { selectedFirst = !selectedFirst },
+                                selectionEnabled = selectionEnabled,
+                                selectedFirst = sortSelectedFirst,
+                                onToggleSelectedFirst = {
+                                    if (selectionEnabled) selectedFirst = !selectedFirst
+                                },
                                 hasSelection = draftApps.isNotEmpty(),
-                                onClearSelection = { updateDraft(nextApps = emptyList()) },
+                                onClearSelection = {
+                                    if (selectionEnabled) updateDraft(nextApps = emptyList())
+                                },
                                 showDetails = showDetails,
                                 onToggleDetails = { showDetails = !showDetails },
                                 caption = caption,
@@ -518,23 +540,29 @@ internal fun AppsSplitPane(
                     }
                     appsListItems(
                         loading = uiState.loadingInstalledApps && uiState.installedApps.isEmpty(),
-                        uninstalledSelected = uninstalledSelected,
+                        uninstalledSelected = visibleUninstalledSelected,
                         filtered = filtered,
                         selectedSet = selectedSet,
-                        onRemoveUninstalled = { pkg -> updateDraft(nextApps = draftApps - pkg) },
+                        selectionEnabled = selectionEnabled,
+                        onRemoveUninstalled = { pkg ->
+                            if (selectionEnabled) updateDraft(nextApps = draftApps - pkg)
+                        },
                         onToggleApp = { pkg, nextChecked ->
-                            updateDraft(
-                                nextApps = if (nextChecked) {
-                                    if (pkg in draftApps) draftApps else draftApps + pkg
-                                } else {
-                                    draftApps - pkg
-                                }
-                            )
+                            if (selectionEnabled) {
+                                updateDraft(
+                                    nextApps = if (nextChecked) {
+                                        if (pkg in draftApps) draftApps else draftApps + pkg
+                                    } else {
+                                        draftApps - pkg
+                                    }
+                                )
+                            }
                         },
                     )
                 }
                 PmHairlineDivider(color = PmColor.LineDefault)
                 AppsFooter(
+                    mode = draftMode,
                     draftApps = draftApps,
                     hasUnsaved = hasUnsaved,
                     onSave = saveDraft,
@@ -596,6 +624,7 @@ private fun AppsControls(
     modeLabels: List<String>,
     selectedModeIndex: Int,
     onSelectMode: (SplitTunnelMode) -> Unit,
+    selectionEnabled: Boolean,
     selectedFirst: Boolean,
     onToggleSelectedFirst: () -> Unit,
     hasSelection: Boolean,
@@ -622,12 +651,14 @@ private fun AppsControls(
             )
             PmGhostButton(
                 label = stringResource(R.string.apps_selected_first),
-                active = selectedFirst,
+                enabled = selectionEnabled,
+                active = selectionEnabled && selectedFirst,
                 onClick = onToggleSelectedFirst,
             )
             if (hasSelection) {
                 PmGhostButton(
                     label = stringResource(R.string.apps_clear_selection),
+                    enabled = selectionEnabled,
                     onClick = onClearSelection,
                 )
             }
@@ -659,18 +690,19 @@ private fun AppsControls(
 
 @Composable
 private fun AppsFooter(
+    mode: SplitTunnelMode,
     draftApps: List<String>,
     hasUnsaved: Boolean,
     onSave: () -> Unit,
     stacked: Boolean,
 ) {
-    val countText = if (draftApps.isEmpty()) {
-        stringResource(R.string.split_apps_none_selected)
-    } else {
-        pluralStringResource(R.plurals.apps_selected, draftApps.size, draftApps.size)
+    val countText = when {
+        !RoutesSplitTunnelLogic.appFooterCountVisible(mode) -> stringResource(R.string.apps_disabled_summary)
+        draftApps.isEmpty() -> stringResource(R.string.split_apps_none_selected)
+        else -> pluralStringResource(R.plurals.apps_selected, draftApps.size, draftApps.size)
     }
     val prefix = if (hasUnsaved) "${stringResource(R.string.routes_unsaved_changes)} · " else ""
-    val summary = "$prefix$countText · ${stringResource(R.string.profile_after_reconnect)}"
+    val summary = "$prefix$countText"
     if (stacked) {
         Column(
             modifier = Modifier.fillMaxWidth(),
@@ -716,6 +748,7 @@ private fun LazyListScope.appsListItems(
     uninstalledSelected: List<String>,
     filtered: List<InstalledAppInfo>,
     selectedSet: Set<String>,
+    selectionEnabled: Boolean,
     onRemoveUninstalled: (String) -> Unit,
     onToggleApp: (String, Boolean) -> Unit,
 ) {
@@ -769,8 +802,9 @@ private fun LazyListScope.appsListItems(
     itemsIndexed(filtered, key = { _, app -> app.packageName }) { idx, app ->
         AppSplitRow(
             app = app,
-            checked = app.packageName in selectedSet,
-            onToggle = { nextChecked -> onToggleApp(app.packageName, nextChecked) },
+            checked = selectionEnabled && app.packageName in selectedSet,
+            enabled = selectionEnabled,
+            onToggle = { nextChecked -> if (selectionEnabled) onToggleApp(app.packageName, nextChecked) },
         )
         if (idx < filtered.lastIndex) {
             PmHairlineDivider(color = PmColor.LineSubtle)
@@ -828,6 +862,7 @@ private fun UninstalledAppSplitRow(
 private fun AppSplitRow(
     app: InstalledAppInfo,
     checked: Boolean,
+    enabled: Boolean,
     onToggle: (Boolean) -> Unit,
 ) {
     Row(
@@ -835,11 +870,12 @@ private fun AppSplitRow(
             .fillMaxWidth()
             .defaultMinSize(minHeight = PmSize.TouchTargetMin)
             .toggleable(
-                value = checked,
+                value = enabled && checked,
+                enabled = enabled,
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 role = Role.Checkbox,
-                onValueChange = onToggle,
+                onValueChange = { if (enabled) onToggle(it) },
             )
             .padding(vertical = PmSpace.s1),
         verticalAlignment = Alignment.CenterVertically,
@@ -861,7 +897,11 @@ private fun AppSplitRow(
             )
         }
         Spacer(modifier = Modifier.width(PmSpace.s2))
-        PmCheckbox(checked = checked, onCheckedChange = onToggle)
+        PmCheckbox(
+            checked = enabled && checked,
+            enabled = enabled,
+            onCheckedChange = { if (enabled) onToggle(it) },
+        )
     }
 }
 

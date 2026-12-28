@@ -93,6 +93,16 @@ object Formatters {
         return out
     }
 
+    /** True when a RuleSet update was rejected by the backend's bounded-size limits. */
+    fun isRuleSetTooLarge(raw: String?): Boolean {
+        val text = raw?.lowercase(Locale.US) ?: return false
+        return text.contains("exceeds maximum allowed size") ||
+            text.contains("rule set exceeds") ||
+            text.contains("exceed limit of") ||
+            text.contains("node cap") ||
+            (text.contains("exceeds") && (text.contains("entries") || text.contains("bytes")))
+    }
+
     /**
      * Maps a sanitized core/service error into a concise human reason + error code.
      */

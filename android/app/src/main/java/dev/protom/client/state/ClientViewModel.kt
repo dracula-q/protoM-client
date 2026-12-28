@@ -35,7 +35,7 @@ interface ToastStrings {
     fun subscriptionUpdateFailed(): String = "Subscription update failed"
     fun killSwitchDisengaged(): String = "Kill Switch disengaged · traffic unblocked"
     fun settingsSaved(): String = "Settings saved"
-    fun splitTunnelSaved(): String = "Split tunneling saved · applies on next connect"
+    fun splitTunnelSaved(): String = "Split tunneling saved"
     fun upToDate(): String = "You have the latest version"
     fun updateDownloaded(): String = "Update downloaded and verified"
     fun updateCheckFailed(reason: String): String = "Could not check for updates · $reason"
@@ -54,13 +54,13 @@ interface ToastStrings {
     fun routeConflictError(): String = "Profile was modified elsewhere; reloaded latest version"
     fun themeSaveFailed(): String = "Could not save theme"
     fun ruleSetUpdated(): String = "Rule set updated"
+    fun ruleSetTooLarge(): String = "Rule set is too large · existing rules kept"
     fun routingPresetApplied(): String = "Routing preset applied"
     fun ruleSetMirrorSaved(): String = "Rule set mirror updated"
     fun routingReloadedLive(): String = "Routing policy active for new connections"
-    fun routingPendingReconnect(): String = "Saved · reconnect to apply"
-    fun throneIndexUpdated(country: String): String = "Updated route catalog ($country)"
+    fun routingPendingApply(): String = "Saved · pending apply"
     fun ruleSetDuplicated(): String = "Rule set copied for editing"
-    fun mtuSaved(): String = "MTU saved · applies on next connect"
+    fun mtuSaved(): String = "MTU saved"
     fun mtuInvalid(): String = "MTU must be from 576 to 65535"
     fun mtuSaveFailed(): String = "Could not save MTU"
 
@@ -92,6 +92,7 @@ class ClientStateController(
         onStopVpnRequested()
         onStartVpnRequested(pid)
     },
+    private val onAutoReconnectVpnRequested: ((profileId: String) -> Boolean)? = null,
     private val onClearClipboard: () -> Unit = {},
     private val onLanguageChanged: (language: String) -> Unit = {},
     private val onLoadInstalledApps: suspend () -> List<InstalledAppInfo> = { emptyList() },
@@ -142,6 +143,17 @@ class ClientStateController(
     private val notifiedUpdateVersions = mutableSetOf<String>()
     private var autoConnectAttempted: Boolean = false
     private var autoUpdateChecked: Boolean = false
+    private val autoApplyLock = Any()
+    private var autoReconnectInFlightProfileId: String? = null
+    private var autoReconnectPendingProfileId: String? = null
+    private var autoReconnectPendingRouting: Boolean = false
+    private var autoReconnectPendingTunnel: Boolean = false
+    private val ruleSetOpsLock = Any()
+    private var ruleSetUpdateSeq: Long = 0L
+    private val ruleSetUpdateTokens = HashMap<String, Long>()
+    private var ruleSetPreviewSeq: Long = 0L
+    private val ruleSetPreviewTokens = HashMap<String, Long>()
+    private var ruleSetPreviewDisplaySeq: Long = 0L
 
     @Volatile
     private var serviceKillSwitchActive: Boolean = false
@@ -324,6 +336,9 @@ class ClientStateController(
             if (snap.sessionId > lastObservedSessionId) {
                 lastObservedSessionId = snap.sessionId
             }
+            if (snap.state == SessionState.FAILED) {
+                clearAutoApplyState()
+            }
             val curState = _state.value
             val traffic = if (!curState.chartsPaused) {
                 withContext(ioDispatcher) {
@@ -365,7 +380,7 @@ class ClientStateController(
                     logs = refreshedLogs ?: cur.logs,
                     killSwitchActive = ksActive,
                     banner = computeBanner(effectiveSnap, cur.banner),
-                    activeProfileNeedsReconnect = if (snap.state == SessionState.IDLE) false else cur.activeProfileNeedsReconnect,
+                    activeProfileNeedsReconnect = if (snap.state == SessionState.IDLE || snap.state == SessionState.FAILED) false else cur.activeProfileNeedsReconnect,
                 )
             }
         }
@@ -653,6 +668,14 @@ class ClientStateController(
         } else {
             "" to ""
         }
+        val replayPending = when (event.state) {
+            SessionState.RUNNING -> consumePendingAutoApplyOnRunning()
+            SessionState.FAILED -> {
+                clearAutoApplyState()
+                null
+            }
+            else -> null
+        }
         _state.update { cur ->
             val nextKs = when {
                 event.killSwitchActive -> true
@@ -671,13 +694,21 @@ class ClientStateController(
                 lastErrorCode = errCode,
                 killSwitchActive = nextKs,
             )
+            val sessionApplied = event.state == SessionState.RUNNING && replayPending == null
             cur.copy(
                 snapshot = updatedSnap,
                 killSwitchActive = nextKs,
                 banner = computeBanner(updatedSnap, cur.banner),
-                activeProfileNeedsReconnect = if (event.state == SessionState.IDLE) false else cur.activeProfileNeedsReconnect,
-                routingApplyStatus = if (event.state == SessionState.RUNNING) RoutingApplyStatus.ACTIVE else cur.routingApplyStatus,
+                activeProfileNeedsReconnect = when (event.state) {
+                    SessionState.IDLE, SessionState.FAILED -> false
+                    SessionState.RUNNING -> replayPending != null
+                    else -> cur.activeProfileNeedsReconnect
+                },
+                routingApplyStatus = if (sessionApplied) RoutingApplyStatus.ACTIVE else cur.routingApplyStatus,
             )
+        }
+        if (replayPending != null) {
+            scope.launch { replayPendingAutoApply(replayPending) }
         }
         refreshSnapshot()
     }
@@ -746,8 +777,14 @@ class ClientStateController(
             return
         }
         when (cur.snapshot.state) {
-            SessionState.IDLE, SessionState.FAILED -> onStartVpnRequested(active.id)
-            SessionState.STARTING, SessionState.RUNNING -> onStopVpnRequested()
+            SessionState.IDLE, SessionState.FAILED -> {
+                clearAutoApplyState()
+                onStartVpnRequested(active.id)
+            }
+            SessionState.STARTING, SessionState.RUNNING -> {
+                clearAutoApplyState()
+                onStopVpnRequested()
+            }
             SessionState.STOPPING -> Unit
         }
     }
@@ -812,6 +849,7 @@ class ClientStateController(
     fun confirmSwitchAndReconnect() {
         val targetId = _state.value.pendingSwitchProfileId ?: return
         _state.update { it.copy(pendingSwitchProfileId = null) }
+        clearAutoApplyState()
         selectActiveProfile(targetId)
         onReconnectVpnRequested(targetId)
     }
@@ -840,6 +878,246 @@ class ClientStateController(
             loadProfileDetail(profileId)
             refreshRuleSets(profileId)
         }
+    }
+
+    // --- Safe automatic apply to the active VPN session ---
+
+    private fun activeRunningProfileId(): String? {
+        val cur = _state.value
+        return ActiveVpnApplyPolicy.runningSessionProfile(
+            state = cur.snapshot.state,
+            profileId = cur.snapshot.profileId,
+            killSwitchActive = cur.killSwitchActive || cur.snapshot.killSwitchActive,
+        )
+    }
+
+    private fun isRunningActiveProfile(targetProfileId: String?): Boolean {
+        val cur = _state.value
+        return ActiveVpnApplyPolicy.shouldApplyToProfile(
+            state = cur.snapshot.state,
+            profileId = cur.snapshot.profileId,
+            killSwitchActive = cur.killSwitchActive || cur.snapshot.killSwitchActive,
+            targetProfileId = targetProfileId,
+        )
+    }
+
+    private data class PendingAutoApply(
+        val profileId: String,
+        val routing: Boolean,
+        val tunnel: Boolean,
+    )
+
+    private fun clearAutoApplyState() {
+        synchronized(autoApplyLock) {
+            autoReconnectInFlightProfileId = null
+            autoReconnectPendingProfileId = null
+            autoReconnectPendingRouting = false
+            autoReconnectPendingTunnel = false
+        }
+    }
+
+    /**
+     * Remembers a change saved while an automatic reconnect is already in flight so
+     * the latest edit is applied once the restarted session reports RUNNING.
+     */
+    private fun queuePendingAutoApply(profileId: String, routing: Boolean, tunnel: Boolean): Boolean {
+        val pid = profileId.trim()
+        if (pid.isEmpty() || (!routing && !tunnel)) return false
+        synchronized(autoApplyLock) {
+            if (autoReconnectInFlightProfileId != pid) return false
+            autoReconnectPendingProfileId = pid
+            if (routing) autoReconnectPendingRouting = true
+            if (tunnel) autoReconnectPendingTunnel = true
+            return true
+        }
+    }
+
+    private fun consumePendingAutoApplyOnRunning(): PendingAutoApply? {
+        synchronized(autoApplyLock) {
+            val hadInFlight = autoReconnectInFlightProfileId != null
+            autoReconnectInFlightProfileId = null
+            val pid = autoReconnectPendingProfileId
+            val routing = autoReconnectPendingRouting
+            val tunnel = autoReconnectPendingTunnel
+            autoReconnectPendingProfileId = null
+            autoReconnectPendingRouting = false
+            autoReconnectPendingTunnel = false
+            if (!hadInFlight || pid.isNullOrBlank() || (!routing && !tunnel)) return null
+            return PendingAutoApply(pid, routing, tunnel)
+        }
+    }
+
+    private suspend fun replayPendingAutoApply(pending: PendingAutoApply) {
+        val cur = _state.value
+        if (cur.killSwitchActive || cur.snapshot.killSwitchActive) return
+        if (cur.snapshot.profileId.isBlank()) {
+            _state.update { st ->
+                if (st.snapshot.profileId.isBlank()) {
+                    st.copy(snapshot = st.snapshot.copy(profileId = pending.profileId))
+                } else {
+                    st
+                }
+            }
+        }
+        if (!isRunningActiveProfile(pending.profileId)) return
+        when {
+            pending.tunnel -> applyTunnelChangeToActive()
+            pending.routing -> applyRoutingChangeToActive(pending.profileId)
+        }
+    }
+
+    private fun markActiveApplyPending(profileId: String) {
+        _state.update { cur ->
+            if (cur.snapshot.profileId != profileId) return@update cur
+            cur.copy(
+                activeProfileNeedsReconnect = true,
+                routingApplyStatus = if (cur.snapshot.state == SessionState.RUNNING) {
+                    RoutingApplyStatus.PENDING_APPLY
+                } else {
+                    cur.routingApplyStatus
+                },
+            )
+        }
+    }
+
+    private fun markActiveRoutingApplied(profileId: String?) {
+        _state.update { cur ->
+            if (profileId != null && cur.snapshot.profileId != profileId) return@update cur
+            cur.copy(routingApplyStatus = RoutingApplyStatus.ACTIVE, activeProfileNeedsReconnect = false)
+        }
+    }
+
+    /**
+     * Requests one controlled reconnect of the active running session. Coalesces
+     * concurrent saves while a reconnect is already in flight, and never starts a
+     * stopped/disabled session or touches an engaged Kill Switch.
+     */
+    private fun triggerAutoReconnect(targetProfileId: String): Boolean {
+        val pid = targetProfileId.trim()
+        if (pid.isEmpty()) return false
+        val cur = _state.value
+        val runningId = ActiveVpnApplyPolicy.runningSessionProfile(
+            state = cur.snapshot.state,
+            profileId = cur.snapshot.profileId,
+            killSwitchActive = cur.killSwitchActive || cur.snapshot.killSwitchActive,
+        ) ?: return false
+        if (runningId != pid) return false
+        // Automatic apply must use the guarded in-service restart only. Never fall
+        // back to the manual reconnect path, which can start a stopped session.
+        val autoCallback = onAutoReconnectVpnRequested ?: return false
+        synchronized(autoApplyLock) {
+            if (autoReconnectInFlightProfileId != null) return false
+            autoReconnectInFlightProfileId = pid
+        }
+        val result = runCatching { autoCallback(pid) }.getOrDefault(false)
+        if (!result) {
+            synchronized(autoApplyLock) {
+                if (autoReconnectInFlightProfileId == pid) {
+                    autoReconnectInFlightProfileId = null
+                }
+            }
+            return false
+        }
+        markActiveApplyPending(pid)
+        return true
+    }
+
+    /**
+     * Applies routing/rule changes to the active running profile: live reload first,
+     * reconnecting only that active session as a fallback when reload cannot apply.
+     */
+    private suspend fun applyRoutingChangeToActive(targetProfileId: String?): RoutingApplyStatus {
+        val cur = _state.value
+        if (cur.killSwitchActive || cur.snapshot.killSwitchActive) return RoutingApplyStatus.SAVED
+        if (isRunningActiveProfile(targetProfileId)) {
+            val runningId = cur.snapshot.profileId
+            val reload = withContext(ioDispatcher) {
+                runCatching { gateway.reloadActiveRouting() }.getOrNull()
+            }
+            if (reload != null && reload.ok && reload.status == RoutingApplyStatus.ACTIVE) {
+                if (isRunningActiveProfile(targetProfileId) && _state.value.snapshot.profileId == runningId) {
+                    markActiveRoutingApplied(runningId)
+                    return RoutingApplyStatus.ACTIVE
+                }
+                return RoutingApplyStatus.SAVED
+            }
+            if (triggerAutoReconnect(runningId)) return RoutingApplyStatus.PENDING_APPLY
+            val inFlight = synchronized(autoApplyLock) { autoReconnectInFlightProfileId }
+            if (inFlight == runningId) {
+                if (queuePendingAutoApply(runningId, routing = true, tunnel = false)) {
+                    markActiveApplyPending(runningId)
+                }
+                return RoutingApplyStatus.PENDING_APPLY
+            }
+            return if (isRunningActiveProfile(targetProfileId) && _state.value.snapshot.profileId == runningId) {
+                markActiveApplyPending(runningId)
+                RoutingApplyStatus.PENDING_APPLY
+            } else {
+                RoutingApplyStatus.SAVED
+            }
+        }
+        val restartId = synchronized(autoApplyLock) { autoReconnectInFlightProfileId }
+            ?: return RoutingApplyStatus.SAVED
+        val target = targetProfileId?.trim()
+        if (!target.isNullOrEmpty() && target != restartId) return RoutingApplyStatus.SAVED
+        return if (queuePendingAutoApply(restartId, routing = true, tunnel = false)) {
+            RoutingApplyStatus.PENDING_APPLY
+        } else {
+            RoutingApplyStatus.SAVED
+        }
+    }
+
+    private fun applyTunnelChangeToActive() {
+        val cur = _state.value
+        if (cur.killSwitchActive || cur.snapshot.killSwitchActive) return
+        val runningId = activeRunningProfileId()
+        if (runningId != null) {
+            if (triggerAutoReconnect(runningId)) return
+            val inFlight = synchronized(autoApplyLock) { autoReconnectInFlightProfileId }
+            if (inFlight == runningId) {
+                if (queuePendingAutoApply(runningId, routing = false, tunnel = true)) {
+                    markActiveApplyPending(runningId)
+                }
+            } else if (isRunningActiveProfile(runningId)) {
+                markActiveApplyPending(runningId)
+            }
+            return
+        }
+        val restartId = synchronized(autoApplyLock) { autoReconnectInFlightProfileId } ?: return
+        queuePendingAutoApply(restartId, routing = false, tunnel = true)
+    }
+
+    private fun ruleSetChangeAffectsRunningProfile(
+        ruleSetId: String?,
+        affectedProfiles: List<String>,
+    ): Boolean {
+        val cur = _state.value
+        val runningId = activeRunningProfileId()
+            ?: synchronized(autoApplyLock) { autoReconnectInFlightProfileId }
+            ?: return false
+        val active = cur.profiles.firstOrNull { it.id == runningId } ?: return false
+        if (affectedProfiles.any { it == active.name }) return true
+        if (!ruleSetId.isNullOrBlank()) {
+            if (active.ruleSetIds.contains(ruleSetId)) return true
+            val set = cur.ruleSets.firstOrNull { it.id == ruleSetId }
+            if (set != null &&
+                (set.attachmentStatus != "not_attached" || set.usedByProfiles.contains(active.name))
+            ) {
+                return true
+            }
+        }
+        return false
+    }
+
+    private suspend fun applyRuleSetChangeToActive(
+        ruleSetId: String?,
+        affectedProfiles: List<String>,
+    ) {
+        if (!ruleSetChangeAffectsRunningProfile(ruleSetId, affectedProfiles)) return
+        val targetId = activeRunningProfileId()
+            ?: synchronized(autoApplyLock) { autoReconnectInFlightProfileId }
+            ?: return
+        applyRoutingChangeToActive(targetId)
     }
 
     // --- Shared Server Library, Profile Editor & Routing ---
@@ -926,6 +1204,8 @@ class ClientStateController(
     }
 
     fun saveProfileDetail(detail: ProfileDetailUi) {
+        val oldDetail = _state.value.editingProfileDetail?.takeIf { it.id == detail.id }
+        val oldMeta = _state.value.profiles.firstOrNull { it.id == detail.id }
         scope.launch {
             val res = withContext(ioDispatcher) {
                 runCatching { gateway.saveProfileDetail(detail) }
@@ -933,12 +1213,26 @@ class ClientStateController(
             }
             if (res.ok) {
                 val savedId = res.profile?.id ?: detail.id
+                if (savedId.isNotBlank() && isRunningActiveProfile(savedId)) {
+                    val hasSnapshot = oldDetail != null || oldMeta != null
+                    val needsTunnelRestart = if (hasSnapshot) {
+                        ActiveVpnApplyPolicy.profileDetailNeedsTunnelRestart(oldDetail, oldMeta, detail)
+                    } else {
+                        res.needsReconnect
+                    }
+                    val routingChanged = ActiveVpnApplyPolicy.profileDetailChangesRouting(oldDetail, detail)
+                    when {
+                        res.routingStatus == RoutingApplyStatus.ACTIVE && !needsTunnelRestart -> {
+                            markActiveRoutingApplied(savedId)
+                        }
+                        needsTunnelRestart -> applyTunnelChangeToActive()
+                        routingChanged -> applyRoutingChangeToActive(savedId)
+                        res.needsReconnect && !hasSnapshot -> applyTunnelChangeToActive()
+                    }
+                }
                 refreshAll()
                 if (savedId.isNotEmpty()) {
                     loadProfileDetail(savedId)
-                }
-                if (res.needsReconnect) {
-                    _state.update { it.copy(activeProfileNeedsReconnect = true) }
                 }
                 showToast(toastStrings.profileSaved())
             } else {
@@ -1004,17 +1298,12 @@ class ClientStateController(
                 }.getOrElse { ProfileSaveResult(ok = false, error = Formatters.sanitizeText(it.message)) }
             }
             if (res.ok) {
-                val affectsActive = _state.value.isSessionActive && _state.value.snapshot.profileId == profileId
-                val nextStatus = when {
-                    !affectsActive -> RoutingApplyStatus.SAVED
-                    res.routingStatus == RoutingApplyStatus.ACTIVE -> RoutingApplyStatus.ACTIVE
-                    else -> RoutingApplyStatus.PENDING_APPLY
-                }
-                _state.update { cur ->
-                    cur.copy(
-                        routingApplyStatus = nextStatus,
-                        activeProfileNeedsReconnect = if (affectsActive) nextStatus == RoutingApplyStatus.PENDING_APPLY else cur.activeProfileNeedsReconnect,
-                    )
+                if (isRunningActiveProfile(profileId)) {
+                    if (res.routingStatus == RoutingApplyStatus.ACTIVE) {
+                        markActiveRoutingApplied(profileId)
+                    } else {
+                        applyRoutingChangeToActive(profileId)
+                    }
                 }
                 refreshAll()
                 loadProfileDetail(profileId)
@@ -1034,17 +1323,12 @@ class ClientStateController(
                     .getOrElse { ProfileSaveResult(ok = false, error = Formatters.sanitizeText(it.message)) }
             }
             if (res.ok) {
-                val affectsActive = _state.value.isSessionActive && _state.value.snapshot.profileId == profileId
-                val nextStatus = when {
-                    !affectsActive -> RoutingApplyStatus.SAVED
-                    res.routingStatus == RoutingApplyStatus.ACTIVE -> RoutingApplyStatus.ACTIVE
-                    else -> RoutingApplyStatus.PENDING_APPLY
-                }
-                _state.update { cur ->
-                    cur.copy(
-                        routingApplyStatus = nextStatus,
-                        activeProfileNeedsReconnect = if (affectsActive) nextStatus == RoutingApplyStatus.PENDING_APPLY else cur.activeProfileNeedsReconnect,
-                    )
+                if (isRunningActiveProfile(profileId)) {
+                    if (res.routingStatus == RoutingApplyStatus.ACTIVE) {
+                        markActiveRoutingApplied(profileId)
+                    } else {
+                        applyRoutingChangeToActive(profileId)
+                    }
                 }
                 loadProfileDetail(profileId)
                 refreshRuleSets(profileId)
@@ -1063,17 +1347,12 @@ class ClientStateController(
                     .getOrElse { ProfileSaveResult(ok = false, error = Formatters.sanitizeText(it.message)) }
             }
             if (res.ok) {
-                val affectsActive = _state.value.isSessionActive && _state.value.snapshot.profileId == profileId
-                val nextStatus = when {
-                    !affectsActive -> RoutingApplyStatus.SAVED
-                    res.routingStatus == RoutingApplyStatus.ACTIVE -> RoutingApplyStatus.ACTIVE
-                    else -> RoutingApplyStatus.PENDING_APPLY
-                }
-                _state.update { cur ->
-                    cur.copy(
-                        routingApplyStatus = nextStatus,
-                        activeProfileNeedsReconnect = if (affectsActive) nextStatus == RoutingApplyStatus.PENDING_APPLY else cur.activeProfileNeedsReconnect,
-                    )
+                if (isRunningActiveProfile(profileId)) {
+                    if (res.routingStatus == RoutingApplyStatus.ACTIVE) {
+                        markActiveRoutingApplied(profileId)
+                    } else {
+                        applyRoutingChangeToActive(profileId)
+                    }
                 }
                 loadProfileDetail(profileId)
                 refreshRuleSets(profileId)
@@ -1092,17 +1371,12 @@ class ClientStateController(
                     .getOrElse { ProfileSaveResult(ok = false, error = Formatters.sanitizeText(it.message)) }
             }
             if (res.ok) {
-                val affectsActive = _state.value.isSessionActive && _state.value.snapshot.profileId == profileId
-                val nextStatus = when {
-                    !affectsActive -> RoutingApplyStatus.SAVED
-                    res.routingStatus == RoutingApplyStatus.ACTIVE -> RoutingApplyStatus.ACTIVE
-                    else -> RoutingApplyStatus.PENDING_APPLY
-                }
-                _state.update { cur ->
-                    cur.copy(
-                        routingApplyStatus = nextStatus,
-                        activeProfileNeedsReconnect = if (affectsActive) nextStatus == RoutingApplyStatus.PENDING_APPLY else cur.activeProfileNeedsReconnect,
-                    )
+                if (isRunningActiveProfile(profileId)) {
+                    if (res.routingStatus == RoutingApplyStatus.ACTIVE) {
+                        markActiveRoutingApplied(profileId)
+                    } else {
+                        applyRoutingChangeToActive(profileId)
+                    }
                 }
                 loadProfileDetail(profileId)
                 refreshRuleSets(profileId)
@@ -1135,22 +1409,31 @@ class ClientStateController(
                     .getOrElse { RoutingReloadCallResult(ok = false, status = RoutingApplyStatus.PENDING_APPLY, error = Formatters.sanitizeText(it.message)) }
             }
             if (res.ok && res.status == RoutingApplyStatus.ACTIVE) {
-                _state.update { cur ->
-                    cur.copy(
-                        routingApplyStatus = RoutingApplyStatus.ACTIVE,
-                        activeProfileNeedsReconnect = false,
-                    )
-                }
+                markActiveRoutingApplied(null)
                 refreshSnapshot()
                 showToast(toastStrings.routingReloadedLive())
             } else {
-                _state.update { cur ->
-                    cur.copy(
-                        routingApplyStatus = RoutingApplyStatus.PENDING_APPLY,
-                        activeProfileNeedsReconnect = true,
-                    )
+                val runningId = activeRunningProfileId()
+                val triggered = runningId != null && triggerAutoReconnect(runningId)
+                if (runningId != null && isRunningActiveProfile(runningId)) {
+                    markActiveApplyPending(runningId)
+                } else {
+                    _state.update { cur ->
+                        if (cur.snapshot.state == SessionState.RUNNING) {
+                            cur.copy(routingApplyStatus = RoutingApplyStatus.PENDING_APPLY, activeProfileNeedsReconnect = true)
+                        } else {
+                            cur
+                        }
+                    }
                 }
-                showToast(res.error.ifEmpty { toastStrings.routingPendingReconnect() })
+                val error = res.error
+                showToast(
+                    when {
+                        error.isNotBlank() -> error
+                        triggered -> toastStrings.routingPendingApply()
+                        else -> toastStrings.routingPendingApply()
+                    }
+                )
             }
         }
     }
@@ -1171,29 +1454,6 @@ class ClientStateController(
         }
     }
 
-    fun syncThroneProfileIndex(country: String) {
-        if (_state.value.throneIndexSyncing) return
-        _state.update { it.copy(throneIndexSyncing = true) }
-        scope.launch {
-            val res = withContext(ioDispatcher) {
-                runCatching { gateway.syncThroneProfileIndex(country) }
-                    .getOrElse { ThroneSyncCallResult(ok = false, country = country, error = Formatters.sanitizeText(it.message)) }
-            }
-            _state.update { it.copy(throneIndexSyncing = false) }
-            if (res.ok) {
-                val presets = withContext(ioDispatcher) { runCatching { gateway.listRoutingPresets() }.getOrDefault(emptyList()) }
-                if (presets.isNotEmpty()) {
-                    _state.update { it.copy(routingPresets = presets) }
-                }
-                refreshRuleSets()
-                searchRoutingCatalog(_state.value.routingCatalogQuery)
-                showToast(toastStrings.throneIndexUpdated(country))
-            } else {
-                showToast(res.error.ifEmpty { "Could not update route catalog" })
-            }
-        }
-    }
-
     fun migrateLegacyAntiZapret(target: String) {
         scope.launch {
             val res = withContext(ioDispatcher) {
@@ -1201,6 +1461,7 @@ class ClientStateController(
                     .getOrElse { RuleSetOpResult(ok = false, error = Formatters.sanitizeText(it.message)) }
             }
             if (res.ok) {
+                applyRuleSetChangeToActive(res.ruleSet?.id, res.affectedProfiles)
                 refreshRuleSets()
                 showToast(toastStrings.ruleSetUpdated())
             } else {
@@ -1233,8 +1494,8 @@ class ClientStateController(
                     .getOrElse { RuleSetOpResult(ok = false, error = Formatters.sanitizeText(it.message)) }
             }
             if (res.ok) {
-                if (_state.value.isSessionActive && _state.value.snapshot.profileId == profileId) {
-                    _state.update { it.copy(activeProfileNeedsReconnect = true) }
+                if (isRunningActiveProfile(profileId)) {
+                    applyRoutingChangeToActive(profileId)
                 }
                 loadProfileDetail(profileId)
                 refreshRuleSets(profileId)
@@ -1247,20 +1508,22 @@ class ClientStateController(
 
     fun setRuleSetEnabled(ruleSetId: String, enabled: Boolean) {
         if (ruleSetId.isBlank()) return
-        val activePid = _state.value.activeProfileId.orEmpty()
+        val targetPid = _state.value.editingRoutesProfile?.id
+            ?: _state.value.activeProfileId.orEmpty()
         scope.launch {
             val res = withContext(ioDispatcher) {
                 runCatching { gateway.setRuleSetEnabled(ruleSetId, enabled) }
                     .getOrElse { RuleSetOpResult(ok = false, error = Formatters.sanitizeText(it.message)) }
             }
             if (res.ok) {
-                if (_state.value.isSessionActive) {
-                    _state.update { it.copy(activeProfileNeedsReconnect = true) }
+                val runningId = activeRunningProfileId()
+                if (runningId != null) {
+                    applyRuleSetChangeToActive(ruleSetId, res.affectedProfiles)
                 }
-                if (activePid.isNotBlank()) {
-                    loadProfileDetail(activePid)
+                if (targetPid.isNotBlank()) {
+                    loadProfileDetail(targetPid)
                 }
-                refreshRuleSets(activePid)
+                refreshRuleSets(targetPid)
             } else {
                 showToast(res.error.ifEmpty { "Failed to toggle rule set" })
             }
@@ -1299,6 +1562,7 @@ class ClientStateController(
                     .getOrElse { RuleSetOpResult(ok = false, error = Formatters.sanitizeText(it.message)) }
             }
             if (res.ok) {
+                applyRuleSetChangeToActive(res.ruleSet?.id ?: ruleSet.id, res.affectedProfiles)
                 refreshRuleSets()
                 showToast(toastStrings.ruleSetSaved())
             } else {
@@ -1314,6 +1578,7 @@ class ClientStateController(
                     .getOrElse { RuleSetOpResult(ok = false, error = Formatters.sanitizeText(it.message)) }
             }
             if (res.ok) {
+                applyRuleSetChangeToActive(id, res.affectedProfiles)
                 refreshRuleSets()
                 showToast(toastStrings.profileDeleted())
             } else {
@@ -1323,47 +1588,122 @@ class ClientStateController(
     }
 
     fun previewRemoteRuleSetUpdate(ruleSetId: String, remoteUrl: String) {
+        val id = ruleSetId.trim()
+        if (id.isEmpty()) return
         val cleanUrl = remoteUrl.trim()
-        _state.update { it.copy(ruleSetRemoteLoading = true, ruleSetRemotePreview = null) }
+        val token: Long
+        val displayToken: Long
+        synchronized(ruleSetOpsLock) {
+            ruleSetPreviewSeq += 1
+            token = ruleSetPreviewSeq
+            ruleSetPreviewTokens[id] = token
+            ruleSetPreviewDisplaySeq += 1
+            displayToken = ruleSetPreviewDisplaySeq
+        }
+        _state.update { cur ->
+            cur.copy(
+                ruleSetPreviewLoadingIds = cur.ruleSetPreviewLoadingIds + id,
+                ruleSetRemotePreview = if (cur.ruleSetRemotePreview?.ruleSetId == id) null else cur.ruleSetRemotePreview,
+            )
+        }
         scope.launch {
             val res = withContext(ioDispatcher) {
-                runCatching { gateway.previewRemoteRuleSetUpdate(ruleSetId, cleanUrl) }
+                runCatching { gateway.previewRemoteRuleSetUpdate(id, cleanUrl) }
                     .getOrElse {
                         RemoteRuleSetPreviewUi(
                             ok = false,
-                            ruleSetId = ruleSetId,
+                            ruleSetId = id,
                             error = Formatters.sanitizeText(it.message),
                         )
                     }
             }
-            _state.update { it.copy(ruleSetRemoteLoading = false, ruleSetRemotePreview = res) }
+            val stillCurrent: Boolean
+            val latestDisplay: Boolean
+            synchronized(ruleSetOpsLock) {
+                stillCurrent = ruleSetPreviewTokens[id] == token
+                if (stillCurrent) ruleSetPreviewTokens.remove(id)
+                latestDisplay = ruleSetPreviewDisplaySeq == displayToken
+            }
+            if (!stillCurrent) return@launch
+            _state.update { cur ->
+                cur.copy(
+                    ruleSetPreviewLoadingIds = cur.ruleSetPreviewLoadingIds - id,
+                    ruleSetRemotePreview = if (latestDisplay) res else cur.ruleSetRemotePreview,
+                )
+            }
             if (!res.ok && res.error.isNotEmpty()) {
-                showToast(res.error)
+                showToast(
+                    if (Formatters.isRuleSetTooLarge(res.error)) toastStrings.ruleSetTooLarge()
+                    else res.error
+                )
             }
         }
     }
 
     fun applyRemoteRuleSetUpdate(ruleSetId: String, remoteUrl: String) {
+        val id = ruleSetId.trim()
+        if (id.isEmpty()) return
         val cleanUrl = remoteUrl.trim()
-        _state.update { it.copy(ruleSetRemoteLoading = true) }
+        val token: Long
+        synchronized(ruleSetOpsLock) {
+            if (ruleSetUpdateTokens.containsKey(id)) return
+            ruleSetUpdateSeq += 1
+            token = ruleSetUpdateSeq
+            ruleSetUpdateTokens[id] = token
+            // Cancel any in-flight preview for this set; its stale result must not overwrite state.
+            ruleSetPreviewTokens.remove(id)
+        }
+        _state.update { cur ->
+            cur.copy(
+                ruleSetUpdatingIds = cur.ruleSetUpdatingIds + id,
+                ruleSetPreviewLoadingIds = cur.ruleSetPreviewLoadingIds - id,
+            )
+        }
         scope.launch {
             val res = withContext(ioDispatcher) {
-                runCatching { gateway.applyRemoteRuleSetUpdate(ruleSetId, cleanUrl) }
+                runCatching { gateway.applyRemoteRuleSetUpdate(id, cleanUrl) }
                     .getOrElse { RuleSetOpResult(ok = false, error = Formatters.sanitizeText(it.message)) }
             }
-            _state.update { it.copy(ruleSetRemoteLoading = false, ruleSetRemotePreview = if (res.ok) null else it.ruleSetRemotePreview) }
+            val stillCurrent: Boolean
+            synchronized(ruleSetOpsLock) {
+                stillCurrent = ruleSetUpdateTokens[id] == token
+                if (stillCurrent) ruleSetUpdateTokens.remove(id)
+            }
+            if (!stillCurrent) return@launch
+            _state.update { cur ->
+                cur.copy(
+                    ruleSetUpdatingIds = cur.ruleSetUpdatingIds - id,
+                    ruleSetRemotePreview = if (cur.ruleSetRemotePreview?.ruleSetId == id) null else cur.ruleSetRemotePreview,
+                )
+            }
             if (res.ok) {
+                applyRuleSetChangeToActive(res.ruleSet?.id ?: id, res.affectedProfiles)
                 refreshRuleSets()
                 showToast(toastStrings.ruleSetUpdated())
             } else {
                 refreshRuleSets()
-                showToast(res.error.ifEmpty { "Failed to update rule set" })
+                val err = res.error
+                showToast(
+                    when {
+                        Formatters.isRuleSetTooLarge(err) -> toastStrings.ruleSetTooLarge()
+                        else -> err.ifEmpty { "Failed to update rule set" }
+                    }
+                )
             }
         }
     }
 
     fun clearRemoteRuleSetPreview() {
-        _state.update { it.copy(ruleSetRemotePreview = null, ruleSetRemoteLoading = false) }
+        synchronized(ruleSetOpsLock) {
+            ruleSetPreviewDisplaySeq += 1
+            ruleSetPreviewTokens.clear()
+        }
+        _state.update { cur ->
+            cur.copy(
+                ruleSetRemotePreview = null,
+                ruleSetPreviewLoadingIds = emptySet(),
+            )
+        }
     }
 
     fun parseRuleSetFileBytes(raw: ByteArray): Result<String> =
@@ -1380,31 +1720,20 @@ class ClientStateController(
             }
             if (res.isSuccess) {
                 loadProfileDetail(profileId)
-                val affectsActive = _state.value.isSessionActive && _state.value.snapshot.profileId == profileId
+                val affectsActive = isRunningActiveProfile(profileId)
                 if (affectsActive) {
-                    val reload = withContext(ioDispatcher) {
-                        runCatching { gateway.reloadActiveRouting() }
-                            .getOrElse { RoutingReloadCallResult(ok = false, status = RoutingApplyStatus.PENDING_APPLY) }
-                    }
-                    if (reload.ok && reload.status == RoutingApplyStatus.ACTIVE) {
-                        _state.update {
-                            it.copy(
-                                routingApplyStatus = RoutingApplyStatus.ACTIVE,
-                                activeProfileNeedsReconnect = false,
-                            )
-                        }
+                    val status = applyRoutingChangeToActive(profileId)
+                    if (status == RoutingApplyStatus.ACTIVE) {
                         showToast(toastStrings.routingReloadedLive())
+                    } else if (status == RoutingApplyStatus.PENDING_APPLY) {
+                        showToast(toastStrings.routingPendingApply())
                     } else {
-                        _state.update {
-                            it.copy(
-                                routingApplyStatus = RoutingApplyStatus.PENDING_APPLY,
-                                activeProfileNeedsReconnect = true,
-                            )
-                        }
-                        showToast(toastStrings.routingPendingReconnect())
+                        showToast(toastStrings.routesSaved())
                     }
                 } else {
-                    _state.update { it.copy(routingApplyStatus = RoutingApplyStatus.SAVED) }
+                    if (_state.value.activeProfileId == profileId && !_state.value.isSessionActive) {
+                        _state.update { it.copy(routingApplyStatus = RoutingApplyStatus.SAVED) }
+                    }
                     showToast(toastStrings.routesSaved())
                 }
             } else {
@@ -1637,6 +1966,7 @@ class ClientStateController(
     }
 
     fun saveSplitTunnel(splitTunnel: SplitTunnelUi) {
+        val previous = _state.value.settings.splitTunnel
         val cleaned = splitTunnel.copy(
             domains = splitTunnel.domains.map { it.trim() }.filter { it.isNotEmpty() }.distinct(),
             cidrs = splitTunnel.cidrs.map { it.trim() }.filter { it.isNotEmpty() }.distinct(),
@@ -1649,6 +1979,13 @@ class ClientStateController(
             if (res.isSuccess) {
                 _state.update { cur ->
                     cur.copy(settings = cur.settings.copy(splitTunnel = cleaned))
+                }
+                when (ActiveVpnApplyPolicy.splitTunnelAction(previous, cleaned)) {
+                    ActiveVpnApplyPolicy.TunnelAction.RECONNECT -> applyTunnelChangeToActive()
+                    ActiveVpnApplyPolicy.TunnelAction.RELOAD_ROUTING -> {
+                        applyRoutingChangeToActive(null)
+                    }
+                    ActiveVpnApplyPolicy.TunnelAction.NONE -> Unit
                 }
                 showToast(toastStrings.splitTunnelSaved())
             } else {
@@ -1674,6 +2011,7 @@ class ClientStateController(
                 }
             }
             if (res.isSuccess) {
+                applyTunnelChangeToActive()
                 showToast(toastStrings.mtuSaved())
             } else {
                 _state.update { cur ->
@@ -1775,6 +2113,11 @@ class ClientStateController(
                 )
             }
             if (op.ok) {
+                val changedCount = op.sync?.let { s -> s.changed.takeIf { it > 0 } ?: s.updated } ?: 0
+                val runningId = activeRunningProfileId()
+                if (runningId != null && changedCount > 0 && op.sync?.profileIds?.contains(runningId) == true) {
+                    applyTunnelChangeToActive()
+                }
                 showToast(toastStrings.subscriptionUpdated())
             } else {
                 showToast(op.error.ifEmpty { toastStrings.subscriptionUpdateFailed() })
@@ -1808,6 +2151,11 @@ class ClientStateController(
                 )
             }
             if (op.ok) {
+                val changedCount = op.sync?.let { s -> s.changed.takeIf { it > 0 } ?: s.updated } ?: 0
+                val runningId = activeRunningProfileId()
+                if (runningId != null && changedCount > 0 && op.sync?.profileIds?.contains(runningId) == true) {
+                    applyTunnelChangeToActive()
+                }
                 showToast(toastStrings.subscriptionUpdated())
             } else {
                 showToast(op.error.ifEmpty { toastStrings.subscriptionUpdateFailed() })

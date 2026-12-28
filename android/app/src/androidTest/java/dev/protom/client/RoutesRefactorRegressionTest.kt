@@ -91,7 +91,6 @@ class RoutesRefactorRegressionTest {
         onConsumePendingDraft: () -> Unit = {},
         onApplyRemoteRuleSet: (String, String) -> Unit = { _, _ -> },
         onAttachRuleSet: (String, String, Boolean) -> Unit = { _, _, _ -> },
-        onSyncThroneIndex: (String) -> Unit = {},
     ): RoutesScreenCallbacks = RoutesScreenCallbacks(
         onSelectTab = {},
         onSelectProfile = {},
@@ -104,7 +103,6 @@ class RoutesRefactorRegressionTest {
         onRefreshInstalledApps = {},
         onApplyRemoteRuleSet = onApplyRemoteRuleSet,
         onAttachRuleSet = onAttachRuleSet,
-        onSyncThroneIndex = onSyncThroneIndex,
     )
 
     private fun setRoutes(
@@ -198,7 +196,6 @@ class RoutesRefactorRegressionTest {
         var appliedId: String? = null
         var appliedUrl: String? = null
         var attachCall: Triple<String, String, Boolean>? = null
-        var syncedCountry: String? = null
         setRoutes(
             baseState(tab = RulesTab.SETS, ruleSets = listOf(remoteSet, localSet)),
             callbacks(
@@ -207,7 +204,6 @@ class RoutesRefactorRegressionTest {
                     appliedUrl = url
                 },
                 onAttachRuleSet = { pid, rsId, attach -> attachCall = Triple(pid, rsId, attach) },
-                onSyncThroneIndex = { country -> syncedCountry = country },
             ),
         )
         composeRule.waitForIdle()
@@ -218,21 +214,19 @@ class RoutesRefactorRegressionTest {
         composeRule.onNodeWithText("Apps").assertExists()
         composeRule.onNodeWithText("Sets").assertDoesNotExist()
 
-        // Compact first open keeps catalog/templates behind an explicit disclosure.
+        // The useless country/catalog updater block is gone from Android.
         composeRule.onNodeWithTag("routes_catalog_update_button").assertDoesNotExist()
-        composeRule.onNodeWithTag("routes_lists_scroll")
-            .performScrollToNode(hasTestTag("routes_catalog_section_toggle"))
-        composeRule.onNodeWithTag("routes_catalog_section_toggle").performClick()
-        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Update catalog").assertDoesNotExist()
+        composeRule.onNodeWithText("Country").assertDoesNotExist()
 
-        // Catalog update is distinct from set data download.
+        // Working templates and download-mirror sources remain available.
         composeRule.onNodeWithTag("routes_lists_scroll")
-            .performScrollToNode(hasTestTag("routes_catalog_update_button"))
-        composeRule.onNodeWithTag("routes_catalog_update_button").assertIsDisplayed()
-        composeRule.onNodeWithText("Update catalog").assertIsDisplayed()
-        composeRule.onNodeWithTag("routes_catalog_update_button").performClick()
+            .performScrollToNode(hasTestTag("routes_templates_section_toggle"))
+        composeRule.onNodeWithTag("routes_templates_section_toggle").performClick()
         composeRule.waitForIdle()
-        assertEquals("Russia", syncedCountry)
+        composeRule.onNodeWithTag("routes_lists_scroll")
+            .performScrollToNode(hasTestTag("routes_sources_section"))
+        composeRule.onNodeWithTag("routes_sources_section").assertIsDisplayed()
 
         // Explicit Update on a remote set downloads its data; local set has no Update.
         composeRule.onNodeWithTag("routes_lists_scroll")

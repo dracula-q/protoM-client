@@ -121,35 +121,35 @@ type ProfileSpec struct {
 // Any nil pointer field means "not provided — preserve existing stored value".
 // Non-nil pointers cleanly distinguish false, 0 ("All"), "", and empty slices ([]T{}) from "not provided".
 type ProfilePatch struct {
-	ExpectedRevision   uint64                `json:"expected_revision,omitempty"`
-	Name               *string               `json:"name,omitempty"`
-	SubscriptionID     *string               `json:"subscription_id,omitempty"`
-	ServerIDs          *[]string             `json:"server_ids,omitempty"`
-	BalanceMode        *string               `json:"balance_mode,omitempty"`
-	BalanceActive      *int                  `json:"balance_active,omitempty"`
-	Failover           *bool                 `json:"failover,omitempty"`
-	ClearFailover      bool                  `json:"clear_failover,omitempty"`
-	SOCKS5             *string               `json:"socks5,omitempty"`
-	HTTP               *string               `json:"http,omitempty"`
-	SOCKS5Auth         *config.SOCKS5Auth    `json:"socks5_auth,omitempty"`
-	ClearSOCKS5Auth    bool                  `json:"clear_socks5_auth,omitempty"`
-	BlockQUIC          *bool                 `json:"block_quic,omitempty"`
-	ClearBlockQUIC     bool                  `json:"clear_block_quic,omitempty"`
-	DisableUDP         *bool                 `json:"disable_udp,omitempty"`
-	IdleReapSec        *int                  `json:"idle_reap_sec,omitempty"`
-	IdleJunkSec        *int                  `json:"idle_junk_sec,omitempty"`
-	Rotation           *config.Rotation      `json:"rotation,omitempty"`
-	ClearRotation      bool                  `json:"clear_rotation,omitempty"`
-	ModeDefaults       *ModeDefaults         `json:"mode_defaults,omitempty"`
+	ExpectedRevision       uint64                `json:"expected_revision,omitempty"`
+	Name                   *string               `json:"name,omitempty"`
+	SubscriptionID         *string               `json:"subscription_id,omitempty"`
+	ServerIDs              *[]string             `json:"server_ids,omitempty"`
+	BalanceMode            *string               `json:"balance_mode,omitempty"`
+	BalanceActive          *int                  `json:"balance_active,omitempty"`
+	Failover               *bool                 `json:"failover,omitempty"`
+	ClearFailover          bool                  `json:"clear_failover,omitempty"`
+	SOCKS5                 *string               `json:"socks5,omitempty"`
+	HTTP                   *string               `json:"http,omitempty"`
+	SOCKS5Auth             *config.SOCKS5Auth    `json:"socks5_auth,omitempty"`
+	ClearSOCKS5Auth        bool                  `json:"clear_socks5_auth,omitempty"`
+	BlockQUIC              *bool                 `json:"block_quic,omitempty"`
+	ClearBlockQUIC         bool                  `json:"clear_block_quic,omitempty"`
+	DisableUDP             *bool                 `json:"disable_udp,omitempty"`
+	IdleReapSec            *int                  `json:"idle_reap_sec,omitempty"`
+	IdleJunkSec            *int                  `json:"idle_junk_sec,omitempty"`
+	Rotation               *config.Rotation      `json:"rotation,omitempty"`
+	ClearRotation          bool                  `json:"clear_rotation,omitempty"`
+	ModeDefaults           *ModeDefaults         `json:"mode_defaults,omitempty"`
 	DefaultRouteAction     *string               `json:"default_route_action,omitempty"`
 	DefaultRouteServerID   *string               `json:"default_route_server_id,omitempty"`
 	DefaultRouteServerName *string               `json:"default_route_server_name,omitempty"`
-	RoutingRules       *[]RouteRule          `json:"routing_rules,omitempty"`
-	RuleSetIDs         *[]string             `json:"rule_set_ids,omitempty"`
-	RuleSetLinks       *[]ProfileRuleSetLink `json:"rule_set_links,omitempty"`
-	RoutingLayers      *[]RoutingLayer       `json:"routing_layers,omitempty"`
-	CatchAllSource     *string               `json:"catch_all_source,omitempty"`
-	AppSplit           *AppSplitConfig       `json:"app_split,omitempty"`
+	RoutingRules           *[]RouteRule          `json:"routing_rules,omitempty"`
+	RuleSetIDs             *[]string             `json:"rule_set_ids,omitempty"`
+	RuleSetLinks           *[]ProfileRuleSetLink `json:"rule_set_links,omitempty"`
+	RoutingLayers          *[]RoutingLayer       `json:"routing_layers,omitempty"`
+	CatchAllSource         *string               `json:"catch_all_source,omitempty"`
+	AppSplit               *AppSplitConfig       `json:"app_split,omitempty"`
 }
 
 type serverBlobPayload struct {
@@ -694,6 +694,171 @@ func (s *Store) readProfileAuthBlobLocked(meta ProfileMeta) (*config.SOCKS5Auth,
 	return p.SOCKS5Auth, nil
 }
 
+// builtinSourceSnapshot captures the complete remote source configuration of a
+// built-in RuleSet template (primary/mirror parts and legacy URL arrays).
+type builtinSourceSnapshot struct {
+	remoteURL  string
+	remoteURLs []string
+	parts      []RuleSetSourcePart
+}
+
+func cloneRuleSetSourceParts(parts []RuleSetSourcePart) []RuleSetSourcePart {
+	if len(parts) == 0 {
+		return nil
+	}
+	out := make([]RuleSetSourcePart, len(parts))
+	for i, p := range parts {
+		out[i] = p.Clone()
+	}
+	return out
+}
+
+func ruleSetSourcePartsEqual(a, b []RuleSetSourcePart) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i].Tag != b[i].Tag || a[i].URL != b[i].URL || a[i].Required != b[i].Required || !slices.Equal(a[i].Mirrors, b[i].Mirrors) {
+			return false
+		}
+	}
+	return true
+}
+
+// legacyBuiltinSourceSnapshots returns the exact source configurations shipped by
+// earlier client builds for built-in templates whose upstream endpoints later broke
+// (HTTP 404) or moved to newer public URLs. Used only to upgrade untouched built-in
+// source metadata; user-custom URLs and cached entries are always preserved.
+func legacyBuiltinSourceSnapshots(id string) []builtinSourceSnapshot {
+	makeSnap := func(parts ...RuleSetSourcePart) builtinSourceSnapshot {
+		urls := make([]string, len(parts))
+		for i, p := range parts {
+			urls[i] = p.URL
+		}
+		return builtinSourceSnapshot{
+			remoteURL:  urls[0],
+			remoteURLs: urls,
+			parts:      parts,
+		}
+	}
+	switch strings.TrimSpace(id) {
+	case BuiltinRuleSetBypassRUID:
+		return []builtinSourceSnapshot{makeSnap(
+			RuleSetSourcePart{
+				Tag:      "geoip-ru",
+				URL:      "https://raw.githubusercontent.com/SagerNet/sing-geoip/rule-set/geoip-ru.srs",
+				Mirrors:  []string{"https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geoip/ru.srs"},
+				Required: true,
+			},
+			RuleSetSourcePart{
+				Tag:      "geosite-ru",
+				URL:      "https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/geosite-ru.srs",
+				Mirrors:  []string{"https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/ru.srs"},
+				Required: true,
+			},
+			RuleSetSourcePart{
+				Tag:      "geosite-category-ru",
+				URL:      "https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/geosite-category-ru.srs",
+				Mirrors:  []string{"https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/category-ru.srs"},
+				Required: true,
+			},
+			RuleSetSourcePart{
+				Tag:      "geosite-ru-available-only-inside",
+				URL:      "https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/geosite-ru-available-only-inside.srs",
+				Mirrors:  []string{"https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/ru-available-only-inside.srs"},
+				Required: true,
+			},
+		)}
+	case BuiltinRuleSetBypassIranID:
+		return []builtinSourceSnapshot{makeSnap(
+			RuleSetSourcePart{
+				Tag:      "geoip-ir",
+				URL:      "https://raw.githubusercontent.com/SagerNet/sing-geoip/rule-set/geoip-ir.srs",
+				Mirrors:  []string{"https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geoip/ir.json"},
+				Required: true,
+			},
+			RuleSetSourcePart{
+				Tag:      "geosite-ir",
+				URL:      "https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/geosite-ir.srs",
+				Mirrors:  []string{"https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/category-ir.json"},
+				Required: true,
+			},
+		)}
+	case BuiltinRuleSetBypassChinaID:
+		return []builtinSourceSnapshot{makeSnap(
+			RuleSetSourcePart{
+				Tag:      "geoip-cn",
+				URL:      "https://raw.githubusercontent.com/SagerNet/sing-geoip/rule-set/geoip-cn.srs",
+				Mirrors:  []string{"https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geoip/cn.json"},
+				Required: true,
+			},
+			RuleSetSourcePart{
+				Tag:      "geosite-cn",
+				URL:      "https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/geosite-cn.srs",
+				Mirrors:  []string{"https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/cn.json"},
+				Required: true,
+			},
+		)}
+	case BuiltinRuleSetProxyChinaBlockedID:
+		return []builtinSourceSnapshot{makeSnap(
+			RuleSetSourcePart{
+				Tag:      "geosite-geolocation-!cn",
+				URL:      "https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/geosite-geolocation-!cn.srs",
+				Mirrors:  []string{"https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/geolocation-!cn.srs"},
+				Required: true,
+			},
+		)}
+	case BuiltinRuleSetBlockAdsID:
+		return []builtinSourceSnapshot{makeSnap(
+			RuleSetSourcePart{
+				Tag:      "geosite-category-ads-all",
+				URL:      "https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/geosite-category-ads-all.srs",
+				Mirrors:  []string{"https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/sing/geo/geosite/category-ads-all.json"},
+				Required: true,
+			},
+		)}
+	default:
+		return nil
+	}
+}
+
+func matchesLegacyBuiltinSource(rs RuleSet, legacy builtinSourceSnapshot) bool {
+	if rs.RemoteURL != "" && rs.RemoteURL != legacy.remoteURL {
+		return false
+	}
+	if len(rs.RemoteURLs) > 0 && !slices.Equal(rs.RemoteURLs, legacy.remoteURLs) {
+		return false
+	}
+	if len(rs.SourceParts) > 0 && !ruleSetSourcePartsEqual(rs.SourceParts, legacy.parts) {
+		return false
+	}
+	return true
+}
+
+// upgradeLegacyBuiltinSource replaces obsolete built-in source endpoints with the
+// current template endpoints while leaving entries, Enabled/GloballyDisabled flags,
+// LocalEdited state, LastFetchedAt, LastBytes, LastError, and user overrides intact.
+func upgradeLegacyBuiltinSource(dst *RuleSet, tpl RuleSet) bool {
+	if dst == nil || !dst.BuiltIn {
+		return false
+	}
+	for _, legacy := range legacyBuiltinSourceSnapshots(tpl.ID) {
+		if !matchesLegacyBuiltinSource(*dst, legacy) {
+			continue
+		}
+		if dst.RemoteURL == tpl.RemoteURL &&
+			slices.Equal(dst.RemoteURLs, tpl.RemoteURLs) &&
+			ruleSetSourcePartsEqual(dst.SourceParts, tpl.SourceParts) {
+			return false
+		}
+		dst.RemoteURL = tpl.RemoteURL
+		dst.RemoteURLs = slices.Clone(tpl.RemoteURLs)
+		dst.SourceParts = cloneRuleSetSourceParts(tpl.SourceParts)
+		return true
+	}
+	return false
+}
+
 func mergeBuiltinRuleSetTemplates(stored []RuleSet) ([]RuleSet, bool) {
 	templates := BuiltinRuleSetTemplates()
 	if len(stored) == 0 {
@@ -709,6 +874,11 @@ func mergeBuiltinRuleSetTemplates(stored []RuleSet) ([]RuleSet, bool) {
 	for _, tpl := range templates {
 		key := strings.ToLower(strings.TrimSpace(tpl.ID))
 		if idx, exists := idxByID[key]; exists {
+			// Upgrade known obsolete built-in endpoints (e.g. upstream 404s) to the current
+			// template source config without touching cached entries, flags, or custom URLs.
+			if out[idx].BuiltIn && upgradeLegacyBuiltinSource(&out[idx], tpl) {
+				changed = true
+			}
 			// Backfill newly introduced upstream RemoteURLs / TemplateKey / Tags / Country / SourceParts
 			// onto older stored built-in templates WITHOUT overwriting user-edited domains or Enabled flags.
 			if out[idx].BuiltIn && out[idx].RemoteURL == "" && len(out[idx].RemoteURLs) == 0 && len(tpl.RemoteURLs) > 0 {
@@ -1734,6 +1904,14 @@ func (s *Store) GetRuleSet(id string) (RuleSet, error) {
 
 // UpsertRuleSet validates and creates or updates a shared RuleSet.
 func (s *Store) UpsertRuleSet(rs RuleSet) (RuleSet, error) {
+	return s.upsertRuleSetMerged(rs, nil)
+}
+
+// upsertRuleSetMerged persists rs atomically. When merge is non-nil and an entry
+// with the same ID already exists, merge receives the latest on-disk existing entry
+// while the store lock is held so callers can preserve flags changed concurrently
+// (for example an Enabled toggle racing with a remote content update).
+func (s *Store) upsertRuleSetMerged(rs RuleSet, merge func(existing RuleSet, incoming *RuleSet)) (RuleSet, error) {
 	norm, err := normalizeAndValidateRuleSet(rs)
 	if err != nil {
 		return RuleSet{}, err
@@ -1766,11 +1944,15 @@ func (s *Store) UpsertRuleSet(rs RuleSet) (RuleSet, error) {
 	found := false
 	for i := range next.RuleSets {
 		if next.RuleSets[i].ID == norm.ID {
-			if next.RuleSets[i].BuiltIn {
+			existing := next.RuleSets[i].Clone()
+			if existing.BuiltIn {
 				norm.BuiltIn = true
 				if norm.TemplateKey == "" {
-					norm.TemplateKey = next.RuleSets[i].TemplateKey
+					norm.TemplateKey = existing.TemplateKey
 				}
+			}
+			if merge != nil {
+				merge(existing, &norm)
 			}
 			next.RuleSets[i] = norm.Clone()
 			found = true
@@ -2723,38 +2905,38 @@ func (s *Store) CreateProfile(spec ProfileSpec) (ProfileMeta, error) {
 
 	now := time.Now().UTC()
 	meta := ProfileMeta{
-		ID:                 id,
-		Name:               normSpec.Name,
-		SubscriptionID:     normSpec.SubscriptionID,
-		ServerCount:        len(normSpec.ServerIDs),
-		ServerNames:        serverNames,
-		ServerIDs:          normSpec.ServerIDs,
-		BalanceMode:        normSpec.BalanceMode,
-		BalanceActive:      normSpec.BalanceActive,
-		Failover:           cloneBoolPtr(normSpec.Failover),
-		SOCKS5:             normSpec.SOCKS5,
-		HTTP:               normSpec.HTTP,
-		BlockQUIC:          cloneBoolPtr(normSpec.BlockQUIC),
-		DisableUDP:         normSpec.DisableUDP,
-		IdleReapSec:        normSpec.IdleReapSec,
-		IdleJunkSec:        normSpec.IdleJunkSec,
-		Rotation:           cloneRotationPtr(normSpec.Rotation),
-		ModeDefaults:       normSpec.ModeDefaults,
+		ID:                     id,
+		Name:                   normSpec.Name,
+		SubscriptionID:         normSpec.SubscriptionID,
+		ServerCount:            len(normSpec.ServerIDs),
+		ServerNames:            serverNames,
+		ServerIDs:              normSpec.ServerIDs,
+		BalanceMode:            normSpec.BalanceMode,
+		BalanceActive:          normSpec.BalanceActive,
+		Failover:               cloneBoolPtr(normSpec.Failover),
+		SOCKS5:                 normSpec.SOCKS5,
+		HTTP:                   normSpec.HTTP,
+		BlockQUIC:              cloneBoolPtr(normSpec.BlockQUIC),
+		DisableUDP:             normSpec.DisableUDP,
+		IdleReapSec:            normSpec.IdleReapSec,
+		IdleJunkSec:            normSpec.IdleJunkSec,
+		Rotation:               cloneRotationPtr(normSpec.Rotation),
+		ModeDefaults:           normSpec.ModeDefaults,
 		DefaultRouteAction:     normSpec.DefaultRouteAction,
 		DefaultRouteServerID:   normSpec.DefaultRouteServerID,
 		DefaultRouteServerName: normSpec.DefaultRouteServerName,
 		RoutingRules:           normSpec.RoutingRules,
-		RuleSetIDs:         normSpec.RuleSetIDs,
-		RuleSetLinks:       normSpec.RuleSetLinks,
-		RoutingLayers:      normSpec.RoutingLayers,
-		CatchAllSource:     normSpec.CatchAllSource,
-		AppSplit:           normSpec.AppSplit,
-		HasAuth:            normSpec.SOCKS5Auth != nil,
-		SecretRef:          secretRef,
-		SecretVer:          ver,
-		BlobFile:           blobFile,
-		CreatedAt:          now,
-		UpdatedAt:          now,
+		RuleSetIDs:             normSpec.RuleSetIDs,
+		RuleSetLinks:           normSpec.RuleSetLinks,
+		RoutingLayers:          normSpec.RoutingLayers,
+		CatchAllSource:         normSpec.CatchAllSource,
+		AppSplit:               normSpec.AppSplit,
+		HasAuth:                normSpec.SOCKS5Auth != nil,
+		SecretRef:              secretRef,
+		SecretVer:              ver,
+		BlobFile:               blobFile,
+		CreatedAt:              now,
+		UpdatedAt:              now,
 	}
 
 	next.Profiles = append(next.Profiles, meta.Clone())
@@ -3180,38 +3362,38 @@ func (s *Store) saveProfileInternal(id string, expectedRev uint64, buildSpec fun
 	}
 
 	updated := ProfileMeta{
-		ID:                 prev.ID,
-		Name:               normSpec.Name,
-		SubscriptionID:     normSpec.SubscriptionID,
-		ServerCount:        len(normSpec.ServerIDs),
-		ServerNames:        serverNames,
-		ServerIDs:          normSpec.ServerIDs,
-		BalanceMode:        normSpec.BalanceMode,
-		BalanceActive:      normSpec.BalanceActive,
-		Failover:           cloneBoolPtr(normSpec.Failover),
-		SOCKS5:             normSpec.SOCKS5,
-		HTTP:               normSpec.HTTP,
-		BlockQUIC:          cloneBoolPtr(normSpec.BlockQUIC),
-		DisableUDP:         normSpec.DisableUDP,
-		IdleReapSec:        normSpec.IdleReapSec,
-		IdleJunkSec:        normSpec.IdleJunkSec,
-		Rotation:           cloneRotationPtr(normSpec.Rotation),
-		ModeDefaults:       normSpec.ModeDefaults,
+		ID:                     prev.ID,
+		Name:                   normSpec.Name,
+		SubscriptionID:         normSpec.SubscriptionID,
+		ServerCount:            len(normSpec.ServerIDs),
+		ServerNames:            serverNames,
+		ServerIDs:              normSpec.ServerIDs,
+		BalanceMode:            normSpec.BalanceMode,
+		BalanceActive:          normSpec.BalanceActive,
+		Failover:               cloneBoolPtr(normSpec.Failover),
+		SOCKS5:                 normSpec.SOCKS5,
+		HTTP:                   normSpec.HTTP,
+		BlockQUIC:              cloneBoolPtr(normSpec.BlockQUIC),
+		DisableUDP:             normSpec.DisableUDP,
+		IdleReapSec:            normSpec.IdleReapSec,
+		IdleJunkSec:            normSpec.IdleJunkSec,
+		Rotation:               cloneRotationPtr(normSpec.Rotation),
+		ModeDefaults:           normSpec.ModeDefaults,
 		DefaultRouteAction:     normSpec.DefaultRouteAction,
 		DefaultRouteServerID:   normSpec.DefaultRouteServerID,
 		DefaultRouteServerName: normSpec.DefaultRouteServerName,
 		RoutingRules:           normSpec.RoutingRules,
-		RuleSetIDs:         normSpec.RuleSetIDs,
-		RuleSetLinks:       normSpec.RuleSetLinks,
-		RoutingLayers:      normSpec.RoutingLayers,
-		CatchAllSource:     normSpec.CatchAllSource,
-		AppSplit:           normSpec.AppSplit,
-		HasAuth:            normSpec.SOCKS5Auth != nil,
-		SecretRef:          secretRef,
-		SecretVer:          nextVer,
-		BlobFile:           blobFile,
-		CreatedAt:          prev.CreatedAt,
-		UpdatedAt:          time.Now().UTC(),
+		RuleSetIDs:             normSpec.RuleSetIDs,
+		RuleSetLinks:           normSpec.RuleSetLinks,
+		RoutingLayers:          normSpec.RoutingLayers,
+		CatchAllSource:         normSpec.CatchAllSource,
+		AppSplit:               normSpec.AppSplit,
+		HasAuth:                normSpec.SOCKS5Auth != nil,
+		SecretRef:              secretRef,
+		SecretVer:              nextVer,
+		BlobFile:               blobFile,
+		CreatedAt:              prev.CreatedAt,
+		UpdatedAt:              time.Now().UTC(),
 	}
 
 	next.Profiles[pIdx] = updated.Clone()
@@ -3262,29 +3444,29 @@ func (s *Store) DuplicateProfile(id, newName string) (ProfileMeta, error) {
 		rules[i] = rCopy
 	}
 	return s.CreateProfile(ProfileSpec{
-		Name:               dispName,
-		ServerIDs:          slices.Clone(meta.ServerIDs),
-		BalanceMode:        meta.BalanceMode,
-		BalanceActive:      meta.BalanceActive,
-		Failover:           cloneBoolPtr(meta.Failover),
-		SOCKS5:             meta.SOCKS5,
-		HTTP:               meta.HTTP,
-		SOCKS5Auth:         auth,
-		BlockQUIC:          cloneBoolPtr(meta.BlockQUIC),
-		DisableUDP:         meta.DisableUDP,
-		IdleReapSec:        meta.IdleReapSec,
-		IdleJunkSec:        meta.IdleJunkSec,
-		Rotation:           cloneRotationPtr(meta.Rotation),
-		ModeDefaults:       meta.ModeDefaults,
+		Name:                   dispName,
+		ServerIDs:              slices.Clone(meta.ServerIDs),
+		BalanceMode:            meta.BalanceMode,
+		BalanceActive:          meta.BalanceActive,
+		Failover:               cloneBoolPtr(meta.Failover),
+		SOCKS5:                 meta.SOCKS5,
+		HTTP:                   meta.HTTP,
+		SOCKS5Auth:             auth,
+		BlockQUIC:              cloneBoolPtr(meta.BlockQUIC),
+		DisableUDP:             meta.DisableUDP,
+		IdleReapSec:            meta.IdleReapSec,
+		IdleJunkSec:            meta.IdleJunkSec,
+		Rotation:               cloneRotationPtr(meta.Rotation),
+		ModeDefaults:           meta.ModeDefaults,
 		DefaultRouteAction:     meta.DefaultRouteAction,
 		DefaultRouteServerID:   meta.DefaultRouteServerID,
 		DefaultRouteServerName: meta.DefaultRouteServerName,
 		RoutingRules:           rules,
-		RuleSetIDs:         slices.Clone(meta.RuleSetIDs),
-		RuleSetLinks:       cloneProfileRuleSetLinks(meta.RuleSetLinks),
-		RoutingLayers:      cloneRoutingLayers(meta.RoutingLayers),
-		CatchAllSource:     meta.CatchAllSource,
-		AppSplit:           meta.AppSplit.Clone(),
+		RuleSetIDs:             slices.Clone(meta.RuleSetIDs),
+		RuleSetLinks:           cloneProfileRuleSetLinks(meta.RuleSetLinks),
+		RoutingLayers:          cloneRoutingLayers(meta.RoutingLayers),
+		CatchAllSource:         meta.CatchAllSource,
+		AppSplit:               meta.AppSplit.Clone(),
 	})
 }
 

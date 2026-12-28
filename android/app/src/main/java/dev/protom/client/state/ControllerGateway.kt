@@ -139,8 +139,6 @@ interface ControllerGateway {
     fun evaluateActiveRoute(network: String, host: String, app: String = ""): RouteDecisionUi? = null
     fun reloadActiveRouting(): RoutingReloadCallResult =
         RoutingReloadCallResult(ok = false, status = RoutingApplyStatus.PENDING_APPLY, error = "Unsupported")
-    fun syncThroneProfileIndex(country: String): ThroneSyncCallResult =
-        ThroneSyncCallResult(ok = false, error = "Unsupported")
     fun migrateLegacyAntiZapret(target: String): RuleSetOpResult =
         RuleSetOpResult(ok = false, error = "Unsupported")
     fun duplicateRuleSetForEdit(ruleSetId: String, newName: String): RuleSetOpResult =
@@ -230,14 +228,6 @@ data class RoutingReloadCallResult(
     val error: String = "",
 )
 
-data class ThroneSyncCallResult(
-    val ok: Boolean,
-    val country: String = "",
-    val updatedCount: Int = 0,
-    val sourceVersion: String = "",
-    val error: String = "",
-)
-
 data class RuleSetOpResult(
     val ok: Boolean,
     val ruleSet: RuleSetUi? = null,
@@ -248,6 +238,7 @@ data class RuleSetOpResult(
 data class SubscriptionSyncSummary(
     val added: Int = 0,
     val updated: Int = 0,
+    val changed: Int = 0,
     val removed: Int = 0,
     val total: Int = 0,
     val profileIds: List<String> = emptyList(),
@@ -796,21 +787,6 @@ object MobileJsonParser {
         )
     }
 
-    fun parseThroneSyncResult(jsonText: String): ThroneSyncCallResult {
-        val obj = runCatching { JSONObject(jsonText) }.getOrNull()
-            ?: return ThroneSyncCallResult(ok = false, error = "Invalid sync response")
-        val resObj = obj.optJSONObject("result") ?: obj
-        return ThroneSyncCallResult(
-            ok = obj.optBoolean("ok", false),
-            country = resObj.optString("country").ifEmpty { obj.optString("country") },
-            updatedCount = resObj.optInt("updated_count", resObj.optInt("profiles_count", obj.optInt("updated_count", 0))),
-            sourceVersion = Formatters.sanitizeText(
-                resObj.optString("source_version").ifEmpty { obj.optString("source_version") }
-            ),
-            error = Formatters.sanitizeText(obj.optString("error")),
-        )
-    }
-
     fun parseActiveRouteDecision(jsonText: String): RouteDecisionUi? {
         val obj = runCatching { JSONObject(jsonText) }.getOrNull() ?: return null
         if (obj.has("active") && !obj.optBoolean("active", false)) return null
@@ -1167,6 +1143,7 @@ object MobileJsonParser {
             SubscriptionSyncSummary(
                 added = syncObj.optInt("added", 0),
                 updated = syncObj.optInt("updated", 0),
+                changed = syncObj.optInt("changed", 0),
                 removed = syncObj.optInt("removed", 0),
                 total = syncObj.optInt("total", 0),
                 profileIds = readStringList(syncObj.optJSONArray("profile_ids")),
@@ -1615,15 +1592,6 @@ class MobileControllerGateway(
         val raw = invokeOptionalMobileString("reloadActiveRoutingJSON", emptyArray(), emptyArray())
             ?: return RoutingReloadCallResult(ok = false, status = RoutingApplyStatus.PENDING_APPLY)
         return MobileJsonParser.parseRoutingReloadResult(raw)
-    }
-
-    override fun syncThroneProfileIndex(country: String): ThroneSyncCallResult {
-        val raw = invokeOptionalMobileString(
-            "syncThroneProfileIndexJSON",
-            arrayOf(String::class.java),
-            arrayOf(country),
-        ) ?: return ThroneSyncCallResult(ok = false, error = "Unsupported")
-        return MobileJsonParser.parseThroneSyncResult(raw)
     }
 
     override fun migrateLegacyAntiZapret(target: String): RuleSetOpResult {

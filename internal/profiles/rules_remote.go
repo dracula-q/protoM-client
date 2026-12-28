@@ -83,15 +83,15 @@ func (d RemoteRuleSetDiff) HasChanges() bool {
 // RemoteRuleSetPreview holds the validated candidate RuleSet and diff preview
 // produced by PreviewRemoteRuleSetUpdate without mutating Store state.
 type RemoteRuleSetPreview struct {
-	RuleSetID       string            `json:"rule_set_id,omitempty"`
-	RemoteURL       string            `json:"remote_url"`
-	RemoteURLs      []string          `json:"remote_urls,omitempty"`
-	RedactedURL     string            `json:"redacted_url"`
-	RedactedURLs    []string          `json:"redacted_urls,omitempty"`
-	FetchedAt       time.Time         `json:"fetched_at"`
-	BytesFetched    int               `json:"bytes_fetched"`
-	SourceVersion   string            `json:"source_version,omitempty"`
-	SourceLicense   string            `json:"source_license,omitempty"`
+	RuleSetID             string            `json:"rule_set_id,omitempty"`
+	RemoteURL             string            `json:"remote_url"`
+	RemoteURLs            []string          `json:"remote_urls,omitempty"`
+	RedactedURL           string            `json:"redacted_url"`
+	RedactedURLs          []string          `json:"redacted_urls,omitempty"`
+	FetchedAt             time.Time         `json:"fetched_at"`
+	BytesFetched          int               `json:"bytes_fetched"`
+	SourceVersion         string            `json:"source_version,omitempty"`
+	SourceLicense         string            `json:"source_license,omitempty"`
 	PreviousCount         int               `json:"previous_count"`
 	NextCount             int               `json:"next_count"`
 	DuplicatesCount       int               `json:"duplicates_count,omitempty"`
@@ -729,12 +729,12 @@ func PreviewRemoteRuleSetUpdateWithOptions(ctx context.Context, rs RuleSet, opts
 		candidates = append(candidates, part.Mirrors...)
 
 		var (
-			rep      RuleSetLineReport
-			nBytes   int
-			hdr      http.Header
-			origU    *url.URL
-			lastErr  error
-			fetched  bool
+			rep     RuleSetLineReport
+			nBytes  int
+			hdr     http.Header
+			origU   *url.URL
+			lastErr error
+			fetched bool
 		)
 		for _, candURL := range candidates {
 			if strings.TrimSpace(candURL) == "" {
@@ -865,15 +865,15 @@ func PreviewRemoteRuleSetUpdateWithOptions(ctx context.Context, rs RuleSet, opts
 
 	diff := ComputeRuleSetDiff(rs, mergedEntries)
 	return &RemoteRuleSetPreview{
-		RuleSetID:       normCand.ID,
-		RemoteURL:       normCand.RemoteURL,
-		RemoteURLs:      slices.Clone(urls),
-		RedactedURL:     RedactRuleSetURL(normCand.RemoteURL),
-		RedactedURLs:    redactedURLs,
-		FetchedAt:       now,
-		BytesFetched:    totalBytes,
-		SourceVersion:   normCand.SourceVersion,
-		SourceLicense:   normCand.SourceLicense,
+		RuleSetID:             normCand.ID,
+		RemoteURL:             normCand.RemoteURL,
+		RemoteURLs:            slices.Clone(urls),
+		RedactedURL:           RedactRuleSetURL(normCand.RemoteURL),
+		RedactedURLs:          redactedURLs,
+		FetchedAt:             now,
+		BytesFetched:          totalBytes,
+		SourceVersion:         normCand.SourceVersion,
+		SourceLicense:         normCand.SourceLicense,
 		PreviousCount:         rs.EntryCount(),
 		NextCount:             normCand.EntryCount(),
 		DuplicatesCount:       totalDups,
@@ -928,11 +928,18 @@ func (s *Store) PreviewRemoteRuleSetWithOptions(ctx context.Context, ruleSetID, 
 }
 
 // ApplyRemoteRuleSetUpdate atomically saves a previously previewed remote RuleSet update.
+// Selection state (Enabled/GloballyDisabled/LocalEdited) is always merged from the latest
+// stored entry at commit time, so a toggle racing with a slow fetch is never overwritten
+// and updates never auto-enable a previously disabled RuleSet.
 func (s *Store) ApplyRemoteRuleSetUpdate(preview *RemoteRuleSetPreview) (RuleSet, error) {
 	if preview == nil {
 		return RuleSet{}, errors.New("profiles: nil remote rule set preview")
 	}
-	return s.UpsertRuleSet(preview.Candidate)
+	return s.upsertRuleSetMerged(preview.Candidate, func(existing RuleSet, incoming *RuleSet) {
+		incoming.Enabled = existing.Enabled
+		incoming.GloballyDisabled = existing.GloballyDisabled
+		incoming.LocalEdited = existing.LocalEdited
+	})
 }
 
 // UpdateRemoteRuleSet fetches, validates, and atomically persists a manual HTTPS
@@ -962,10 +969,8 @@ func (s *Store) UpdateRemoteRuleSetWithOptions(ctx context.Context, ruleSetID st
 		_ = s.recordRuleSetFetchError(existing.ID, RedactError(err))
 		return RuleSet{}, nil, err
 	}
-	// Preserve existing Enabled / GloballyDisabled state — updates NEVER auto-enable disabled sets.
-	preview.Candidate.Enabled = existing.Enabled
-	preview.Candidate.GloballyDisabled = existing.GloballyDisabled
-	preview.Candidate.LocalEdited = existing.LocalEdited
+	// Selection state is merged from the latest stored entry inside
+	// ApplyRemoteRuleSetUpdate under the store lock, not copied from the pre-fetch snapshot.
 	saved, err := s.ApplyRemoteRuleSetUpdate(preview)
 	if err != nil {
 		return RuleSet{}, nil, err
@@ -973,12 +978,56 @@ func (s *Store) UpdateRemoteRuleSetWithOptions(ctx context.Context, ruleSetID st
 	return saved, preview, nil
 }
 
-func (s *Store) recordRuleSetFetchError(ruleSetID, sanitizedErr string) error {
-	existing, err := s.GetRuleSet(ruleSetID)
+// RecordRuleSetFetchError records a sanitized fetch failure on an existing RuleSet
+// without touching its entries or selection flags. The update is atomic under the
+// store lock so a concurrent Enabled toggle is preserved.
+func (s *Store) RecordRuleSetFetchError(ruleSetID, sanitizedErr string) error {
+	ruleSetID = strings.TrimSpace(ruleSetID)
+	if ruleSetID == "" {
+		return ErrRuleSetNotFound
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	unlock, err := s.lockExclusive()
 	if err != nil {
 		return err
 	}
-	existing.LastError = SanitizeText(strings.TrimSpace(sanitizedErr))
-	_, err = s.UpsertRuleSet(existing)
-	return err
+	defer unlock()
+
+	if err := s.loadIndexLocked(); err != nil {
+		return err
+	}
+
+	next := s.cloneIndexLocked()
+	ensureBuiltinsInIndex(&next)
+
+	rsIdx := -1
+	for i := range next.RuleSets {
+		if strings.EqualFold(next.RuleSets[i].ID, ruleSetID) {
+			rsIdx = i
+			break
+		}
+	}
+	if rsIdx < 0 {
+		return ErrRuleSetNotFound
+	}
+
+	next.RuleSets[rsIdx].LastError = SanitizeText(strings.TrimSpace(sanitizedErr))
+	next.RuleSets[rsIdx].UpdatedAt = time.Now().UTC()
+	next.Revision++
+	data, err := s.commitIndexLocked(next)
+	if err != nil {
+		return err
+	}
+	s.index = next
+	if !s.inMemoryOnly {
+		s.lastIndexRaw = data
+	}
+	return nil
+}
+
+func (s *Store) recordRuleSetFetchError(ruleSetID, sanitizedErr string) error {
+	return s.RecordRuleSetFetchError(ruleSetID, sanitizedErr)
 }

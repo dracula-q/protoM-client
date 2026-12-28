@@ -66,7 +66,6 @@ class ParityAndRoutingU1ToU5R1ToR4Test {
         var reloadResult = RoutingReloadCallResult(ok = true, status = RoutingApplyStatus.ACTIVE, policyRevision = 5L)
         var lastLayerCall: Triple<String, String, Boolean>? = null
         var lastLinkCall: Pair<String, ProfileRuleSetLinkUi>? = null
-        var lastSyncedCountry: String? = null
         var lastMigratedTarget: String? = null
         var lastDuplicatedRuleSet: Pair<String, String>? = null
         var blockImportLatch: CompletableDeferred<Unit>? = null
@@ -183,11 +182,6 @@ class ParityAndRoutingU1ToU5R1ToR4Test {
                 dependencies = listOf("geosite-youtube.srs"),
             )
         ).filter { query.isEmpty() || it.service.contains(query, ignoreCase = true) }
-
-        override fun syncThroneProfileIndex(country: String): ThroneSyncCallResult {
-            lastSyncedCountry = country
-            return ThroneSyncCallResult(ok = true, country = country, updatedCount = 4, sourceVersion = "2026.12")
-        }
 
         override fun migrateLegacyAntiZapret(target: String): RuleSetOpResult {
             lastMigratedTarget = target
@@ -396,13 +390,13 @@ class ParityAndRoutingU1ToU5R1ToR4Test {
         assertEquals(RoutingApplyStatus.SAVED, ctrl.state.value.routingApplyStatus)
         assertFalse(ctrl.state.value.activeProfileNeedsReconnect)
 
-        // Apply layer to active profile A -> status is PENDING_APPLY until core reload confirms ACTIVE.
+        // Apply layer to active profile A -> controller live-reloads it automatically.
         ctrl.applyRoutingLayer("p1", "preset-proxy-antizapret", matchesOnly = true)
         runCurrent()
-        assertEquals(RoutingApplyStatus.PENDING_APPLY, ctrl.state.value.routingApplyStatus)
-        assertTrue(ctrl.state.value.activeProfileNeedsReconnect)
+        assertEquals(RoutingApplyStatus.ACTIVE, ctrl.state.value.routingApplyStatus)
+        assertFalse(ctrl.state.value.activeProfileNeedsReconnect)
 
-        // Live reload confirms ACTIVE!
+        // Manual reload remains idempotent.
         ctrl.reloadActiveRouting()
         runCurrent()
         assertEquals(RoutingApplyStatus.ACTIVE, ctrl.state.value.routingApplyStatus)
@@ -414,15 +408,11 @@ class ParityAndRoutingU1ToU5R1ToR4Test {
         runCurrent()
         assertEquals("p2" to link, gw.lastLinkCall)
 
-        // Searchable catalog + Throne Level-1 index sync + legacy AntiZapret migration + copy-to-edit.
+        // Searchable catalog + legacy AntiZapret migration + copy-to-edit.
         ctrl.searchRoutingCatalog("youtube")
         runCurrent()
         assertEquals(1, ctrl.state.value.routingCatalog.size)
         assertEquals("geosite-youtube", ctrl.state.value.routingCatalog.first().id)
-
-        ctrl.syncThroneProfileIndex("Russia")
-        runCurrent()
-        assertEquals("Russia", gw.lastSyncedCountry)
 
         ctrl.migrateLegacyAntiZapret("antizapret")
         runCurrent()

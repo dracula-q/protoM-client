@@ -99,7 +99,7 @@ class MtuSettingsRegressionTest {
         assertEquals(1400, gw.storedMtu)
         assertEquals(1, gw.patches.size)
         assertEquals(1400, JSONObject(gw.patches.single()).getInt("mtu"))
-        assertEquals("MTU saved · applies on next connect", ctrl.state.value.toastMessage)
+        assertEquals("MTU saved", ctrl.state.value.toastMessage)
 
         gw.failPatch = true
         ctrl.setMtu(1280)

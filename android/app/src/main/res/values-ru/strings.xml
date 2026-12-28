@@ -51,7 +51,7 @@
     <string name="toast_up_to_date">Установлена последняя версия</string>
     <string name="toast_update_downloaded">Обновление загружено и проверено</string>
     <string name="toast_vpn_settings_unavailable">Системные настройки VPN недоступны на этом устройстве</string>
-    <string name="toast_split_tunnel_saved">Раздельное туннелирование сохранено · применится при следующем подключении</string>
+    <string name="toast_split_tunnel_saved">Раздельное туннелирование сохранено</string>
 
     <!-- Common actions -->
     <string name="action_close">Закрыть</string>
@@ -390,7 +390,6 @@
     <string name="profile_personal_rules">Личные правила</string>
     <string name="profile_open_editor">Редактировать профиль</string>
     <string name="profile_open_routes_editor">Открыть правила маршрутизации</string>
-    <string name="profile_after_reconnect">После переподключения</string>
     <string name="profile_switch_prompt">Переключиться на «%1$s» и переподключить активный VPN?</string>
 
     <string name="servers_tab_library">Библиотека</string>
@@ -465,6 +464,7 @@
     <string name="toast_profile_conflict">Профиль изменён в другом месте; загружена актуальная версия</string>
     <string name="toast_theme_save_failed">Не удалось сохранить тему</string>
     <string name="toast_ruleset_updated">Набор правил обновлён</string>
+    <string name="toast_ruleset_too_large">Набор слишком большой · текущие правила сохранены</string>
     <string name="action_move_left">Сдвинуть вкладку влево</string>
     <string name="action_move_right">Сдвинуть вкладку вправо</string>
 
@@ -472,7 +472,7 @@
     <string name="settings_theme">Тема</string>
     <string name="theme_dark">Тёмная</string>
     <string name="theme_light">Светлая</string>
-    <string name="settings_theme_caption">Применяется сразу, без переподключения VPN.</string>
+    <string name="settings_theme_caption">Применяется сразу.</string>
 
     <!-- F03 Маршруты и наборы правил -->
     <string name="routes_match_type_label">Тип совпадения</string>
@@ -499,6 +499,7 @@
     <string name="ruleset_remote_url_placeholder">https://example.com/rules.txt</string>
     <string name="ruleset_remote_check">Проверить HTTPS</string>
     <string name="ruleset_remote_apply">Применить обновление</string>
+    <string name="ruleset_too_large_error">Набор правил слишком большой для встроенного безопасного лимита. Текущие правила сохранены.</string>
     <string name="ruleset_remote_preview">Предпросмотр: +%1$d доб. · -%2$d уд. · всего %3$d</string>
     <string name="ruleset_remote_meta">Источник %1$s · %2$s</string>
     <string name="ruleset_duplicates_warning">Пропущено дублей: %1$d</string>
@@ -529,13 +530,13 @@
     <string name="apps_uninstalled_badge">удалено</string>
     <string name="apps_empty_include_warning">Приложения не выбраны: VPN продолжит работать для всех приложений кроме protoM, пока не выбран хотя бы один пакет.</string>
     <string name="apps_clear_selection">Очистить выбор</string>
+    <string name="apps_disabled_summary">Маршрутизация приложений отключена</string>
 
     <!-- R1-R3 Разделение профилей, слои маршрутов, статусы, конфликты, каталог Throne и двухуровневое обновление -->
     <string name="toast_routing_reloaded_live">Политика маршрутизации активна для новых соединений</string>
-    <string name="toast_routing_pending_reconnect">Сохранено · переподключитесь для применения</string>
-    <string name="toast_throne_index_updated">Индекс маршрутов обновлён (%1$s)</string>
+    <string name="toast_routing_pending_apply">Сохранено · ожидает применения</string>
     <string name="toast_ruleset_duplicated">Копия набора создана для редактирования</string>
-    <string name="toast_mtu_saved">MTU сохранён · применится при следующем подключении</string>
+    <string name="toast_mtu_saved">MTU сохранён</string>
     <string name="toast_mtu_invalid">MTU должен быть от 576 до 65535</string>
     <string name="toast_mtu_save_failed">Не удалось сохранить MTU</string>
     <string name="routes_editing_profile_title">Редактируемый профиль</string>
@@ -557,10 +558,6 @@
     <string name="routes_eval_active_badge">Активный VPN</string>
     <string name="routes_eval_insufficient_data">Недостаточно данных (неоднозначный IP без домена)</string>
     <string name="ruleset_search_placeholder">Поиск по имени, стране, зоне, сервису, тегу…</string>
-    <string name="ruleset_throne_index_title">Индекс профилей маршрутов (уровень 1)</string>
-    <string name="ruleset_throne_index_caption">Обновление индексов стран отдельно от содержимого наборов правил.</string>
-    <string name="ruleset_throne_syncing">Обновление индекса…</string>
-    <string name="ruleset_catalog_title">Каталог и группы GeoSite/GeoIP</string>
     <string name="ruleset_catalog_deps">Загрузки: %1$s</string>
     <string name="ruleset_migration_antizapret">Устаревший набор AntiZapret всё ещё указывает на Re:filter. Оставьте его или переключите явно:</string>
     <string name="ruleset_migrate_to_antizapret">Перейти на AntiZapret</string>

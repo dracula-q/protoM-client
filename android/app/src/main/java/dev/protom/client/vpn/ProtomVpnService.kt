@@ -94,6 +94,7 @@ class ProtomVpnService : VpnService() {
     private val normalTunActive = AtomicBoolean(false)
     private val startCoordinator = VpnStartCoordinator()
     private val killSwitchManager = KillSwitchStateMachine()
+    private val restartInProgress = AtomicBoolean(false)
 
     @Volatile
     private var lastStartedProfileId: String? = null
@@ -400,9 +401,13 @@ class ProtomVpnService : VpnService() {
         }
     }
 
-    fun startVpnSession(profileId: String) {
+    fun startVpnSession(profileId: String, expectedStopGeneration: Long? = null) {
         serviceScope.launch {
-            val expectedStopGen = stopGeneration.get()
+            val gateGen = expectedStopGeneration
+            val expectedStopGen = gateGen ?: stopGeneration.get()
+            if (stopping.get() || (gateGen != null && stopGeneration.get() != gateGen)) {
+                return@launch
+            }
             val ctrl = ensureController()
             val settings = runCatching { MobileJsonParser.parseSettings(ctrl.getSettingsJSON()) }
                 .getOrDefault(dev.protom.client.state.SettingsUi())
@@ -410,7 +415,9 @@ class ProtomVpnService : VpnService() {
             lastStartedProfileId = profileId
 
             val outcome = startCoordinator.tryStart(
-                isStopping = { stopping.get() },
+                isStopping = {
+                    stopping.get() || (gateGen != null && stopGeneration.get() != gateGen)
+                },
                 currentState = {
                     val snapJson = runCatching { ctrl.snapshotJSON() }.getOrNull()
                     if (snapJson != null) {
@@ -448,6 +455,11 @@ class ProtomVpnService : VpnService() {
                     }
                 },
                 startWithDetachedFd = { fd ->
+                    if (gateGen != null && (stopping.get() || stopGeneration.get() != gateGen)) {
+                        // The FD was already detached; release it before cancelling.
+                        runCatching { ParcelFileDescriptor.adoptFd(fd).close() }
+                        throw VpnStartCancelledException()
+                    }
                     ctrl.startVPN(
                         profileId,
                         fd,
@@ -456,9 +468,20 @@ class ProtomVpnService : VpnService() {
                         TUN_DNS_ADDR,
                         IPV6_POLICY_BLOCK,
                     )
+                    if (gateGen != null && (stopping.get() || stopGeneration.get() != gateGen)) {
+                        // Manual stop/revoke/profile change won while Go was starting;
+                        // unwind the just-started session so the latest user action wins.
+                        runCatching { ctrl.stop() }
+                        throw VpnStartCancelledException()
+                    }
                 },
             )
 
+            val superseded = gateGen != null && (stopping.get() || stopGeneration.get() != gateGen)
+            if (superseded) {
+                runCatching { ctrl.stop() }
+                return@launch
+            }
             when (outcome) {
                 is VpnStartOutcome.Started -> {
                     if (killSwitchManager.isActive || stopping.get()) return@launch
@@ -471,11 +494,13 @@ class ProtomVpnService : VpnService() {
                     )
                 }
                 is VpnStartOutcome.Busy -> {
+                    if (gateGen != null && (stopping.get() || stopGeneration.get() != gateGen)) return@launch
                     // Preserve any active session's TUN, foreground service, and state.
                     _startErrors.tryEmit(outcome.reason)
                 }
                 VpnStartOutcome.Cancelled -> Unit
                 VpnStartOutcome.EstablishNull -> {
+                    if (gateGen != null && (stopping.get() || stopGeneration.get() != gateGen)) return@launch
                     _startErrors.tryEmit("VPN establish returned null")
                     if (settings.killSwitch) {
                         engageKillSwitchBlocking(forceReestablish = false, expectedStopGen = expectedStopGen)
@@ -484,6 +509,7 @@ class ProtomVpnService : VpnService() {
                     }
                 }
                 is VpnStartOutcome.Failed -> {
+                    if (gateGen != null && (stopping.get() || stopGeneration.get() != gateGen)) return@launch
                     _startErrors.tryEmit(Formatters.sanitizeText(outcome.error.message ?: "Failed to start VPN"))
                     if (!outcome.isBusy) {
                         if (settings.killSwitch) {
@@ -493,6 +519,109 @@ class ProtomVpnService : VpnService() {
                         }
                     }
                 }
+            }
+        }
+    }
+
+    /**
+     * Safely restarts the currently running session in place after a saved settings
+     * change that requires a rebuilt TUN interface (MTU, per-app filter, servers).
+     * Refuses to run unless the session is RUNNING with the requested profile and
+     * Kill Switch is not engaged; never calls stopSelf or requests VPN consent.
+     */
+    fun reconnectActiveSession(profileId: String): Boolean {
+        val pid = profileId.trim()
+        if (pid.isEmpty()) return false
+        val ksActive = { killSwitchManager.isActive || _killSwitchActive.value }
+        if (stopping.get() || ksActive() || startCoordinator.isStarting) return false
+        if (!restartInProgress.compareAndSet(false, true)) return false
+        val ctrl = ensureController()
+        val before = runCatching {
+            MobileJsonParser.parseSnapshot(ctrl.snapshotJSON())
+        }.getOrNull()
+        if (before == null || !VpnRestartPolicy.canRestart(
+                state = before.state,
+                profileId = before.profileId,
+                requestedProfileId = pid,
+                killSwitchActive = before.killSwitchActive || ksActive(),
+                stopping = stopping.get(),
+                startInProgress = startCoordinator.isStarting,
+            )
+        ) {
+            restartInProgress.set(false)
+            return false
+        }
+        val opGen = stopGeneration.incrementAndGet()
+        notifTickerJob?.cancel()
+        notifTickerJob = null
+        unregisterPowerReceiver()
+        serviceScope.launch {
+            try {
+                val stopRes = runCatching { ctrl.stop() }
+                if (!VpnRestartPolicy.stillOwnsRestart(opGen, stopGeneration.get(), stopping.get(), ksActive())) {
+                    return@launch
+                }
+                if (stopRes.isFailure) {
+                    recoverAfterFailedRestart(
+                        ctrl,
+                        Formatters.sanitizeText(stopRes.exceptionOrNull()?.message ?: "Failed to restart VPN"),
+                    )
+                    return@launch
+                }
+                val after = runCatching {
+                    MobileJsonParser.parseSnapshot(ctrl.snapshotJSON())
+                }.getOrNull()
+                if (!VpnRestartPolicy.stillOwnsRestart(opGen, stopGeneration.get(), stopping.get(), ksActive())) {
+                    return@launch
+                }
+                if (after == null || !VpnRestartPolicy.stopIsClean(after.state)) {
+                    recoverAfterFailedRestart(
+                        ctrl,
+                        if (after == null) {
+                            "Failed to verify VPN state before restart"
+                        } else {
+                            "VPN session did not stop cleanly"
+                        },
+                    )
+                    return@launch
+                }
+                normalTunActive.set(false)
+                startVpnSession(pid, expectedStopGeneration = opGen)
+            } finally {
+                restartInProgress.set(false)
+            }
+        }
+        return true
+    }
+
+    /**
+     * On a failed/ambiguous automatic restart, report the error and restore honest
+     * status/notification state from the real snapshot. Never disengages a Kill Switch.
+     */
+    private fun recoverAfterFailedRestart(ctrl: Controller, message: String) {
+        _startErrors.tryEmit(message)
+        val snap = runCatching {
+            MobileJsonParser.parseSnapshot(ctrl.snapshotJSON())
+        }.getOrNull()
+        val ksActive = killSwitchManager.isActive || _killSwitchActive.value || snap?.killSwitchActive == true
+        when {
+            snap != null && snap.state == SessionState.RUNNING && snap.profileId.isNotBlank() -> {
+                registerPowerReceiver()
+                startNotificationTicker()
+                updateQuickSettingsTile(
+                    sessionState = SessionState.RUNNING,
+                    killSwitchActive = ksActive,
+                    profileId = snap.profileId,
+                )
+            }
+            snap != null && snap.state == SessionState.FAILED && ksActive -> {
+                showBlockingNotification()
+            }
+            else -> {
+                updateQuickSettingsTile(
+                    sessionState = snap?.state ?: SessionState.FAILED,
+                    killSwitchActive = ksActive,
+                )
             }
         }
     }

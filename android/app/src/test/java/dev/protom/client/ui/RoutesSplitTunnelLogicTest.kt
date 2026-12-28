@@ -3,8 +3,10 @@ package dev.protom.client.ui
 import dev.protom.client.state.SplitTunnelMode
 import dev.protom.client.state.SplitTunnelUi
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** Regression tests for the Android Domains tab validation and draft merging. */
@@ -101,5 +103,69 @@ class RoutesSplitTunnelLogicTest {
         assertEquals(listOf("example.com", ".ru"), apps.domains)
         assertEquals(listOf("192.0.2.0/24"), apps.cidrs)
         assertEquals(listOf("org.example.browser"), apps.apps)
+    }
+
+    @Test
+    fun disabledAppsModeHidesSelectionIndicatorsButPreservesSelectionForReturn() {
+        val persisted = SplitTunnelUi(
+            mode = SplitTunnelMode.EXCLUDE,
+            domains = listOf("example.com"),
+            cidrs = listOf("10.0.0.0/8"),
+            apps = listOf("com.example.app", "org.example.browser"),
+        )
+        assertFalse(RoutesSplitTunnelLogic.appSelectionEnabled(SplitTunnelMode.DISABLED))
+        assertTrue(RoutesSplitTunnelLogic.appSelectionEnabled(SplitTunnelMode.EXCLUDE))
+        assertTrue(RoutesSplitTunnelLogic.appSelectionEnabled(SplitTunnelMode.INCLUDE))
+
+        // Disabled mode shows no active checkmarks/counter/sorting/saved-package cleanup.
+        assertEquals(
+            emptySet<String>(),
+            RoutesSplitTunnelLogic.visibleSelectedApps(SplitTunnelMode.DISABLED, persisted.apps),
+        )
+        assertEquals(
+            emptyList<String>(),
+            RoutesSplitTunnelLogic.visibleUninstalledSelected(SplitTunnelMode.DISABLED, persisted.apps),
+        )
+        assertFalse(RoutesSplitTunnelLogic.effectiveSelectedFirst(SplitTunnelMode.DISABLED, true))
+        assertFalse(RoutesSplitTunnelLogic.appFooterCountVisible(SplitTunnelMode.DISABLED))
+
+        // Returning to an enabled mode restores the remembered selection and controls.
+        assertEquals(
+            setOf("com.example.app", "org.example.browser"),
+            RoutesSplitTunnelLogic.visibleSelectedApps(SplitTunnelMode.EXCLUDE, persisted.apps),
+        )
+        assertEquals(
+            listOf("com.example.app", "org.example.browser"),
+            RoutesSplitTunnelLogic.visibleUninstalledSelected(SplitTunnelMode.EXCLUDE, persisted.apps),
+        )
+        assertTrue(RoutesSplitTunnelLogic.effectiveSelectedFirst(SplitTunnelMode.EXCLUDE, true))
+        assertTrue(RoutesSplitTunnelLogic.appFooterCountVisible(SplitTunnelMode.EXCLUDE))
+
+        // Saving the switch to DISABLED keeps apps, domains and cidrs intact.
+        val saved = RoutesSplitTunnelLogic.mergeAppsDraft(
+            persisted = persisted,
+            mode = SplitTunnelMode.DISABLED,
+            apps = persisted.apps,
+        )
+        assertEquals(SplitTunnelMode.DISABLED, saved.mode)
+        assertEquals(persisted.apps, saved.apps)
+        assertEquals(persisted.domains, saved.domains)
+        assertEquals(persisted.cidrs, saved.cidrs)
+
+        // Reopening in DISABLED mode hides selections; switching back restores the
+        // remembered choice without losing the saved app list.
+        val reopened = SplitAppsDraft(saved.mode, saved.apps)
+        assertEquals(emptySet<String>(), RoutesSplitTunnelLogic.visibleSelectedApps(reopened.mode, reopened.apps))
+        val restored = RoutesSplitTunnelLogic.mergeAppsDraft(
+            persisted = saved,
+            mode = SplitTunnelMode.EXCLUDE,
+            apps = reopened.apps,
+        )
+        assertEquals(SplitTunnelMode.EXCLUDE, restored.mode)
+        assertEquals(persisted.apps, restored.apps)
+        assertEquals(
+            setOf("com.example.app", "org.example.browser"),
+            RoutesSplitTunnelLogic.visibleSelectedApps(restored.mode, restored.apps),
+        )
     }
 }

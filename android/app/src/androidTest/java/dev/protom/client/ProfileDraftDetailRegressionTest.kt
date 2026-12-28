@@ -1,13 +1,25 @@
 package dev.protom.client
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertContentDescriptionEquals
+import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -18,12 +30,18 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import dev.protom.client.state.AppSection
 import dev.protom.client.state.ClientUiState
+import dev.protom.client.state.LocaleHelper
 import dev.protom.client.state.ProfileDetailUi
 import dev.protom.client.state.ProfileMetaUi
 import dev.protom.client.state.ServerLibraryItemUi
+import dev.protom.client.ui.PmSize
+import dev.protom.client.ui.PmSpace
 import dev.protom.client.ui.ProfilesScreen
 import dev.protom.client.ui.ProfilesScreenState
 import dev.protom.client.ui.ProfilesScreenCallbacks
@@ -364,6 +382,135 @@ class ProfileDraftDetailRegressionTest {
         composeRule.onNodeWithTag("profile_add").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText("New profile name").assertIsDisplayed()
+        composeRule.onNodeWithTag("profile_editor_back").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("profile_name_input").assertDoesNotExist()
+        composeRule.onNodeWithText("Home").assertIsDisplayed()
+    }
+
+    private fun assertPhoneEditorHeaderGeometry(title: SemanticsNodeInteraction) {
+        val header = composeRule.onNodeWithTag("profile_editor_header").getUnclippedBoundsInRoot()
+        val titleBounds = title.getUnclippedBoundsInRoot()
+        val back = composeRule.onNodeWithTag("profile_editor_back").getUnclippedBoundsInRoot()
+        val field = composeRule.onNodeWithTag("profile_name_input").getUnclippedBoundsInRoot()
+        val container = composeRule.onNodeWithTag("profile_phone_container").getUnclippedBoundsInRoot()
+        val tolerance = 0.5.dp
+        val minVerticalPadding = PmSpace.s2
+        val headerHeight = header.bottom - header.top
+        assertTrue(
+            "Header must keep at least TopBarHeight: header=$header",
+            headerHeight >= PmSize.TopBarHeight - tolerance,
+        )
+        assertTrue(
+            "Title is not padded from the header top: title=$titleBounds header=$header",
+            titleBounds.top >= header.top + minVerticalPadding - tolerance,
+        )
+        assertTrue(
+            "Title is not padded from the header bottom: title=$titleBounds header=$header",
+            titleBounds.bottom <= header.bottom - minVerticalPadding + tolerance,
+        )
+        assertTrue(
+            "Title height exceeds padded header: title=$titleBounds header=$header",
+            titleBounds.bottom - titleBounds.top <=
+                headerHeight - minVerticalPadding - minVerticalPadding + tolerance,
+        )
+        assertTrue(
+            "Title overlaps the back button: title=$titleBounds back=$back",
+            titleBounds.left >= back.right - tolerance,
+        )
+        assertTrue(
+            "Title is clipped horizontally by the screen: title=$titleBounds container=$container",
+            titleBounds.left >= container.left - tolerance &&
+                titleBounds.right <= container.right + tolerance,
+        )
+        assertTrue(
+            "Title is clipped vertically by the screen: title=$titleBounds container=$container",
+            titleBounds.top >= container.top - tolerance &&
+                titleBounds.bottom <= container.bottom + tolerance,
+        )
+        assertTrue(
+            "Title overlaps the profile name field: title=$titleBounds field=$field",
+            titleBounds.bottom <= field.top + tolerance,
+        )
+    }
+
+    @Test
+    fun phoneEditorHeaderExpandsForRussianWrapAndLargeFontWithoutClippingOrOverlap() {
+        val baseContext = InstrumentationRegistry.getInstrumentation().targetContext
+        val russianContext = LocaleHelper.wrapContext(baseContext, "ru")
+        var fontScale by mutableStateOf(1f)
+        val state = ClientUiState(
+            activeSection = AppSection.PROFILES,
+            profiles = listOf(meta("p1", "Home", "s1", "Warsaw")),
+            serversLibrary = listOf(ServerLibraryItemUi(id = "s1", name = "Warsaw")),
+            activeProfileId = "p1",
+        )
+        composeRule.setContent {
+            val baseDensity = LocalDensity.current
+            CompositionLocalProvider(
+                LocalContext provides russianContext,
+                LocalConfiguration provides russianContext.resources.configuration,
+                LocalDensity provides Density(baseDensity.density, fontScale = fontScale),
+            ) {
+                ProtomTheme(theme = THEME_DARK) {
+                    Box(
+                        modifier = Modifier
+                            .size(width = 360.dp, height = 640.dp)
+                            .testTag("profile_phone_container"),
+                    ) {
+                        ProfilesScreen(
+                            uiState = state,
+                            callbacks = callbacks(),
+                            isWide = false,
+                        )
+                    }
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("Home").performClick()
+        composeRule.waitForIdle()
+
+        val editTitle = composeRule.onNodeWithText("Редактировать профиль")
+        editTitle.assertIsDisplayed()
+        editTitle.assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+        composeRule.onNodeWithTag("profile_editor_back")
+            .assertIsDisplayed()
+            .assertHasClickAction()
+            .assertContentDescriptionEquals(russianContext.getString(R.string.action_back))
+        composeRule.onNodeWithTag("profile_name_input").assertIsDisplayed()
+        assertPhoneEditorHeaderGeometry(editTitle)
+
+        fontScale = 2f
+        composeRule.waitForIdle()
+        editTitle.assertIsDisplayed()
+        val largeHeader = composeRule.onNodeWithTag("profile_editor_header").getUnclippedBoundsInRoot()
+        assertTrue(
+            "Wrapped large-font title must make the header taller than $PmSize.TopBarHeight: $largeHeader",
+            largeHeader.bottom - largeHeader.top > PmSize.TopBarHeight,
+        )
+        assertPhoneEditorHeaderGeometry(editTitle)
+        composeRule.onNodeWithTag("profile_name_input").assertIsDisplayed()
+
+        // The scrollable editor keeps its content reachable while the header stays fixed and intact.
+        composeRule.onNodeWithTag("profile_save").performScrollTo().assertIsDisplayed().assertHasClickAction()
+        composeRule.onNodeWithTag("profile_editor_back").assertIsDisplayed()
+        composeRule.onNodeWithTag("profile_editor_back").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("profile_name_input").assertDoesNotExist()
+        composeRule.onNodeWithText("Home").assertIsDisplayed()
+
+        // Creation uses the same natural-height header and remains usable at the largest font scale.
+        composeRule.onNodeWithTag("profile_add").performClick()
+        composeRule.waitForIdle()
+        val createTitle = composeRule.onNodeWithText("Новый профиль")
+        createTitle.assertIsDisplayed()
+        createTitle.assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+        composeRule.onNodeWithTag("profile_name_input").assertIsDisplayed()
+        assertPhoneEditorHeaderGeometry(createTitle)
+        composeRule.onNodeWithTag("profile_save").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("profile_editor_back").assertIsDisplayed()
         composeRule.onNodeWithTag("profile_editor_back").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("profile_name_input").assertDoesNotExist()

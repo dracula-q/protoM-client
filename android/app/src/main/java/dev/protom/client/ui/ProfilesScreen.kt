@@ -175,8 +175,14 @@ fun ProfilesScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(PmSize.TopBarHeight)
-                    .padding(start = gutter - 8.dp, end = gutter),
+                    .defaultMinSize(minHeight = PmSize.TopBarHeight)
+                    .testTag("profile_editor_header")
+                    .padding(
+                        start = gutter - 8.dp,
+                        top = PmSpace.s2,
+                        end = gutter,
+                        bottom = PmSpace.s2,
+                    ),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 PmIconButton(
@@ -799,15 +805,8 @@ private fun ProfileEditorBody(
         )
     }
 
-    Spacer(modifier = Modifier.height(PmSpace.s5))
-
-    Text(
-        text = stringResource(R.string.profile_after_reconnect),
-        style = PmType.BodySmall.copy(color = PmColor.TextSecondary),
-    )
-
     if (uiState.activeProfileNeedsReconnect && isRunningThis) {
-        Spacer(modifier = Modifier.height(PmSpace.s3))
+        Spacer(modifier = Modifier.height(PmSpace.s5))
         PmSecondaryButton(
             label = stringResource(R.string.notif_action_reconnect),
             iconRes = R.drawable.ic_pm_refresh,

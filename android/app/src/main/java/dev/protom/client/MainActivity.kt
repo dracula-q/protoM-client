@@ -77,6 +77,7 @@ class MainActivityViewModel : ViewModel() {
         fun startVpn(profileId: String)
         fun stopVpn()
         fun reconnectVpn(profileId: String)
+        fun autoReconnectVpn(profileId: String): Boolean
         fun clearClipboard()
         fun applyLanguage(language: String)
         suspend fun loadInstalledApps(): List<InstalledAppInfo>
@@ -134,8 +135,7 @@ class MainActivityViewModel : ViewModel() {
         override fun routingPresetApplied(): String = cur().routingPresetApplied()
         override fun ruleSetMirrorSaved(): String = cur().ruleSetMirrorSaved()
         override fun routingReloadedLive(): String = cur().routingReloadedLive()
-        override fun routingPendingReconnect(): String = cur().routingPendingReconnect()
-        override fun throneIndexUpdated(country: String): String = cur().throneIndexUpdated(country)
+        override fun routingPendingApply(): String = cur().routingPendingApply()
         override fun ruleSetDuplicated(): String = cur().ruleSetDuplicated()
         override fun mtuSaved(): String = cur().mtuSaved()
         override fun mtuInvalid(): String = cur().mtuInvalid()
@@ -154,6 +154,7 @@ class MainActivityViewModel : ViewModel() {
         onStartVpnRequested = { profileId -> host?.startVpn(profileId) },
         onStopVpnRequested = { host?.stopVpn() },
         onReconnectVpnRequested = { profileId -> host?.reconnectVpn(profileId) },
+        onAutoReconnectVpnRequested = { profileId -> host?.autoReconnectVpn(profileId) ?: false },
         onClearClipboard = { host?.clearClipboard() },
         onLanguageChanged = { language -> host?.applyLanguage(language) },
         onLoadInstalledApps = { host?.loadInstalledApps() ?: emptyList() },
@@ -365,11 +366,11 @@ class MainActivity : ComponentActivity() {
             override fun routeConflictError(): String = getString(R.string.toast_profile_conflict)
             override fun themeSaveFailed(): String = getString(R.string.toast_theme_save_failed)
             override fun ruleSetUpdated(): String = getString(R.string.toast_ruleset_updated)
+            override fun ruleSetTooLarge(): String = getString(R.string.toast_ruleset_too_large)
             override fun routingPresetApplied(): String = getString(R.string.toast_routing_preset_applied)
             override fun ruleSetMirrorSaved(): String = getString(R.string.toast_ruleset_mirror_saved)
             override fun routingReloadedLive(): String = getString(R.string.toast_routing_reloaded_live)
-            override fun routingPendingReconnect(): String = getString(R.string.toast_routing_pending_reconnect)
-            override fun throneIndexUpdated(country: String): String = getString(R.string.toast_throne_index_updated, country)
+            override fun routingPendingApply(): String = getString(R.string.toast_routing_pending_apply)
             override fun ruleSetDuplicated(): String = getString(R.string.toast_ruleset_duplicated)
             override fun mtuSaved(): String = getString(R.string.toast_mtu_saved)
             override fun mtuInvalid(): String = getString(R.string.toast_mtu_invalid)
@@ -381,6 +382,8 @@ class MainActivity : ComponentActivity() {
             override fun startVpn(profileId: String) = this@MainActivity.requestVpnStart(profileId)
             override fun stopVpn() = this@MainActivity.stopVpnSession()
             override fun reconnectVpn(profileId: String) = this@MainActivity.reconnectVpnSession(profileId)
+            override fun autoReconnectVpn(profileId: String): Boolean =
+                this@MainActivity.autoReconnectVpnSession(profileId)
             override fun clearClipboard() = this@MainActivity.clearClipboardSafely()
             override fun applyLanguage(language: String) = this@MainActivity.applyAppLanguage(language)
             override suspend fun loadInstalledApps(): List<InstalledAppInfo> = this@MainActivity.queryInstalledApps()
@@ -574,7 +577,6 @@ class MainActivity : ComponentActivity() {
                         onSetRuleSetEnabled = { rsId, enabled -> stateController.setRuleSetEnabled(rsId, enabled) },
                         onSetRuleSetMirror = { mirror -> stateController.setRuleSetMirror(mirror) },
                         onSearchRoutingCatalog = { q -> stateController.searchRoutingCatalog(q) },
-                        onSyncThroneIndex = { country -> stateController.syncThroneProfileIndex(country) },
                         onMigrateLegacyAntiZapret = { target -> stateController.migrateLegacyAntiZapret(target) },
                         onOpenProfileSettings = { pid ->
                             stateController.loadProfileDetail(pid)
@@ -687,6 +689,16 @@ class MainActivity : ComponentActivity() {
             delay(350L)
             requestVpnStart(profileId)
         }
+    }
+
+    /**
+     * Automatic reconnect used after saving changes that need a rebuilt tunnel.
+     * Never starts a disconnected VPN, never asks for consent from a background
+     * save, and never disengages an engaged Kill Switch.
+     */
+    private fun autoReconnectVpnSession(profileId: String): Boolean {
+        val svc = vpnService ?: return false
+        return svc.reconnectActiveSession(profileId)
     }
 
     private fun stopVpnSession() {

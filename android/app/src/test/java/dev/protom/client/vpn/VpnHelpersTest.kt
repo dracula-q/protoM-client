@@ -1,5 +1,6 @@
 package dev.protom.client.vpn
 
+import dev.protom.client.state.SessionState
 import dev.protom.client.state.SplitTunnelMode
 import dev.protom.client.state.SplitTunnelUi
 import org.junit.Assert.assertEquals
@@ -253,6 +254,69 @@ class VpnHelpersTest {
                 availableProfileIds = emptyList(),
             ),
         )
+    }
+
+    @Test
+    fun restartPolicyOnlyAllowsRunningMatchingProfileWithoutKillSwitchAndRejectsStaleGeneration() {
+        assertTrue(
+            VpnRestartPolicy.canRestart(
+                state = SessionState.RUNNING,
+                profileId = "p1",
+                requestedProfileId = " p1 ",
+                killSwitchActive = false,
+                stopping = false,
+                startInProgress = false,
+            )
+        )
+        for (state in listOf(SessionState.IDLE, SessionState.STARTING, SessionState.STOPPING, SessionState.FAILED, null)) {
+            assertFalse(
+                "must not restart from $state",
+                VpnRestartPolicy.canRestart(
+                    state = state,
+                    profileId = "p1",
+                    requestedProfileId = "p1",
+                    killSwitchActive = false,
+                    stopping = false,
+                    startInProgress = false,
+                ),
+            )
+        }
+        assertFalse(
+            VpnRestartPolicy.canRestart(
+                state = SessionState.RUNNING, profileId = "p2", requestedProfileId = "p1",
+                killSwitchActive = false, stopping = false, startInProgress = false,
+            )
+        )
+        assertFalse(
+            VpnRestartPolicy.canRestart(
+                state = SessionState.RUNNING, profileId = "p1", requestedProfileId = "p1",
+                killSwitchActive = true, stopping = false, startInProgress = false,
+            )
+        )
+        assertFalse(
+            VpnRestartPolicy.canRestart(
+                state = SessionState.RUNNING, profileId = "p1", requestedProfileId = "p1",
+                killSwitchActive = false, stopping = true, startInProgress = false,
+            )
+        )
+        assertFalse(
+            VpnRestartPolicy.canRestart(
+                state = SessionState.RUNNING, profileId = "p1", requestedProfileId = "p1",
+                killSwitchActive = false, stopping = false, startInProgress = true,
+            )
+        )
+
+        // Manual stop/revoke increments the generation; the pending restart must abort.
+        assertTrue(VpnRestartPolicy.stillOwnsRestart(7L, 7L, stopping = false, killSwitchActive = false))
+        assertFalse(VpnRestartPolicy.stillOwnsRestart(7L, 8L, stopping = false, killSwitchActive = false))
+        assertFalse(VpnRestartPolicy.stillOwnsRestart(7L, 7L, stopping = true, killSwitchActive = false))
+        assertFalse(VpnRestartPolicy.stillOwnsRestart(7L, 7L, stopping = false, killSwitchActive = true))
+
+        // Ambiguous/failed stop snapshots are never treated as safely stopped.
+        assertTrue(VpnRestartPolicy.stopIsClean(SessionState.IDLE))
+        for (state in listOf(SessionState.RUNNING, SessionState.STARTING, SessionState.STOPPING, SessionState.FAILED, null)) {
+            assertFalse("unclean stop state $state", VpnRestartPolicy.stopIsClean(state))
+        }
     }
 
     @Test

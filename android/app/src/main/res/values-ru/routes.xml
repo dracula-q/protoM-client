@@ -20,7 +20,6 @@
     <string name="routes_cidrs_empty">Сетей пока нет</string>
     <string name="routes_cidrs_invalid">Укажите корректный IP или CIDR, например 10.0.0.0/8 или 2001:db8::/32</string>
     <string name="routes_cidrs_duplicate">Такая сеть уже есть в списке</string>
-    <string name="routes_domains_apply_next">Изменения раздельного туннелирования применятся при следующем подключении.</string>
     <string name="routes_domains_summary">Домены: %1$d · сети: %2$d</string>
     <string name="routes_apps_details_toggle">О фильтре приложений</string>
     <!-- Routes/Profiles refactor: clearer routing, updates and profile list -->
@@ -42,17 +41,8 @@
     <string name="routes_lists_domains_section">Домены и сети (раздельный туннель)</string>
     <string name="routes_lists_sets_section">Готовые наборы правил</string>
     <string name="routes_domains_footer">Домены и сети · %1$s</string>
-    <string name="routes_catalog_title">Каталог готовых правил</string>
-    <string name="routes_catalog_caption">Обновляет только список шаблонов и групп. Данные наборов загружаются кнопкой «Обновить» у набора.</string>
-    <string name="routes_catalog_country">Страна</string>
-    <string name="routes_country_russia">Россия</string>
-    <string name="routes_country_iran">Иран</string>
-    <string name="routes_country_china">Китай</string>
-    <string name="routes_catalog_update">Обновить каталог</string>
-    <string name="routes_catalog_updating">Обновление каталога…</string>
     <string name="routes_catalog_results">Найдено в каталоге</string>
     <string name="routes_catalog_counts">Доменов: %1$d · сетей: %2$d</string>
-    <string name="routes_advanced">Дополнительно</string>
     <string name="routes_mirror_title">Зеркало загрузок</string>
     <string name="routes_mirror_caption">Используется при загрузке GeoIP, GeoSite и удалённых наборов по HTTPS.</string>
     <string name="ruleset_update_loading">Обновление…</string>

@@ -115,7 +115,6 @@ data class RoutesScreenCallbacks(
     val onSetRuleSetEnabled: (ruleSetId: String, enabled: Boolean) -> Unit = { _, _ -> },
     val onSetRuleSetMirror: (mirror: String) -> Unit = {},
     val onSearchRoutingCatalog: (query: String) -> Unit = {},
-    val onSyncThroneIndex: (country: String) -> Unit = {},
     val onMigrateLegacyAntiZapret: (target: String) -> Unit = {},
     val onOpenProfileSettings: (String) -> Unit = {},
     val onSaveSplitTunnel: (SplitTunnelUi) -> Unit,

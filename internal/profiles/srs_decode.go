@@ -15,6 +15,8 @@ const (
 	srsMagicHeader           = "SRS"
 	srsMinVersion            = 1
 	srsMaxVersion            = 4
+	srsDomainSetVerLegacy    = 0                // sing-box domain.Matcher.Write() emits 0 and its reader ignores the byte
+	srsDomainSetVerStandard  = 1                // alternate/fixture writer version accepted for compatibility
 	maxSRSDecompressedBytes  = 64 * 1024 * 1024 // 64 MiB decompression cap against zlib bombs
 	maxSRSTrieNodes          = 4 * 1024 * 1024
 	maxSRSDomainLen          = 260 // 253 DNS max + leading \r./\n. marker
@@ -422,7 +424,10 @@ func decodeSRSSuccinctDomainSet(rd *srsReader, extract bool) (domains []string, 
 	if err != nil {
 		return nil, nil, fmt.Errorf("%w: truncated SRS domain set version", ErrRuleSetInvalidPayload)
 	}
-	if ver != 1 {
+	// sing-box's domain.Matcher.Write() writes version 0 (its ReadMatcher ignores the byte),
+	// and MetaCubeX/SagerNet/Hiddify/RunetFreedom rule-sets currently ship version 0 while
+	// some legacy/test writers emit version 1. Keep rejecting any other version.
+	if ver != srsDomainSetVerLegacy && ver != srsDomainSetVerStandard {
 		return nil, nil, fmt.Errorf("%w: unsupported SRS domain set version %d", ErrRuleSetInvalidPayload, ver)
 	}
 
@@ -453,7 +458,13 @@ func decodeSRSSuccinctDomainSet(rd *srsReader, extract bool) (domains []string, 
 	}
 
 	labelsLen, err := rd.readUvarint()
-	if err != nil || labelsLen > maxSRSTrieNodes || labelsLen > uint64(rd.remaining()) {
+	if err != nil {
+		return nil, nil, fmt.Errorf("%w: corrupt SRS domain labels length", ErrRuleSetInvalidPayload)
+	}
+	if labelsLen > maxSRSTrieNodes {
+		return nil, nil, fmt.Errorf("%w: SRS domain labels length %d exceeds %d node cap", ErrRuleSetTooLarge, labelsLen, maxSRSTrieNodes)
+	}
+	if labelsLen > uint64(rd.remaining()) {
 		return nil, nil, fmt.Errorf("%w: corrupt SRS domain labels length", ErrRuleSetInvalidPayload)
 	}
 	labels, err := rd.readBytes(labelsLen)

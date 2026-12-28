@@ -62,7 +62,7 @@ sealed class VpnStartOutcome {
     data class Failed(val error: Throwable, val isBusy: Boolean) : VpnStartOutcome()
 }
 
-private class VpnStartCancelledException : RuntimeException("VPN stop requested")
+internal class VpnStartCancelledException : RuntimeException("VPN stop requested")
 
 /**
  * Serializes VPN start attempts BEFORE VpnService.Builder.establish() so

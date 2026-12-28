@@ -15,6 +15,10 @@ import (
 // encodeTestSuccinctSet builds a valid LOUDS succinct bitmap domain set matching
 // the exact binary wire layout decoded by decodeSRSSuccinctDomainSet.
 func encodeTestSuccinctSet(exactDomains, suffixes []string) []byte {
+	return encodeTestSuccinctSetVersion(1, exactDomains, suffixes)
+}
+
+func encodeTestSuccinctSetVersion(version byte, exactDomains, suffixes []string) []byte {
 	var keys []string
 	seen := make(map[string]bool)
 	reverseBytes := func(s string) string {
@@ -109,7 +113,7 @@ func encodeTestSuccinctSet(exactDomains, suffixes []string) []byte {
 	}
 
 	var out bytes.Buffer
-	out.WriteByte(1) // matcher version 1
+	out.WriteByte(version)
 	writeUvarint(&out, uint64(len(leaves)))
 	for _, w := range leaves {
 		var b [8]byte

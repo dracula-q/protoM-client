@@ -55,7 +55,7 @@
     <string name="toast_up_to_date">You have the latest version</string>
     <string name="toast_update_downloaded">Update downloaded and verified</string>
     <string name="toast_vpn_settings_unavailable">System VPN settings are not available on this device</string>
-    <string name="toast_split_tunnel_saved">Split tunneling saved · applies on next connect</string>
+    <string name="toast_split_tunnel_saved">Split tunneling saved</string>
 
     <!-- Common actions -->
     <string name="action_close">Close</string>
@@ -383,7 +383,6 @@
     <string name="profile_personal_rules">Personal rules</string>
     <string name="profile_open_editor">Edit profile</string>
     <string name="profile_open_routes_editor">Open routing rules</string>
-    <string name="profile_after_reconnect">Applies after reconnect</string>
     <string name="profile_switch_prompt">Switch to \"%1$s\" and reconnect the active VPN session?</string>
 
     <string name="servers_tab_library">Library</string>
@@ -458,6 +457,7 @@
     <string name="toast_profile_conflict">Profile was updated elsewhere; reloaded latest version</string>
     <string name="toast_theme_save_failed">Could not save theme</string>
     <string name="toast_ruleset_updated">Rule set updated</string>
+    <string name="toast_ruleset_too_large">Rule set is too large · existing rules kept</string>
     <string name="action_move_left">Move tab left</string>
     <string name="action_move_right">Move tab right</string>
 
@@ -465,7 +465,7 @@
     <string name="settings_theme">Theme</string>
     <string name="theme_dark">Dark</string>
     <string name="theme_light">Light</string>
-    <string name="settings_theme_caption">Applies immediately without reconnecting VPN.</string>
+    <string name="settings_theme_caption">Applies immediately.</string>
 
     <!-- F03 Routes & RuleSets -->
     <string name="routes_match_type_label">Match type</string>
@@ -492,6 +492,7 @@
     <string name="ruleset_remote_url_placeholder">https://example.com/rules.txt</string>
     <string name="ruleset_remote_check">Check HTTPS update</string>
     <string name="ruleset_remote_apply">Apply update</string>
+    <string name="ruleset_too_large_error">Rule set is too large for the safe built-in limit. Existing rules were kept.</string>
     <string name="ruleset_remote_preview">Preview: +%1$d added · -%2$d removed · %3$d total</string>
     <string name="ruleset_remote_meta">Source %1$s · %2$s</string>
     <string name="ruleset_duplicates_warning">Duplicate entries skipped: %1$d</string>
@@ -522,13 +523,13 @@
     <string name="apps_uninstalled_badge">uninstalled</string>
     <string name="apps_empty_include_warning">No apps selected: VPN will stay active for all apps except protoM until you pick at least one app.</string>
     <string name="apps_clear_selection">Clear selection</string>
+    <string name="apps_disabled_summary">App routing disabled</string>
 
     <!-- R1-R3 Decoupled Routing, Layers, Status, Conflicts, Throne Catalog & Updater -->
     <string name="toast_routing_reloaded_live">Routing policy active for new connections</string>
-    <string name="toast_routing_pending_reconnect">Saved · reconnect to apply</string>
-    <string name="toast_throne_index_updated">Updated route catalog (%1$s)</string>
+    <string name="toast_routing_pending_apply">Saved · pending apply</string>
     <string name="toast_ruleset_duplicated">Rule set copied for editing</string>
-    <string name="toast_mtu_saved">MTU saved · applies on next connect</string>
+    <string name="toast_mtu_saved">MTU saved</string>
     <string name="toast_mtu_invalid">MTU must be from 576 to 65535</string>
     <string name="toast_mtu_save_failed">Could not save MTU</string>
     <string name="routes_editing_profile_title">Edited profile</string>
@@ -550,10 +551,6 @@
     <string name="routes_eval_active_badge">Active VPN</string>
     <string name="routes_eval_insufficient_data">Insufficient data (ambiguous IP without domain context)</string>
     <string name="ruleset_search_placeholder">Search by name, country, zone, service, tag…</string>
-    <string name="ruleset_throne_index_title">Route profile index (Level 1)</string>
-    <string name="ruleset_throne_index_caption">Refresh country route indices independently from rule-set data files.</string>
-    <string name="ruleset_throne_syncing">Updating index…</string>
-    <string name="ruleset_catalog_title">Catalog &amp; GeoSite/GeoIP groups</string>
     <string name="ruleset_catalog_deps">Downloads: %1$s</string>
     <string name="ruleset_migration_antizapret">This legacy AntiZapret set still points to Re:filter. Keep it or switch explicitly:</string>
     <string name="ruleset_migrate_to_antizapret">Use AntiZapret</string>

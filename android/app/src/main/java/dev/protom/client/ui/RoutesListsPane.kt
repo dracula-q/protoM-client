@@ -23,7 +23,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -44,6 +43,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.protom.client.R
 import dev.protom.client.state.ClientUiState
+import dev.protom.client.state.Formatters
 import dev.protom.client.state.ProfileRuleSetLinkUi
 import dev.protom.client.state.RuleSetUi
 import java.util.Locale
@@ -51,8 +51,8 @@ import java.util.Locale
 /**
  * Combined "Domains & sets" tab:
  *  - split-tunnel domains / CIDR lists with a sticky Save footer and preserved drafts;
- *  - selected-profile ready templates, catalog update, rule-set checkboxes and data updates;
- *  - update catalog (index) and rule-set data downloads are clearly separate actions.
+ *  - selected-profile ready templates/layers, rule-set checkboxes and per-set data updates;
+ *  - download mirror source selection and searchable catalog entries applying real sets.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -91,12 +91,10 @@ internal fun RoutesListsPane(
     val isRussian = RouteRuleEditorLogic.isRussianLocale(uiState.settings.language)
     val presets = uiState.routingPresets.ifEmpty { RouteRuleEditorLogic.DEFAULT_ROUTING_PRESETS }
     var presetMatchesOnly by remember { mutableStateOf(false) }
-    var selectedCountryIdx by remember { mutableIntStateOf(0) }
-    var showAdvanced by remember { mutableStateOf(false) }
     var catalogSearch by remember { mutableStateOf(uiState.routingCatalogQuery) }
     var expandedSetIds by remember { mutableStateOf(setOf<String>()) }
     var domainsExpanded by remember { mutableStateOf(false) }
-    var catalogExpanded by remember { mutableStateOf(false) }
+    var templatesExpanded by remember { mutableStateOf(false) }
     var searchExpanded by remember { mutableStateOf(uiState.routingCatalogQuery.isNotBlank()) }
     val editingSetId = setEditDraft.editingSetId
     val editLines = setEditDraft.lines
@@ -112,12 +110,6 @@ internal fun RoutesListsPane(
         }
     }
 
-    val countries = listOf("Russia", "Iran", "China")
-    val countryLabels = listOf(
-        stringResource(R.string.routes_country_russia),
-        stringResource(R.string.routes_country_iran),
-        stringResource(R.string.routes_country_china),
-    )
     val mirrors = listOf("direct", "jsdelivr_fastly", "jsdelivr_cf")
     val mirrorLabels = listOf(
         stringResource(R.string.ruleset_mirror_github),
@@ -352,7 +344,8 @@ internal fun RoutesListsPane(
                     expanded = expanded,
                     isEditing = isEditing,
                     isRussian = isRussian,
-                    loading = uiState.ruleSetRemoteLoading,
+                    loading = rs.id in uiState.ruleSetUpdatingIds,
+                    previewing = rs.id in uiState.ruleSetPreviewLoadingIds,
                     remotePreview = uiState.ruleSetRemotePreview?.takeIf { it.ruleSetId == rs.id },
                     editLines = editLines,
                     editRemoteUrl = editRemoteUrl,
@@ -484,7 +477,7 @@ internal fun RoutesListsPane(
                 }
             }
 
-            item(key = "catalog-section") {
+            item(key = "templates-section") {
                 PmPanelCard(padding = PmSpace.s4) {
                     Row(
                         modifier = Modifier
@@ -494,14 +487,14 @@ internal fun RoutesListsPane(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
                                 role = Role.Button,
-                                onClick = { catalogExpanded = !catalogExpanded },
+                                onClick = { templatesExpanded = !templatesExpanded },
                             )
-                            .testTag("routes_catalog_section_toggle"),
+                            .testTag("routes_templates_section_toggle"),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = stringResource(R.string.routes_catalog_title),
+                                text = stringResource(R.string.routes_quick_templates_title),
                                 style = PmType.SectionSmall,
                             )
                             if (catalogSummary.isNotBlank()) {
@@ -516,175 +509,129 @@ internal fun RoutesListsPane(
                         }
                         Spacer(modifier = Modifier.width(PmSpace.s2))
                         PmIcon(
-                            resId = if (catalogExpanded) R.drawable.ic_pm_down else R.drawable.ic_pm_right,
+                            resId = if (templatesExpanded) R.drawable.ic_pm_down else R.drawable.ic_pm_right,
                             contentDescription = null,
                             tint = PmColor.AccentBase,
                             size = 18.dp,
                         )
                     }
 
-                    if (catalogExpanded) {
+                    if (templatesExpanded && selectedProfile != null) {
                         Spacer(modifier = Modifier.height(PmSpace.s3))
                         PmHairlineDivider()
                         Spacer(modifier = Modifier.height(PmSpace.s3))
                         Text(
-                            text = stringResource(R.string.routes_catalog_caption),
+                            text = activePreset?.localizedDescription(isRussian)
+                                ?: stringResource(R.string.routes_quick_templates_caption),
                             style = PmType.CaptionSmall,
                         )
-                        Spacer(modifier = Modifier.height(PmSpace.s3))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(PmSpace.s3),
-                        ) {
-                            Text(
-                                text = stringResource(R.string.routes_catalog_country),
-                                style = PmType.Caption,
-                            )
-                            PmCompactDropdown(
-                                selectedText = countryLabels[selectedCountryIdx],
-                                options = countryLabels,
-                                onSelect = { idx -> selectedCountryIdx = idx },
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(PmSpace.s3))
-                        PmPrimaryButton(
-                            label = if (uiState.throneIndexSyncing) {
-                                stringResource(R.string.routes_catalog_updating)
-                            } else {
-                                stringResource(R.string.routes_catalog_update)
-                            },
-                            enabled = !uiState.throneIndexSyncing,
-                            fillWidth = true,
-                            modifier = Modifier.testTag("routes_catalog_update_button"),
-                            onClick = { callbacks.onSyncThroneIndex(countries[selectedCountryIdx]) },
+                        Spacer(modifier = Modifier.height(PmSpace.s2))
+                        PmToggleRow(
+                            title = stringResource(R.string.routes_quick_templates_matches_only),
+                            checked = presetMatchesOnly,
+                            onCheckedChange = { presetMatchesOnly = it },
                         )
                         Spacer(modifier = Modifier.height(PmSpace.s2))
-                        PmGhostButton(
-                            label = stringResource(R.string.routes_advanced),
-                            active = showAdvanced,
-                            onClick = { showAdvanced = !showAdvanced },
-                        )
-                        if (showAdvanced) {
-                            Spacer(modifier = Modifier.height(PmSpace.s3))
-                            PmHairlineDivider()
-                            Spacer(modifier = Modifier.height(PmSpace.s3))
-                            Text(
-                                text = stringResource(R.string.routes_mirror_title),
-                                style = PmType.SectionSmall,
-                            )
-                            Spacer(modifier = Modifier.height(PmSpace.s1))
-                            Text(
-                                text = stringResource(R.string.routes_mirror_caption),
-                                style = PmType.CaptionSmall,
-                            )
-                            Spacer(modifier = Modifier.height(PmSpace.s3))
-                            PmSegmentedTrack(
-                                options = mirrorLabels,
-                                selectedIndex = selectedMirrorIdx,
-                                onSelect = { idx -> callbacks.onSetRuleSetMirror(mirrors[idx]) },
-                            )
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(PmSpace.s2),
+                            verticalArrangement = Arrangement.spacedBy(PmSpace.s2),
+                        ) {
+                            presets.forEach { preset ->
+                                val isActive = detail?.activePresetId == preset.id ||
+                                    detail?.routingLayers?.any { it.presetId == preset.id && it.enabled } == true
+                                PmSelectableChip(
+                                    label = preset.localizedName(isRussian),
+                                    selected = isActive,
+                                    onClick = {
+                                        callbacks.onApplyRoutingLayer(
+                                            selectedProfile.id,
+                                            preset.id,
+                                            presetMatchesOnly,
+                                            "",
+                                        )
+                                    },
+                                )
+                            }
                         }
-
-                        if (selectedProfile != null) {
-                            Spacer(modifier = Modifier.height(PmSpace.s4))
-                            PmHairlineDivider()
-                            Spacer(modifier = Modifier.height(PmSpace.s3))
+                        Spacer(modifier = Modifier.height(PmSpace.s4))
+                        PmHairlineDivider()
+                        Spacer(modifier = Modifier.height(PmSpace.s3))
+                        Text(
+                            text = stringResource(R.string.routes_ready_layers_title),
+                            style = PmType.SectionSmall,
+                        )
+                        Spacer(modifier = Modifier.height(PmSpace.s2))
+                        if (layers.isEmpty()) {
                             Text(
-                                text = stringResource(R.string.routes_quick_templates_title),
-                                style = PmType.SectionSmall,
-                            )
-                            Spacer(modifier = Modifier.height(PmSpace.s1))
-                            Text(
-                                text = activePreset?.localizedDescription(isRussian)
-                                    ?: stringResource(R.string.routes_quick_templates_caption),
+                                text = stringResource(R.string.routes_ready_empty),
                                 style = PmType.CaptionSmall,
                             )
-                            Spacer(modifier = Modifier.height(PmSpace.s2))
-                            PmToggleRow(
-                                title = stringResource(R.string.routes_quick_templates_matches_only),
-                                checked = presetMatchesOnly,
-                                onCheckedChange = { presetMatchesOnly = it },
-                            )
-                            Spacer(modifier = Modifier.height(PmSpace.s2))
-                            FlowRow(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(PmSpace.s2),
-                                verticalArrangement = Arrangement.spacedBy(PmSpace.s2),
-                            ) {
-                                presets.forEach { preset ->
-                                    val isActive = detail?.activePresetId == preset.id ||
-                                        detail?.routingLayers?.any { it.presetId == preset.id && it.enabled } == true
-                                    PmSelectableChip(
-                                        label = preset.localizedName(isRussian),
-                                        selected = isActive,
-                                        onClick = {
-                                            callbacks.onApplyRoutingLayer(
-                                                selectedProfile.id,
-                                                preset.id,
-                                                presetMatchesOnly,
-                                                "",
+                        } else {
+                            layers.forEachIndexed { idx, layer ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = PmSpace.s2),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = layer.name.ifBlank { layer.presetId.ifBlank { layer.id } },
+                                            style = PmType.Body,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        val layerMeta = if (layer.catchAllMode == "override" && layer.defaultRouteAction.isNotBlank()) {
+                                            stringResource(
+                                                R.string.routes_ready_catchall_override,
+                                                routeActionLabel(layer.defaultRouteAction),
                                             )
+                                        } else {
+                                            stringResource(R.string.routes_ready_matches_only)
+                                        }
+                                        Text(text = layerMeta, style = PmType.CaptionSmall)
+                                    }
+                                    PmToggle(
+                                        checked = layer.enabled,
+                                        onCheckedChange = { next ->
+                                            callbacks.onToggleRoutingLayer(selectedProfile.id, layer.id, next)
                                         },
                                     )
+                                    PmIconButton(
+                                        iconRes = R.drawable.ic_pm_delete,
+                                        contentDescription = stringResource(R.string.action_remove),
+                                        tint = PmColor.LevelError,
+                                        onClick = { callbacks.onRemoveRoutingLayer(selectedProfile.id, layer.id) },
+                                    )
                                 }
-                            }
-                            Spacer(modifier = Modifier.height(PmSpace.s4))
-                            PmHairlineDivider()
-                            Spacer(modifier = Modifier.height(PmSpace.s3))
-                            Text(
-                                text = stringResource(R.string.routes_ready_layers_title),
-                                style = PmType.SectionSmall,
-                            )
-                            Spacer(modifier = Modifier.height(PmSpace.s2))
-                            if (layers.isEmpty()) {
-                                Text(
-                                    text = stringResource(R.string.routes_ready_empty),
-                                    style = PmType.CaptionSmall,
-                                )
-                            } else {
-                                layers.forEachIndexed { idx, layer ->
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(vertical = PmSpace.s2),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = layer.name.ifBlank { layer.presetId.ifBlank { layer.id } },
-                                                style = PmType.Body,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                            val layerMeta = if (layer.catchAllMode == "override" && layer.defaultRouteAction.isNotBlank()) {
-                                                stringResource(
-                                                    R.string.routes_ready_catchall_override,
-                                                    routeActionLabel(layer.defaultRouteAction),
-                                                )
-                                            } else {
-                                                stringResource(R.string.routes_ready_matches_only)
-                                            }
-                                            Text(text = layerMeta, style = PmType.CaptionSmall)
-                                        }
-                                        PmToggle(
-                                            checked = layer.enabled,
-                                            onCheckedChange = { next ->
-                                                callbacks.onToggleRoutingLayer(selectedProfile.id, layer.id, next)
-                                            },
-                                        )
-                                        PmIconButton(
-                                            iconRes = R.drawable.ic_pm_delete,
-                                            contentDescription = stringResource(R.string.action_remove),
-                                            tint = PmColor.LevelError,
-                                            onClick = { callbacks.onRemoveRoutingLayer(selectedProfile.id, layer.id) },
-                                        )
-                                    }
-                                    if (idx < layers.lastIndex) PmHairlineDivider(color = PmColor.LineSubtle)
-                                }
+                                if (idx < layers.lastIndex) PmHairlineDivider(color = PmColor.LineSubtle)
                             }
                         }
                     }
+                }
+            }
+
+            item(key = "sources-section") {
+                PmPanelCard(
+                    modifier = Modifier.testTag("routes_sources_section"),
+                    padding = PmSpace.s4,
+                ) {
+                    Text(
+                        text = stringResource(R.string.routes_mirror_title),
+                        style = PmType.SectionSmall,
+                    )
+                    Spacer(modifier = Modifier.height(PmSpace.s1))
+                    Text(
+                        text = stringResource(R.string.routes_mirror_caption),
+                        style = PmType.CaptionSmall,
+                    )
+                    Spacer(modifier = Modifier.height(PmSpace.s3))
+                    PmSegmentedTrack(
+                        options = mirrorLabels,
+                        selectedIndex = selectedMirrorIdx,
+                        onSelect = { idx -> callbacks.onSetRuleSetMirror(mirrors[idx]) },
+                    )
                 }
             }
         }
@@ -822,6 +769,7 @@ private fun RuleSetCard(
     isEditing: Boolean,
     isRussian: Boolean,
     loading: Boolean,
+    previewing: Boolean,
     remotePreview: dev.protom.client.state.RemoteRuleSetPreviewUi?,
     editLines: String,
     editRemoteUrl: String,
@@ -901,18 +849,14 @@ private fun RuleSetCard(
         if (rs.lastError.isNotBlank()) {
             Spacer(modifier = Modifier.height(PmSpace.s2))
             Text(
-                text = UiFormat.redactUrls(rs.lastError),
+                text = if (Formatters.isRuleSetTooLarge(rs.lastError)) {
+                    stringResource(R.string.ruleset_too_large_error)
+                } else {
+                    UiFormat.redactUrls(rs.lastError)
+                },
                 style = PmType.CaptionSmall.copy(color = PmColor.LevelError),
             )
         }
-        if (loading && hasRemoteSource) {
-            Spacer(modifier = Modifier.height(PmSpace.s2))
-            Text(
-                text = stringResource(R.string.ruleset_update_loading),
-                style = PmType.CaptionSmall.copy(color = PmColor.AccentBase),
-            )
-        }
-
         if (rs.migrationHint == "legacy_antizapret_refilter") {
             Spacer(modifier = Modifier.height(PmSpace.s2))
             PmPanelCard(backgroundColor = PmColor.SurfaceS2, borderColor = PmColor.LevelWarn, padding = PmSpace.s3) {
@@ -1085,7 +1029,7 @@ private fun RuleSetCard(
                 Spacer(modifier = Modifier.height(PmSpace.s2))
                 PmSecondaryButton(
                     label = stringResource(R.string.ruleset_remote_check),
-                    enabled = !loading && (
+                    enabled = !loading && !previewing && (
                         (editRemoteUrl.trim().lowercase(Locale.ROOT).startsWith("https://") &&
                             !editRemoteUrl.contains("[REDACTED]")) ||
                             (editRemoteUrl.isBlank() && hasRemoteSource)
@@ -1111,7 +1055,7 @@ private fun RuleSetCard(
                         Spacer(modifier = Modifier.height(PmSpace.s2))
                         PmPrimaryButton(
                             label = stringResource(R.string.ruleset_remote_apply),
-                            enabled = !loading,
+                            enabled = !loading && !previewing,
                             onClick = {
                                 val cleanUrl = editRemoteUrl.trim().takeUnless { it.contains("[REDACTED]") }.orEmpty()
                                 onApplyPreview(cleanUrl)
@@ -1120,7 +1064,11 @@ private fun RuleSetCard(
                         )
                     } else if (remotePreview.error.isNotEmpty()) {
                         Text(
-                            text = UiFormat.redactUrls(remotePreview.error),
+                            text = if (Formatters.isRuleSetTooLarge(remotePreview.error)) {
+                                stringResource(R.string.ruleset_too_large_error)
+                            } else {
+                                UiFormat.redactUrls(remotePreview.error)
+                            },
                             style = PmType.Caption.copy(color = PmColor.LevelError),
                         )
                     }

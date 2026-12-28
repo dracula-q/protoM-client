@@ -12,12 +12,12 @@ import (
 	"strings"
 	"time"
 
-	config "github.com/dracula-q/protoM/apis/profile"
 	"github.com/dracula-q/protoM-client/core"
 	"github.com/dracula-q/protoM-client/internal/logbuf"
 	"github.com/dracula-q/protoM-client/internal/profiles"
 	"github.com/dracula-q/protoM-client/internal/profiles/routingcompile"
 	"github.com/dracula-q/protoM-client/internal/settings"
+	config "github.com/dracula-q/protoM/apis/profile"
 )
 
 // --- Live Connections ---
@@ -310,25 +310,25 @@ type mobileProfileDetail struct {
 // mobileProfileDetailPatch distinguishes omitted fields (nil) from explicit false/0/empty slice
 // so partial saves NEVER reset untouched profile settings, rules, or secrets (F02).
 type mobileProfileDetailPatch struct {
-	ID                  string                         `json:"id"`
-	ExpectedRevision    uint64                         `json:"expected_revision,omitempty"`
-	Revision            uint64                         `json:"revision,omitempty"`
-	Name                *string                        `json:"name,omitempty"`
-	SubscriptionID      *string                        `json:"subscription_id,omitempty"`
-	ServerIDs           *[]string                      `json:"server_ids,omitempty"`
-	ServerNames         *[]string                      `json:"server_names,omitempty"`
-	BalanceMode         *string                        `json:"balance_mode,omitempty"`
-	ActiveCount         *int                           `json:"active_count,omitempty"`
-	Failover            *bool                          `json:"failover,omitempty"`
-	RuleSetIDs          *[]string                      `json:"rule_set_ids,omitempty"`
-	RuleSetLinks        *[]profiles.ProfileRuleSetLink `json:"rule_set_links,omitempty"`
-	RoutingLayers       *[]profiles.RoutingLayer       `json:"routing_layers,omitempty"`
-	CatchAllSource      *string                        `json:"catch_all_source,omitempty"`
+	ID                     string                         `json:"id"`
+	ExpectedRevision       uint64                         `json:"expected_revision,omitempty"`
+	Revision               uint64                         `json:"revision,omitempty"`
+	Name                   *string                        `json:"name,omitempty"`
+	SubscriptionID         *string                        `json:"subscription_id,omitempty"`
+	ServerIDs              *[]string                      `json:"server_ids,omitempty"`
+	ServerNames            *[]string                      `json:"server_names,omitempty"`
+	BalanceMode            *string                        `json:"balance_mode,omitempty"`
+	ActiveCount            *int                           `json:"active_count,omitempty"`
+	Failover               *bool                          `json:"failover,omitempty"`
+	RuleSetIDs             *[]string                      `json:"rule_set_ids,omitempty"`
+	RuleSetLinks           *[]profiles.ProfileRuleSetLink `json:"rule_set_links,omitempty"`
+	RoutingLayers          *[]profiles.RoutingLayer       `json:"routing_layers,omitempty"`
+	CatchAllSource         *string                        `json:"catch_all_source,omitempty"`
 	DefaultRouteAction     *string                        `json:"default_route_action,omitempty"`
 	DefaultRouteServerID   *string                        `json:"default_route_server_id,omitempty"`
 	DefaultRouteServerName *string                        `json:"default_route_server_name,omitempty"`
-	Routing             *mobileRoutingConfig           `json:"routing,omitempty"`
-	AllowExternalListen *bool                          `json:"allow_external_listen,omitempty"`
+	Routing                *mobileRoutingConfig           `json:"routing,omitempty"`
+	AllowExternalListen    *bool                          `json:"allow_external_listen,omitempty"`
 }
 
 type mobileProfileSaveResult struct {
@@ -1122,20 +1122,36 @@ func (c *Controller) SaveRuleSetJSON(ruleSetJSON string) string {
 	sourceLicense := strings.TrimSpace(profiles.SanitizeText(req.SourceLicense))
 
 	var (
-		builtIn       bool
-		templateKey   string
-		coverageNote  string
-		lastFetchedAt time.Time
-		existingSrc   string
+		builtIn          bool
+		templateKey      string
+		coverageNote     string
+		lastFetchedAt    time.Time
+		existingSrc      string
+		globallyDisabled bool
+		localEdited      bool
+		country          string
+		tags             []string
+		migrationHint    string
+		lastBytes        int
+		sourceParts      []profiles.RuleSetSourcePart
+		existingFound    bool
 	)
 	if cleanID != "" {
 		if existing, err := ps.GetRuleSet(cleanID); err == nil {
+			existingFound = true
 			enabled = existing.Enabled
 			builtIn = existing.BuiltIn
 			templateKey = existing.TemplateKey
 			coverageNote = existing.CoverageNote
 			lastFetchedAt = existing.LastFetchedAt
 			existingSrc = existing.Source
+			globallyDisabled = existing.GloballyDisabled
+			localEdited = existing.LocalEdited
+			country = existing.Country
+			tags = slices.Clone(existing.Tags)
+			migrationHint = existing.MigrationHint
+			lastBytes = existing.LastBytes
+			sourceParts = slices.Clone(existing.SourceParts)
 			if defaultAction == "" {
 				defaultAction = existing.DefaultAction
 			}
@@ -1155,9 +1171,16 @@ func (c *Controller) SaveRuleSetJSON(ruleSetJSON string) string {
 					remoteURLs = slices.Clone(existing.RemoteURLs)
 				}
 			}
+			if existing.RemoteURL != remoteURL || !slices.Equal(existing.RemoteURLs, remoteURLs) {
+				// Caller changed the source URL(s), so stale multi-part definitions no longer apply.
+				sourceParts = nil
+			}
 		}
 	}
-	if req.Enabled != nil {
+	// Selection flags are owned by the explicit toggle path. An older editor payload
+	// may still carry a stale Enabled value; never let saving it re-enable or disable
+	// an existing RuleSet (new RuleSets may still specify their initial flag).
+	if req.Enabled != nil && !existingFound {
 		enabled = *req.Enabled
 	}
 
@@ -1169,24 +1192,31 @@ func (c *Controller) SaveRuleSetJSON(ruleSetJSON string) string {
 		source = profiles.RuleSetSourceRemote
 	}
 	saved, err := ps.UpsertRuleSet(profiles.RuleSet{
-		ID:            cleanID,
-		Name:          strings.TrimSpace(profiles.SanitizeText(req.Name)),
-		Description:   strings.TrimSpace(profiles.SanitizeText(req.Description)),
-		Source:        source,
-		BuiltIn:       builtIn,
-		TemplateKey:   templateKey,
-		CoverageNote:  coverageNote,
-		Enabled:       enabled,
-		DefaultAction: defaultAction,
-		Domains:       slices.Clone(req.Domains),
-		Suffixes:      slices.Clone(req.DomainSuffixes),
-		Keywords:      slices.Clone(req.DomainKeywords),
-		CIDRs:         slices.Clone(req.CIDRs),
-		RemoteURL:     remoteURL,
-		RemoteURLs:    remoteURLs,
-		SourceVersion: sourceVersion,
-		SourceLicense: sourceLicense,
-		LastFetchedAt: lastFetchedAt,
+		ID:               cleanID,
+		Name:             strings.TrimSpace(profiles.SanitizeText(req.Name)),
+		Description:      strings.TrimSpace(profiles.SanitizeText(req.Description)),
+		Source:           source,
+		BuiltIn:          builtIn,
+		TemplateKey:      templateKey,
+		CoverageNote:     coverageNote,
+		Enabled:          enabled,
+		GloballyDisabled: globallyDisabled,
+		LocalEdited:      localEdited,
+		DefaultAction:    defaultAction,
+		Country:          country,
+		Tags:             tags,
+		MigrationHint:    migrationHint,
+		LastBytes:        lastBytes,
+		Domains:          slices.Clone(req.Domains),
+		Suffixes:         slices.Clone(req.DomainSuffixes),
+		Keywords:         slices.Clone(req.DomainKeywords),
+		CIDRs:            slices.Clone(req.CIDRs),
+		RemoteURL:        remoteURL,
+		RemoteURLs:       remoteURLs,
+		SourceParts:      sourceParts,
+		SourceVersion:    sourceVersion,
+		SourceLicense:    sourceLicense,
+		LastFetchedAt:    lastFetchedAt,
 	})
 	if err != nil {
 		return mustMarshalJSON(mobileRuleSetOpResult{OK: false, Error: profiles.RedactError(err)})
@@ -1348,16 +1378,10 @@ func (c *Controller) ApplyRemoteRuleSetUpdateJSON(ruleSetID, remoteURL string) s
 // RuleSet without touching its last known-good entries. Used for custom-URL
 // update failures that do not flow through Store.UpdateRemoteRuleSetWithOptions.
 func recordRemoteRuleSetFailure(ps *profiles.Store, ruleSetID, sanitizedErr string) {
-	id := strings.TrimSpace(ruleSetID)
-	if ps == nil || id == "" {
+	if ps == nil {
 		return
 	}
-	existing, err := ps.GetRuleSet(id)
-	if err != nil {
-		return
-	}
-	existing.LastError = profiles.SanitizeText(strings.TrimSpace(sanitizedErr))
-	_, _ = ps.UpsertRuleSet(existing)
+	_ = ps.RecordRuleSetFetchError(strings.TrimSpace(ruleSetID), sanitizedErr)
 }
 
 // SetProfileRoutingJSON atomically updates ONLY the ordered routing rules for profileID,

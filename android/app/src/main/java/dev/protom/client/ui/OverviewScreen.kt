@@ -12,6 +12,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -24,6 +25,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -43,6 +45,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -52,6 +56,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.dp
 import dev.protom.client.R
 import dev.protom.client.state.BannerAction
@@ -66,6 +71,7 @@ import dev.protom.client.state.ProfileMetaUi
 import dev.protom.client.state.ServerHealth
 import dev.protom.client.state.SessionState
 import java.util.Locale
+import kotlin.math.roundToInt
 
 data class OverviewCallbacks(
     val onConnectClick: () -> Unit,
@@ -381,8 +387,13 @@ private fun OverviewHeroHeader(
             Spacer(modifier = Modifier.height(PmSpace.s4))
 
             // Profile name + chevron selector (click = list, long-press = quick detail card).
-            Box(modifier = Modifier.fillMaxWidth()) {
-                Row(
+            // The popup is anchored to the actual name bounds and centered under it,
+            // while remaining inside the window margins on narrow screens.
+            var profileAnchorRect by remember { mutableStateOf<IntRect?>(null) }
+            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                val availableWidth = maxWidth
+                val maxMenuWidth = (availableWidth - PmSpace.s4 * 2).coerceAtLeast(120.dp)
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .defaultMinSize(minHeight = PmSize.TouchTargetMin)
@@ -399,39 +410,56 @@ private fun OverviewHeroHeader(
                             },
                             onLongClick = onLongPressProfile,
                         ),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically,
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Text(
-                        text = displayedProfile?.name ?: stringResource(R.string.hero_no_profile),
-                        style = PmType.ProfileName.copy(
-                            color = if (displayedProfile != null) PmColor.TextPrimary else PmColor.TextDisabled,
-                        ),
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
-                    Spacer(modifier = Modifier.width(PmSpace.s3))
-                    PmIcon(
-                        resId = R.drawable.ic_pm_down,
-                        contentDescription = stringResource(R.string.a11y_select_profile),
-                        tint = PmColor.AccentBase,
-                        size = 22.dp,
-                        modifier = Modifier.rotate(profileChevronDeg),
-                    )
+                    Row(
+                        modifier = Modifier.widthIn(max = availableWidth),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = displayedProfile?.name ?: stringResource(R.string.hero_no_profile),
+                            style = PmType.ProfileName.copy(
+                                color = if (displayedProfile != null) PmColor.TextPrimary else PmColor.TextDisabled,
+                            ),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier
+                                .weight(1f, fill = false)
+                                .onGloballyPositioned { coordinates ->
+                                    val pos = coordinates.positionInWindow()
+                                    val size = coordinates.size
+                                    profileAnchorRect = IntRect(
+                                        left = pos.x.roundToInt(),
+                                        top = pos.y.roundToInt(),
+                                        right = (pos.x + size.width).roundToInt(),
+                                        bottom = (pos.y + size.height).roundToInt(),
+                                    )
+                                },
+                        )
+                        Spacer(modifier = Modifier.width(PmSpace.s3))
+                        PmIcon(
+                            resId = R.drawable.ic_pm_down,
+                            contentDescription = stringResource(R.string.a11y_select_profile),
+                            tint = PmColor.AccentBase,
+                            size = 22.dp,
+                            modifier = Modifier.rotate(profileChevronDeg),
+                        )
+                    }
                 }
 
-                DropdownMenu(
+                PmAnchoredPopupMenu(
                     expanded = profileMenuExpanded,
                     onDismissRequest = { profileMenuExpanded = false },
-                    containerColor = PmColor.SurfacePopover,
-                    shape = RoundedCornerShape(PmRadius.Md),
+                    anchorRect = profileAnchorRect,
+                    maxWidth = maxMenuWidth,
                 ) {
                     uiState.profiles.forEach { p ->
                         val isRunningThis = uiState.isSessionActive && snap.profileId == p.id
                         val isSelected = p.id == uiState.activeProfileId
                         DropdownMenuItem(
+                            modifier = Modifier.fillMaxWidth(),
                             text = {
                                 Column {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -440,8 +468,9 @@ private fun OverviewHeroHeader(
                                             style = PmType.Body.copy(
                                                 color = if (isRunningThis || isSelected) PmColor.AccentBase else PmColor.TextPrimary,
                                             ),
-                                            maxLines = 1,
+                                            maxLines = 2,
                                             overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false),
                                         )
                                         if (isRunningThis) {
                                             Spacer(modifier = Modifier.width(PmSpace.s2))
@@ -455,6 +484,7 @@ private fun OverviewHeroHeader(
                                         text = "${serversLabel(p.serverCount)} · ${p.balanceMode}",
                                         style = PmType.CaptionSmall,
                                         maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
                                 }
                             },
