@@ -19,9 +19,10 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	config "github.com/dracula-q/protoM/apis/profile"
 	"github.com/dracula-q/protoM-client/core"
 	"github.com/dracula-q/protoM-client/internal/platform"
+	"github.com/dracula-q/protoM-client/internal/settings"
+	config "github.com/dracula-q/protoM/apis/profile"
 )
 
 type mockGUIHelperServer struct {
@@ -341,15 +342,31 @@ func TestGUIHelperTunDataPathPacketIOAndSessionLifecycle(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		const wantMTU = 1280
+		if _, err := lb.UpdateSettings(func(s *settings.Settings) error {
+			s.DesktopTunMTU = wantMTU
+			return nil
+		}); err != nil {
+			t.Fatalf("UpdateSettings MTU: %v", err)
+		}
 		if _, err := lb.StartSession(context.Background(), ps.ID, core.ModeTUN); err != nil {
 			t.Fatalf("StartSession TUN via helper: %v", err)
 		}
 
 		hst.mu.Lock()
 		activeDuring := hst.active
+		activeDev := hst.dev
+		lastParams := hst.lastUpParams
 		hst.mu.Unlock()
 		if !activeDuring {
 			t.Fatalf("expected helper TUN to be active during LiveBackend TUN session")
+		}
+		devMTU := 0
+		if activeDev != nil {
+			devMTU = activeDev.MTU()
+		}
+		if lastParams.MTU != wantMTU || devMTU != wantMTU {
+			t.Fatalf("helper tun.up MTU = %d, device MTU = %d, want %d", lastParams.MTU, devMTU, wantMTU)
 		}
 		if snap := lb.Snapshot(); snap.State != core.StateRunning || snap.Mode != core.ModeTUN {
 			t.Fatalf("unexpected snapshot: %+v", snap)

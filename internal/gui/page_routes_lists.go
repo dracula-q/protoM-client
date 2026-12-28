@@ -412,14 +412,13 @@ func (u *UI) layoutRoutesListsTab(gtx layout.Context, snap core.Snapshot, bp win
 
 	sets := u.backendListRuleSets()
 
-	// Keep selectedSetBase synced if stored set changed externally.
+	// Keep only the persisted global enable flag in sync. Source/download
+	// metadata in selectedSetBase may have been updated by an applied remote
+	// preview and must survive until the user saves or cancels the draft.
 	if !r.creatingSet && r.selectedSetID != "" {
 		for _, rs := range sets {
 			if rs.ID == r.selectedSetID {
 				r.selectedSetBase.Enabled = rs.Enabled
-				r.selectedSetBase.RemoteURLs = slices.Clone(rs.RemoteURLs)
-				r.selectedSetBase.LastFetchedAt = rs.LastFetchedAt
-				r.selectedSetBase.CoverageNote = rs.CoverageNote
 				break
 			}
 		}
@@ -558,37 +557,58 @@ func (u *UI) layoutRoutesListsTab(gtx layout.Context, snap core.Snapshot, bp win
 			r.setErr = fmt.Sprintf("%s %d: %s", u.t("import.line"), errs[0].Line, profiles.SanitizeText(errs[0].Message))
 			return
 		}
-		base := r.selectedSetBase
-		if base.Source == "" {
-			base.Source = profiles.RuleSetSourceManual
-		}
-		if base.DefaultAction == "" {
-			base.DefaultAction = profiles.RouteActionDirect
-		}
-		enabled := base.Enabled
+		// Start from the complete draft base so metadata not exposed in the
+		// editor (SourceParts, Tags, Country, GloballyDisabled, LocalEdited,
+		// MigrationHint, LastBytes, LastError, etc.) is never dropped on save.
+		base := r.selectedSetBase.Clone()
+		rs := base
 		if r.creatingSet {
-			enabled = true
+			rs.ID = ""
+			rs.Name = ""
+			rs.Description = ""
+			rs.CoverageNote = ""
+			rs.Source = profiles.RuleSetSourceManual
+			rs.TemplateKey = ""
+			rs.BuiltIn = false
+			rs.GloballyDisabled = false
+			rs.LocalEdited = false
+			rs.Enabled = true
+			rs.DefaultAction = profiles.RouteActionDirect
+			rs.Country = ""
+			rs.Tags = nil
+			rs.MigrationHint = ""
+			rs.RemoteURL = ""
+			rs.RemoteURLs = nil
+			rs.SourceParts = nil
+			rs.SourceVersion = ""
+			rs.SourceLicense = ""
+			rs.LastFetchedAt = time.Time{}
+			rs.LastBytes = 0
+			rs.LastError = ""
 		}
-		rs := profiles.RuleSet{
-			ID:            r.selectedSetID,
-			Name:          name,
-			Description:   base.Description,
-			CoverageNote:  base.CoverageNote,
-			Source:        base.Source,
-			TemplateKey:   base.TemplateKey,
-			RemoteURL:     strings.TrimSpace(r.setRemoteURLEd.Text()),
-			RemoteURLs:    slices.Clone(base.RemoteURLs),
-			SourceVersion: base.SourceVersion,
-			SourceLicense: base.SourceLicense,
-			LastFetchedAt: base.LastFetchedAt,
-			BuiltIn:       base.BuiltIn,
-			Enabled:       enabled,
-			DefaultAction: base.DefaultAction,
-			Domains:       entries.Domains,
-			Suffixes:      entries.Suffixes,
-			Keywords:      entries.Keywords,
-			CIDRs:         entries.CIDRs,
+		if rs.Source == "" {
+			rs.Source = profiles.RuleSetSourceManual
 		}
+		if rs.DefaultAction == "" {
+			rs.DefaultAction = profiles.RouteActionDirect
+		}
+		rs.ID = r.selectedSetID
+		rs.Name = name
+		remoteURL := strings.TrimSpace(r.setRemoteURLEd.Text())
+		// Keep the stored URL(s) when the field is cleared, matching the
+		// historical behavior; when the user enters a new URL, drop obsolete
+		// multi-part overrides that belonged to the previous source.
+		if remoteURL == "" {
+			remoteURL = strings.TrimSpace(base.RemoteURL)
+		} else if remoteURL != strings.TrimSpace(base.RemoteURL) {
+			rs.RemoteURLs = nil
+			rs.SourceParts = nil
+		}
+		rs.RemoteURL = remoteURL
+		rs.Domains = entries.Domains
+		rs.Suffixes = entries.Suffixes
+		rs.Keywords = entries.Keywords
+		rs.CIDRs = entries.CIDRs
 		if saved, err := u.backendUpsertRuleSet(rs); err != nil {
 			r.setErr = profiles.RedactError(err)
 		} else {

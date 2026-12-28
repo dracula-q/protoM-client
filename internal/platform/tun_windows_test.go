@@ -115,6 +115,41 @@ func TestWindowsTunSetup_GatewayGuardAndIPv6Protection(t *testing.T) {
 	})
 }
 
+func TestWindowsTunSetupAppliesConfiguredMTU(t *testing.T) {
+	var cmds []string
+	ops := windowsTunOps{
+		runOutput: func(name string, args ...string) (string, error) {
+			cmd := name + " " + strings.Join(args, " ")
+			cmds = append(cmds, cmd)
+			if name == "route" && len(args) >= 2 && args[0] == "print" {
+				return "          0.0.0.0          0.0.0.0      192.168.1.1    192.168.1.50     25\n", nil
+			}
+			if name == "netsh" && strings.Contains(cmd, "ipv6 show route") {
+				return "No       Manual    256  ::/0                       12  fe80::1\n", nil
+			}
+			return "", nil
+		},
+	}
+	cfg := DefaultTunConfig()
+	cfg.MTU = 1280
+	ctrl, err := setupWindowsTunNet(cfg, ops)
+	if err != nil {
+		t.Fatalf("setupWindowsTunNet: %v", err)
+	}
+	if err := ctrl.Close(); err != nil {
+		t.Fatalf("ctrl.Close: %v", err)
+	}
+	joined := strings.Join(cmds, "\n")
+	for _, want := range []string{
+		"netsh interface ipv4 set subinterface protom-tun mtu=1280 store=active",
+		"netsh interface ipv6 set subinterface protom-tun mtu=1280 store=active",
+	} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("missing command %q in:\n%s", want, joined)
+		}
+	}
+}
+
 func TestParseWindowsDefaultRouteV6(t *testing.T) {
 	sample := `
 Publish  Type      Met  Prefix                    Idx  Gateway/Interface Name

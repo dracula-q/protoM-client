@@ -136,6 +136,11 @@ type overviewState struct {
 	wsCompactBtn    widget.Clickable
 	wsBgTag         struct{}
 	scrollList      widget.List // vertical scroll container on very compact heights
+
+	// Persistent Overview update banner geometry (window pixels, for tests/a11y).
+	updateBannerRect        image.Rectangle
+	updateBannerActionRect  image.Rectangle
+	updateBannerActionLocal image.Rectangle
 }
 
 func (u *UI) initOverviewState() {
@@ -198,7 +203,10 @@ func (u *UI) layoutOverviewPage(gtx layout.Context, snap core.Snapshot, bp windo
 		return false
 	}
 
-	// Optional alert banner (Kill Switch, Restore Pending, Memory-only, Failed error).
+	// Optional alert or persistent update banner (in-flow, never over charts).
+	u.overview.updateBannerRect = image.Rectangle{}
+	u.overview.updateBannerActionRect = image.Rectangle{}
+	u.overview.updateBannerActionLocal = image.Rectangle{}
 	topY := gtx.Dp(48)
 	if bp == bpCompact {
 		topY = gtx.Dp(46)
@@ -209,6 +217,13 @@ func (u *UI) layoutOverviewPage(gtx layout.Context, snap core.Snapshot, bp windo
 		bg.Constraints = layout.Constraints{Min: image.Pt(innerW, gtx.Dp(40)), Max: image.Pt(innerW, gtx.Dp(76))}
 		bDims := u.layoutOverviewBanner(bg, banner)
 		bOff.Pop()
+		if banner.kind == "update" {
+			origin := image.Pt(u.pageOriginX+padH, topY)
+			u.overview.updateBannerRect = image.Rect(origin.X, origin.Y, origin.X+innerW, origin.Y+bDims.Size.Y)
+			if !u.overview.updateBannerActionLocal.Empty() {
+				u.overview.updateBannerActionRect = u.overview.updateBannerActionLocal.Add(origin)
+			}
+		}
 		topY += bDims.Size.Y + gtx.Dp(10)
 	}
 
@@ -451,6 +466,9 @@ func (u *UI) layoutOverviewBanner(gtx layout.Context, b bannerSpec) layout.Dimen
 			}
 		case "exposed":
 			u.navigateLocked(PageProfiles)
+		case "update":
+			u.set.tab = settingsTabUpdates
+			u.OpenSheet(SheetSettings, gtx.Now)
 		}
 	}
 
@@ -462,6 +480,11 @@ func (u *UI) layoutOverviewBanner(gtx layout.Context, b bannerSpec) layout.Dimen
 		borderCol = u.pal.DangerLine
 		bgCol = u.pal.DangerBg
 		fgCol = u.pal.Error
+	}
+	if b.kind == "update" {
+		borderCol = u.pal.Strong
+		bgCol = theme.LerpColor(u.pal.Panel, u.pal.Accent, 0.10)
+		fgCol = u.pal.Text
 	}
 
 	actW := 0
@@ -485,7 +508,11 @@ func (u *UI) layoutOverviewBanner(gtx layout.Context, b bannerSpec) layout.Dimen
 
 	if b.actionLbl != "" {
 		bh := gtx.Dp(30)
-		boff := op.Offset(image.Pt(w-padH-actW, (h-bh)/2)).Push(gtx.Ops)
+		ax, ay := w-padH-actW, (h-bh)/2
+		if b.kind == "update" {
+			u.overview.updateBannerActionLocal = image.Rect(ax, ay, ax+actW, ay+bh)
+		}
+		boff := op.Offset(image.Pt(ax, ay)).Push(gtx.Ops)
 		bg := gtx
 		bg.Constraints = layout.Exact(image.Pt(actW, bh))
 		drawSecondaryGradButton(bg, u.shaper, u.pal, &u.bannerActionBtn, "", b.actionLbl, true, isDanger)
@@ -1077,9 +1104,8 @@ func (u *UI) layoutDockLeaf(gtx layout.Context, snap core.Snapshot, leaf *DockNo
 				leaf.ActiveTab = i
 				if leaf.ID == "compact-tabs" {
 					u.dock.CompactActive = pid
-				} else {
-					u.persistWorkspacePrefs()
 				}
+				u.persistWorkspacePrefs()
 			}
 		}
 	}
@@ -1100,31 +1126,15 @@ func (u *UI) layoutDockLeaf(gtx layout.Context, snap core.Snapshot, leaf *DockNo
 	lg := gtx
 	lg.Constraints = layout.Exact(r.Size())
 
-	hdrH := gtx.Dp(52)
-	extraTabH := 0
-	if len(leaf.Panels) > 1 {
-		// Measure actual inline tabs width + tools reserve to decide whether tabs move to top strip (U5).
-		tabsNeedW := gtx.Dp(40)
-		for _, pid := range leaf.Panels {
-			m := measureStyledText(gtx, u.shaper, pmStyleTableBold, 1, u.panelTitle(pid))
-			tabsNeedW += m.Size.X + gtx.Dp(20)
-		}
-		toolsReserve := gtx.Dp(220)
-		if activeID == PanelConnections || activeID == PanelLogs {
-			toolsReserve = gtx.Dp(96)
-		}
-		if r.Dx() < tabsNeedW+toolsReserve {
-			extraTabH = gtx.Dp(38)
-			hdrH = gtx.Dp(44)
-			u.layoutCompactLeafTabBar(lg, leaf, r.Dx(), extraTabH)
-		}
-	}
-	hOff := op.Offset(image.Pt(0, extraTabH)).Push(lg.Ops)
-	u.layoutDockPanelHeader(lg, leaf, activeID, r.Add(image.Pt(0, extraTabH)), hdrH, disableGrip, extraTabH > 0)
-	hOff.Pop()
+	// Unified responsive header: single drag grip on the left, inline pill
+	// tabs (same visual language as Statistics / Connections), active panel
+	// tools on the right, and one "..." menu. No separate compact underline bar.
+	plan := u.planDockHeader(lg, leaf, activeID, r.Dx(), disableGrip)
+	hdrH := plan.height
+	u.layoutDockPanelHeader(lg, leaf, activeID, r, plan)
 
-	// Panel body starts below header.
-	bodyTop := extraTabH + hdrH
+	// Panel body starts below the unified header.
+	bodyTop := hdrH
 	bodyRect := image.Rect(0, bodyTop, r.Dx(), r.Dy())
 	boff := op.Offset(bodyRect.Min).Push(lg.Ops)
 	bg := lg
@@ -1164,270 +1174,6 @@ func (u *UI) layoutDockLeaf(gtx layout.Context, snap core.Snapshot, leaf *DockNo
 	}
 
 	return animating
-}
-
-func (u *UI) layoutCompactLeafTabBar(gtx layout.Context, leaf *DockNode, w, h int) {
-	hairline := max(1, gtx.Dp(1))
-	pad := gtx.Dp(12)
-	x := pad
-	for i, pid := range leaf.Panels {
-		btn := u.dock.tabClicks[pid]
-		isAct := i == leaf.ActiveTab
-		lbl := u.panelTitle(pid)
-		st := pmStyleSmall
-		col := u.pal.Muted
-		if isAct {
-			col = u.pal.Accent
-		}
-		m := measureStyledText(gtx, u.shaper, st, 1, lbl)
-		tw := m.Size.X + gtx.Dp(12)
-		if x+tw > w-pad && i > 0 {
-			break
-		}
-		toff := op.Offset(image.Pt(x, gtx.Dp(4))).Push(gtx.Ops)
-		tg := gtx
-		tg.Constraints = layout.Exact(image.Pt(tw, h-gtx.Dp(6)))
-		if btn != nil {
-			btn.Layout(tg, func(gtx layout.Context) layout.Dimensions {
-				pointer.CursorPointer.Add(gtx.Ops)
-				lo := op.Offset(image.Pt(gtx.Dp(6), (h-gtx.Dp(6)-m.Size.Y)/2)).Push(gtx.Ops)
-				layoutStyledText(gtx, u.shaper, st, col, text.Start, 1, lbl)
-				lo.Pop()
-				if isAct {
-					fillRect(gtx.Ops, image.Rect(0, h-gtx.Dp(8), tw, h-gtx.Dp(6)), u.pal.Accent)
-				}
-				return layout.Dimensions{Size: image.Pt(tw, h-gtx.Dp(6))}
-			})
-		}
-		toff.Pop()
-		x += tw + gtx.Dp(4)
-	}
-	fillRect(gtx.Ops, image.Rect(0, h-hairline, w, h), u.pal.Line)
-}
-
-func (u *UI) layoutDockPanelHeader(
-	gtx layout.Context,
-	leaf *DockNode,
-	activeID PanelID,
-	globalRect image.Rectangle,
-	hdrH int,
-	disableGrip bool,
-	tabsAbove bool,
-) {
-	w := gtx.Constraints.Max.X
-	moreBtn := u.overview.panelMoreBtns[activeID]
-	if moreBtn != nil && moreBtn.Clicked(gtx) {
-		if u.dock.menuOpen == activeID {
-			u.dock.menuOpen = ""
-		} else {
-			u.dock.menuOpen = activeID
-			u.popoverOpenedAt = gtx.Now
-		}
-		u.dock.ctxOpen = false
-		u.overview.profileMenuOpen = false
-		u.overview.profileCardOpen = false
-		u.openDropdownID = ""
-	}
-
-	// Keep the active tab draggable even when tabs occupy a separate strip.
-	if !disableGrip {
-		gripSz := gtx.Dp(20)
-		gripRect := image.Rect(gtx.Dp(12), (hdrH-gripSz)/2, gtx.Dp(36), (hdrH+gripSz)/2)
-		gArea := clip.Rect(gripRect).Push(gtx.Ops)
-		pointer.CursorGrab.Add(gtx.Ops)
-		event.Op(gtx.Ops, &u.dock.gripTags[activeID].tag)
-		gArea.Pop()
-		u.dock.gripTags[activeID].origin = globalRect.Min
-		gripCol := u.pal.Muted
-		if u.dock.Dragging && u.dock.DragPanel == activeID {
-			gripCol = u.pal.Accent
-		}
-		goff := op.Offset(image.Pt(gtx.Dp(14), (hdrH-gtx.Dp(18))/2)).Push(gtx.Ops)
-		drawPMIcon(gtx, "grip", unit.Dp(18), gripCol)
-		goff.Pop()
-	}
-
-	// 2. Right-side header tools (right-aligned from w - 14dp).
-	toolSz := gtx.Dp(ToolSize)
-	toolY := (hdrH - toolSz) / 2
-	curRight := w - gtx.Dp(14)
-	if !disableGrip {
-		curRight = max(curRight, gtx.Dp(38)+toolSz)
-	}
-
-	// `...` panel menu button (always rightmost).
-	curRight -= toolSz
-	if moreBtn != nil {
-		moff := op.Offset(image.Pt(curRight, toolY)).Push(gtx.Ops)
-		drawToolIconButton(gtx, u.pal, moreBtn, "more", u.t("dock.panelMenu"), u.dock.menuOpen == activeID)
-		moff.Pop()
-	}
-
-	// Keep the grip and menu usable even when a divider leaves a narrow pane.
-	if !disableGrip && curRight < gtx.Dp(48)+toolSz {
-		return
-	}
-	// Panel-specific header tool buttons matching desktop.png!
-	switch activeID {
-	case PanelCharts:
-		if u.overview.chartPeriodBtn.Clicked(gtx) {
-			u.toggleDropdown("chart-period", gtx.Now)
-		}
-		pLbl := u.chartPeriodLabel()
-		// Measure across all period labels using shared dropdown metrics so "15 мин" NEVER clips.
-		pw := gtx.Dp(92)
-		for _, lbl := range []string{u.t("chart.1m"), u.t("chart.5m"), u.t("chart.15m")} {
-			if mw := measureSelectDropdownWidth(gtx, u.shaper, lbl); mw > pw {
-				pw = mw
-			}
-		}
-		// Leave the grip accessible in narrow columns.
-		pw = min(pw, max(gtx.Dp(32), curRight-gtx.Dp(48)))
-		curRight -= gtx.Dp(8) + pw
-		poff := op.Offset(image.Pt(curRight, toolY)).Push(gtx.Ops)
-		pg := gtx
-		pg.Constraints = layout.Exact(image.Pt(pw, toolSz))
-		drawSelectDropdown(pg, u.shaper, u.pal, &u.overview.chartPeriodBtn, pLbl, true)
-		poff.Pop()
-		if u.openDropdownID == "chart-period" {
-			anchor := image.Rect(globalRect.Min.X+curRight, globalRect.Min.Y+toolY, globalRect.Min.X+curRight+pw, globalRect.Min.Y+toolY+toolSz)
-			periods := []struct {
-				sec int
-				lbl string
-			}{
-				{60, u.t("chart.1m")},
-				{300, u.t("chart.5m")},
-				{900, u.t("chart.15m")},
-			}
-			items := make([]pmDropdownItem, 0, len(periods))
-			for _, per := range periods {
-				sec := per.sec
-				items = append(items, pmDropdownItem{
-					Label:    per.lbl,
-					Selected: u.overview.chartPeriodSec == sec,
-					OnSelect: func() {
-						u.overview.chartPeriodSec = sec
-						u.persistWorkspacePrefs()
-					},
-				})
-			}
-			u.registerDropdownOverlay("chart-period", anchor, true, pw, items)
-		}
-
-		if u.overview.chartPauseBtn.Clicked(gtx) {
-			u.overview.chartPaused = !u.overview.chartPaused
-			if u.overview.chartPaused {
-				u.overview.chartPausedSnap = u.backend.TrafficHistory()
-			} else {
-				u.overview.chartPausedSnap = nil
-			}
-		}
-		pauseLbl := u.t("panel.pause")
-		if u.overview.chartPaused {
-			pauseLbl = u.t("panel.resume")
-		}
-		bm := measureStyledText(gtx, u.shaper, pmStyleButtonSec, 1, pauseLbl)
-		bw := bm.Size.X + gtx.Dp(26)
-		if curRight-gtx.Dp(8)-bw > gtx.Dp(150) {
-			curRight -= gtx.Dp(8) + bw
-			boff := op.Offset(image.Pt(curRight, toolY)).Push(gtx.Ops)
-			bg := gtx
-			bg.Constraints = layout.Exact(image.Pt(bw, toolSz))
-			drawSecondaryGradButton(bg, u.shaper, u.pal, &u.overview.chartPauseBtn, "", pauseLbl, true, false)
-			boff.Pop()
-		}
-	case PanelStats:
-		if u.overview.statsDetailBtn.Clicked(gtx) {
-			u.overview.statsDetailed = !u.overview.statsDetailed
-		}
-		lbl := u.t("stats.details")
-		if u.overview.statsDetailed {
-			lbl = u.t("stats.compact")
-		}
-		dm := measureStyledText(gtx, u.shaper, pmStyleButtonSec, 1, lbl)
-		dw := dm.Size.X + gtx.Dp(26)
-		if curRight-gtx.Dp(8)-dw > gtx.Dp(160) {
-			curRight -= gtx.Dp(8) + dw
-			doff := op.Offset(image.Pt(curRight, toolY)).Push(gtx.Ops)
-			dg := gtx
-			dg.Constraints = layout.Exact(image.Pt(dw, toolSz))
-			drawSecondaryGradButton(dg, u.shaper, u.pal, &u.overview.statsDetailBtn, "", lbl, true, false)
-			doff.Pop()
-		}
-	case PanelConnections:
-		if u.overview.connSearchBtn.Clicked(gtx) {
-			u.overview.connSearchOpen = !u.overview.connSearchOpen
-		}
-		curRight -= gtx.Dp(6) + toolSz
-		soff := op.Offset(image.Pt(curRight, toolY)).Push(gtx.Ops)
-		drawToolIconButton(gtx, u.pal, &u.overview.connSearchBtn, "search", u.t("common.search"), u.overview.connSearchOpen)
-		soff.Pop()
-	case PanelLogs:
-		if u.overview.logsFilterBtn.Clicked(gtx) {
-			u.overview.logsToolbarOpen = !u.overview.logsToolbarOpen
-		}
-		curRight -= gtx.Dp(6) + toolSz
-		foff := op.Offset(image.Pt(curRight, toolY)).Push(gtx.Ops)
-		drawToolIconButton(gtx, u.pal, &u.overview.logsFilterBtn, "filter", u.t("logs.filter"), u.overview.logsToolbarOpen)
-		foff.Pop()
-	}
-
-	// 3. Title (single panel) OR Inline Tabs. When tabsAbove is true, the tab strip
-	// above replaces the standalone panel title (01-product.md D2 — never duplicate).
-	if tabsAbove {
-		return
-	}
-	titleX := gtx.Dp(40)
-	availTitleW := curRight - titleX - gtx.Dp(8)
-	if availTitleW < gtx.Dp(24) {
-		return
-	}
-	if len(leaf.Panels) == 1 {
-		title := u.panelTitle(activeID)
-		tm := measureStyledText(gtx, u.shaper, pmStylePanelTitle, 1, title)
-		toff := op.Offset(image.Pt(titleX, (hdrH-tm.Size.Y)/2)).Push(gtx.Ops)
-		tg := gtx
-		tg.Constraints = layout.Constraints{Max: image.Pt(availTitleW, hdrH)}
-		layoutStyledText(tg, u.shaper, pmStylePanelTitle, u.pal.Text, text.Start, 1, title)
-		toff.Pop()
-	} else {
-		tx := titleX
-		for i, pid := range leaf.Panels {
-			btn := u.dock.tabClicks[pid]
-			isAct := i == leaf.ActiveTab
-			st := pmStyleTable
-			col := u.pal.Muted
-			if isAct {
-				st = pmStyleTableBold
-				col = u.pal.Accent
-			}
-			lbl := u.panelTitle(pid)
-			m := measureStyledText(gtx, u.shaper, st, 1, lbl)
-			tw := m.Size.X + gtx.Dp(16)
-			if tx+tw > titleX+availTitleW && i > 0 {
-				break
-			}
-			toff := op.Offset(image.Pt(tx, gtx.Dp(10))).Push(gtx.Ops)
-			tg := gtx
-			tg.Constraints = layout.Exact(image.Pt(tw, gtx.Dp(32)))
-			if btn != nil {
-				btn.Layout(tg, func(gtx layout.Context) layout.Dimensions {
-					pointer.CursorPointer.Add(gtx.Ops)
-					if isAct {
-						drawGradBorderedRRect(gtx.Ops, image.Rect(0, 0, tw, gtx.Dp(32)), gtx.Dp(ToolRadius), max(1, gtx.Dp(1)), u.pal.Strong, u.pal.ActiveTop, u.pal.ActiveBottom)
-					} else if btn.Hovered() {
-						fillRRect(gtx.Ops, image.Rect(0, 0, tw, gtx.Dp(32)), gtx.Dp(ToolRadius), u.pal.Hover)
-					}
-					lo := op.Offset(image.Pt(gtx.Dp(8), (gtx.Dp(32)-m.Size.Y)/2)).Push(gtx.Ops)
-					layoutStyledText(gtx, u.shaper, st, col, text.Start, 1, lbl)
-					lo.Pop()
-					return layout.Dimensions{Size: image.Pt(tw, gtx.Dp(32))}
-				})
-			}
-			toff.Pop()
-			tx += tw + gtx.Dp(4)
-		}
-	}
 }
 
 func (u *UI) handleDockDrag(gtx layout.Context, ws image.Rectangle) (changed bool) {

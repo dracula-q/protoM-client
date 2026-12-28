@@ -269,6 +269,30 @@ func TestLinuxTunSetup_NormalLifecycleAndIPv6(t *testing.T) {
 	}
 }
 
+func TestLinuxTunSetupAppliesConfiguredMTU(t *testing.T) {
+	net := newFakeLinuxNet()
+	cfg := DefaultTunConfig()
+	cfg.MTU = 1280
+	ctrl, err := setupLinuxTunNet("protom-tun", cfg, net.ops())
+	if err != nil {
+		t.Fatalf("setupLinuxTunNet: %v", err)
+	}
+	if err := ctrl.Close(); err != nil {
+		t.Fatalf("ctrl.Close: %v", err)
+	}
+	want := "ip link set dev protom-tun mtu 1280 up"
+	found := false
+	for _, cmd := range net.commands {
+		if cmd == want {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("missing command %q in %v", want, net.commands)
+	}
+}
+
 func TestLinuxTunSetup_DNSFailureRollsBackEverything(t *testing.T) {
 	for _, mode := range []string{"missing_resolvectl", "domain_fails"} {
 		t.Run(mode, func(t *testing.T) {

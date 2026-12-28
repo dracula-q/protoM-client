@@ -22,9 +22,9 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	config "github.com/dracula-q/protoM/apis/profile"
 	"github.com/dracula-q/protoM-client/core"
 	"github.com/dracula-q/protoM-client/internal/platform"
+	config "github.com/dracula-q/protoM/apis/profile"
 )
 
 type bypassTrackingFDDevice struct {
@@ -148,6 +148,7 @@ func TestPrivilegedHelperTunDataPathPacketIOAndTeardown(t *testing.T) {
 
 	cfg := platform.DefaultTunConfig()
 	cfg.Name = "pmfdtest0"
+	cfg.MTU = 1280
 	cfg.IPv4CIDR = "198.18.242.1/30"
 	cfg.DNSServers = []string{"198.18.242.2"}
 
@@ -155,8 +156,8 @@ func TestPrivilegedHelperTunDataPathPacketIOAndTeardown(t *testing.T) {
 	if err != nil {
 		t.Fatalf("openTunViaHelper: %v", err)
 	}
-	if dev.Name() != "pmfdtest0" || dev.MTU() != platform.DefaultTunMTU {
-		t.Fatalf("unexpected helper device metadata: name=%q mtu=%d", dev.Name(), dev.MTU())
+	if dev.Name() != "pmfdtest0" || dev.MTU() != 1280 {
+		t.Fatalf("unexpected helper device metadata: name=%q mtu=%d, want mtu=1280", dev.Name(), dev.MTU())
 	}
 
 	// Verify dynamic bypass route update over IPC (tun.update_bypass).

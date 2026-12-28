@@ -140,30 +140,31 @@ type Backend interface {
 
 // LiveBackendOptions configures a production LiveBackend.
 type LiveBackendOptions struct {
-	StateDir               string
-	MemoryOnly             bool
-	WintunDLLDir           string
-	HelperIPCPath          string
-	TunName                string
-	TunCIDR                string
-	TunDNS                 string
-	IPv6Policy             tunnel.IPv6Policy
-	SecretBackend          profiles.SecretBackend
-	ProxyDriver            platform.SystemProxyDriver
-	OpenTun                func(platform.TunConfig) (platform.TunDevice, error)
-	ResolveHost            func(ctx context.Context, host string) ([]netip.Addr, error)
-	KillSwitchHook         core.KillSwitchHook
-	SetAutostartFn         func(platform.AutostartOptions, bool) error
-	WatchSleepFn           func(ctx context.Context, onResume func())
-	SubscriptionFetcher    *subscriptions.Fetcher
-	SubscriptionTick       time.Duration
-	UpdateChecker          *updater.Checker
-	CurrentVersion         string
-	ExecutablePath         string
-	ModeCacheTTL           time.Duration
-	SampleInterval         time.Duration
-	AutoUpdateInitialDelay time.Duration
-	DisableAutoUpdateCheck bool
+	StateDir                string
+	MemoryOnly              bool
+	WintunDLLDir            string
+	HelperIPCPath           string
+	TunName                 string
+	TunCIDR                 string
+	TunDNS                  string
+	IPv6Policy              tunnel.IPv6Policy
+	SecretBackend           profiles.SecretBackend
+	ProxyDriver             platform.SystemProxyDriver
+	OpenTun                 func(platform.TunConfig) (platform.TunDevice, error)
+	ResolveHost             func(ctx context.Context, host string) ([]netip.Addr, error)
+	KillSwitchHook          core.KillSwitchHook
+	SetAutostartFn          func(platform.AutostartOptions, bool) error
+	WatchSleepFn            func(ctx context.Context, onResume func())
+	SubscriptionFetcher     *subscriptions.Fetcher
+	SubscriptionTick        time.Duration
+	UpdateChecker           *updater.Checker
+	CurrentVersion          string
+	ExecutablePath          string
+	ModeCacheTTL            time.Duration
+	SampleInterval          time.Duration
+	AutoUpdateInitialDelay  time.Duration
+	AutoUpdateCheckInterval time.Duration
+	DisableAutoUpdateCheck  bool
 	// Optional test hooks for U4 Save-As diagnostic export.
 	SaveFileDialogFn func(ctx context.Context, opts platform.SaveFileDialogOptions) (string, error)
 }
@@ -205,6 +206,11 @@ type LiveBackend struct {
 	updateMu     sync.RWMutex
 	latestUpdate *updater.ReleaseInfo
 
+	updateCheckOnce   sync.Once
+	updateCheckMu     sync.Mutex
+	updateCheckFlight *updateCheckFlight
+	updateWake        chan struct{}
+
 	asyncUpdateMu sync.RWMutex
 	onAsyncUpdate func()
 
@@ -213,6 +219,12 @@ type LiveBackend struct {
 	bgWG      sync.WaitGroup
 	closeOnce sync.Once
 	closeErr  error
+}
+
+type updateCheckFlight struct {
+	done chan struct{}
+	info *updater.ReleaseInfo
+	err  error
 }
 
 type profileCachedConfig struct {
@@ -231,8 +243,10 @@ func NewLiveBackend(opts LiveBackendOptions) (*LiveBackend, error) {
 	if stateDir == "" {
 		if base, err := os.UserConfigDir(); err == nil && strings.TrimSpace(base) != "" {
 			stateDir = filepath.Join(base, "protom")
-		} else {
+		} else if opts.MemoryOnly {
 			stateDir = filepath.Join(os.TempDir(), fmt.Sprintf("protom-gui-%d", os.Getpid()))
+		} else {
+			return nil, errors.New("cannot determine user config directory; specify -state-dir")
 		}
 	}
 	if opts.TunName == "" {
@@ -311,6 +325,7 @@ func NewLiveBackend(opts LiveBackendOptions) (*LiveBackend, error) {
 		modeTTL:         modeTTL,
 		bgCtx:           bgCtx,
 		bgCancel:        bgCancel,
+		updateWake:      make(chan struct{}, 1),
 	}
 	lb.logs.SetOnChange(lb.notifyAsyncUpdate)
 	lb.logs.Addf(logbuf.LevelInfo, "client", "backend initialized (memory_only=%t)", opts.MemoryOnly)
@@ -364,11 +379,15 @@ func NewLiveBackend(opts LiveBackendOptions) (*LiveBackend, error) {
 	}()
 
 	// Optional background update check when AutoUpdateCheck is enabled.
+	// Capture the session start before launching the goroutine so a manual
+	// check completed during the startup delay is recognized as this session's
+	// check and does not trigger a duplicate request.
 	if !opts.DisableAutoUpdateCheck && (!opts.MemoryOnly || opts.UpdateChecker != nil) {
+		updateSessionStart := time.Now()
 		lb.bgWG.Add(1)
 		go func() {
 			defer lb.bgWG.Done()
-			lb.runBackgroundUpdateCheck()
+			lb.runBackgroundUpdateCheck(updateSessionStart)
 		}()
 	}
 
@@ -624,30 +643,118 @@ func (b *LiveBackend) ExportDiagnosticBundle(diagText string) (string, string, e
 	return path, string(data), nil
 }
 
-func (b *LiveBackend) runBackgroundUpdateCheck() {
+func (b *LiveBackend) autoUpdateCheckInterval() time.Duration {
+	if d := b.opts.AutoUpdateCheckInterval; d > 0 {
+		return d
+	}
+	return defaultAutoUpdateCheckWindow
+}
+
+// ensureUpdateChannels initializes the lazily-created wake channel so
+// zero-value LiveBackend instances used by small unit tests stay safe.
+func (b *LiveBackend) ensureUpdateChannels() {
+	b.updateCheckOnce.Do(func() {
+		if b.updateWake == nil {
+			b.updateWake = make(chan struct{}, 1)
+		}
+	})
+}
+
+func (b *LiveBackend) signalUpdateSchedule() {
+	b.ensureUpdateChannels()
+	select {
+	case b.updateWake <- struct{}{}:
+	default:
+	}
+}
+
+// runBackgroundUpdateCheck performs the delayed startup check and then keeps
+// checking on the normal interval while auto_update_check is enabled. A recent
+// persisted LastUpdateCheck from an earlier process does not suppress the first
+// check after launch because the in-memory release cache is empty; it only
+// spaces out subsequent requests (and a manual check completed in this same
+// session). Settings changes wake the loop immediately, including explicit
+// disable/enable, and disabled automatic checks never issue requests.
+func (b *LiveBackend) runBackgroundUpdateCheck(sessionStart time.Time) {
 	delay := b.opts.AutoUpdateInitialDelay
 	if delay <= 0 {
 		delay = defaultAutoUpdateDelay
 	}
-	timer := time.NewTimer(delay)
-	defer timer.Stop()
-
+	initial := time.NewTimer(delay)
 	select {
 	case <-b.bgCtx.Done():
+		initial.Stop()
 		return
-	case <-timer.C:
+	case <-initial.C:
 	}
 
-	cfg := b.settingsStore.Get()
-	if !cfg.AutoUpdateCheck {
-		return
+	interval := b.autoUpdateCheckInterval()
+	var lastAttempt time.Time
+	checkedThisSession := false
+	for {
+		if b.bgCtx.Err() != nil {
+			return
+		}
+		cfg := b.settingsStore.Get()
+		now := time.Now()
+		due := false
+		nextDue := now.Add(interval)
+		if cfg.AutoUpdateCheck {
+			// First check of this process always runs when auto-checks are
+			// enabled unless a manual check already completed in this session.
+			if !checkedThisSession && cfg.LastUpdateCheck.Before(sessionStart) {
+				due = true
+			} else {
+				due = true
+				consider := func(ts time.Time) {
+					if ts.IsZero() {
+						return
+					}
+					elapsed := now.Sub(ts)
+					if elapsed < 0 {
+						// Future timestamp from clock skew must not suppress checks.
+						return
+					}
+					if elapsed >= interval {
+						return
+					}
+					due = false
+					if at := ts.Add(interval); at.Before(nextDue) {
+						nextDue = at
+					}
+				}
+				consider(cfg.LastUpdateCheck)
+				consider(lastAttempt)
+			}
+		}
+		if due {
+			cctx, cancel := context.WithTimeout(b.bgCtx, updater.DefaultCheckTimeout)
+			_, _ = b.CheckForUpdate(cctx)
+			cancel()
+			lastAttempt = time.Now()
+			checkedThisSession = true
+			continue
+		}
+		wait := time.Until(nextDue)
+		if wait < 0 {
+			wait = 0
+		}
+		timer := time.NewTimer(wait)
+		b.ensureUpdateChannels()
+		select {
+		case <-b.bgCtx.Done():
+			timer.Stop()
+			return
+		case <-timer.C:
+		case <-b.updateWake:
+			if !timer.Stop() {
+				select {
+				case <-timer.C:
+				default:
+				}
+			}
+		}
 	}
-	if b.opts.UpdateChecker == nil && !cfg.LastUpdateCheck.IsZero() && time.Since(cfg.LastUpdateCheck) < defaultAutoUpdateCheckWindow {
-		return
-	}
-	cctx, cancel := context.WithTimeout(b.bgCtx, updater.DefaultCheckTimeout)
-	defer cancel()
-	_, _ = b.CheckForUpdate(cctx)
 }
 
 func (b *LiveBackend) ensureSchedulerLocked() {
@@ -1083,6 +1190,7 @@ func (b *LiveBackend) UpdateSettings(fn func(*settings.Settings) error) (setting
 		return updated, err
 	}
 	b.notifyAsyncUpdate()
+	b.signalUpdateSchedule()
 	return updated, nil
 }
 
@@ -1469,6 +1577,45 @@ func (b *LiveBackend) CheckForUpdate(ctx context.Context) (*updater.ReleaseInfo,
 	if ctx == nil {
 		ctx = b.bgCtx
 	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+
+	// Coalesce concurrent checks: a manual click and the background scheduler
+	// share one in-flight request instead of issuing duplicate network calls.
+	b.updateCheckMu.Lock()
+	if flight := b.updateCheckFlight; flight != nil {
+		b.updateCheckMu.Unlock()
+		select {
+		case <-flight.done:
+			if flight.err != nil {
+				return nil, flight.err
+			}
+			if flight.info == nil {
+				return nil, nil
+			}
+			cp := *flight.info
+			return &cp, nil
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	flight := &updateCheckFlight{done: make(chan struct{})}
+	b.updateCheckFlight = flight
+	b.updateCheckMu.Unlock()
+
+	info, err := b.performCheckForUpdate(ctx)
+	flight.info, flight.err = info, err
+	b.updateCheckMu.Lock()
+	if b.updateCheckFlight == flight {
+		b.updateCheckFlight = nil
+	}
+	b.updateCheckMu.Unlock()
+	close(flight.done)
+	return info, err
+}
+
+func (b *LiveBackend) performCheckForUpdate(ctx context.Context) (*updater.ReleaseInfo, error) {
 	checker := b.updateChecker()
 	info, err := checker.Check(ctx, b.currentVersion())
 	if err != nil {
@@ -1489,6 +1636,7 @@ func (b *LiveBackend) CheckForUpdate(ctx context.Context) (*updater.ReleaseInfo,
 	}
 	b.updateMu.Unlock()
 
+	b.signalUpdateSchedule()
 	b.notifyAsyncUpdate()
 	return info, nil
 }
@@ -1558,6 +1706,7 @@ type guiTunHook struct {
 	opts      LiveBackendOptions
 	addrCache *serverAddrCache
 	ksHook    core.KillSwitchHook
+	mtu       int
 }
 
 type guiManagedTunSession struct {
@@ -1647,6 +1796,9 @@ func (h *guiTunHook) Start(ctx context.Context, req core.TunStartRequest) (core.
 	}
 	if h.opts.TunCIDR != "" {
 		cfg.IPv4CIDR = h.opts.TunCIDR
+	}
+	if h.mtu > 0 {
+		cfg.MTU = h.mtu
 	}
 	dnsAddr, err := netip.ParseAddr(strings.TrimSpace(h.opts.TunDNS))
 	if err != nil {
@@ -1913,7 +2065,7 @@ func (b *LiveBackend) StartSession(ctx context.Context, profileID string, mode c
 		hooks.ResolveIP = addrCache.Resolve
 		hooks.ResolveIPs = addrCache.ResolveAll
 		hooks.OnServerUDPPorts = addrCache.RecordServerUDPPorts
-		tunHook = &guiTunHook{opts: opts, addrCache: addrCache, ksHook: ksHook}
+		tunHook = &guiTunHook{opts: opts, addrCache: addrCache, ksHook: ksHook, mtu: curSettings.EffectiveDesktopTunMTU()}
 	}
 
 	b.mu.Lock()

@@ -50,12 +50,20 @@ const (
 	RuleSetMirrorJSDelivrCF     = "jsdelivr_cf"
 )
 
-// Supported TUN MTU bounds (bytes). The same bounds are accepted by the Android
-// VpnService builder and the Go packet stack.
+// Supported TUN MTU bounds (bytes). The same bounds are accepted by the desktop
+// GUI/CLI, the Android VpnService builder, the privileged TUN helper, and the
+// Go packet stack.
 const (
 	DefaultMTU = 1500
 	MinMTU     = 576
 	MaxMTU     = 65535
+
+	// DefaultDesktopTunMTU preserves the effective TUN MTU used by the desktop
+	// GUI/CLI before an explicit desktop MTU setting existed. settings.MTU kept
+	// its cross-platform/Android default of 1500; desktop settings use the
+	// separate DesktopTunMTU field and only switch away from 1400 after an
+	// explicit user choice.
+	DefaultDesktopTunMTU = 1400
 )
 
 // Supported split-tunnel routing modes (aligned with core.SplitTunnelMode).
@@ -130,6 +138,7 @@ type Settings struct {
 	MinimizeToTray    bool                `json:"minimize_to_tray"`
 	KillSwitch        bool                `json:"kill_switch"`
 	MTU               int                 `json:"mtu,omitempty"`
+	DesktopTunMTU     int                 `json:"desktop_tun_mtu,omitempty"`
 	Language          string              `json:"language"`
 	Theme             string              `json:"theme,omitempty"`
 	RuleSetMirror     string              `json:"rule_set_mirror,omitempty"`
@@ -211,6 +220,11 @@ func (s *Settings) NormalizeAndValidate() error {
 	}
 	if _, err := ValidateMTU(s.MTU); err != nil {
 		return err
+	}
+	if s.DesktopTunMTU != 0 {
+		if _, err := ValidateMTU(s.DesktopTunMTU); err != nil {
+			return err
+		}
 	}
 
 	mode := strings.ToLower(strings.TrimSpace(s.SelectedMode))
@@ -311,6 +325,16 @@ func ValidateMTU(mtu int) (int, error) {
 		return 0, fmt.Errorf("%w: %d (must be between %d and %d)", ErrInvalidMTU, mtu, MinMTU, MaxMTU)
 	}
 	return mtu, nil
+}
+
+// EffectiveDesktopTunMTU returns the desktop TUN MTU to use. Settings without
+// an explicit desktop value (including legacy settings that only serialized the
+// shared MTU=1500 default) keep the historical desktop default of 1400 bytes.
+func (s Settings) EffectiveDesktopTunMTU() int {
+	if s.DesktopTunMTU > 0 {
+		return s.DesktopTunMTU
+	}
+	return DefaultDesktopTunMTU
 }
 
 // NormalizeRuleSetMirror returns a canonical RuleSetMirror identifier

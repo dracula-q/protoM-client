@@ -6,6 +6,7 @@ import (
 	"image/color"
 	"net/netip"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -132,11 +133,18 @@ func (u *UI) initSettingsWidgets() {
 	s.subInterval = 3
 	s.subRows = make(map[string]*subRowWidgets)
 	s.async.subUpdating = make(map[string]bool)
+
+	// TUN MTU editor (Network & protection).
+	u.dset.mtuEd.SingleLine = true
+	u.dset.mtuEd.Submit = true
+	u.dset.mtuEd.MaxLen = 10
+	u.dset.mtuEd.SetText(strconv.Itoa(u.prefs.EffectiveDesktopTunMTU()))
 }
 
 // reloadPrefs refreshes the cached persisted settings from the backend.
 func (u *UI) reloadPrefs() {
 	u.prefs = u.backend.GetSettings()
+	u.TunMTU = u.prefs.EffectiveDesktopTunMTU()
 	if u.prefs.Language != u.langSetting {
 		u.applyLanguageSetting(u.prefs.Language, false)
 	}
@@ -201,6 +209,7 @@ func (u *UI) updatePrefs(fn func(*settings.Settings)) bool {
 		return false
 	}
 	u.prefs = updated
+	u.TunMTU = updated.EffectiveDesktopTunMTU()
 	return true
 }
 
@@ -217,25 +226,52 @@ func (u *UI) availableUpdate() *updater.ReleaseInfo {
 	return rel
 }
 
+// updateBannerRelease returns the release shown by the persistent Overview
+// update banner. It respects explicit disabling of automatic update checks;
+// manual checks remain usable in Settings even while disabled.
+func (u *UI) updateBannerRelease() *updater.ReleaseInfo {
+	if !u.prefs.AutoUpdateCheck {
+		return nil
+	}
+	rel := u.availableUpdate()
+	if rel == nil {
+		return nil
+	}
+	if u.updateNotice.dismissedVersions[updateNoticeVersionKey(rel.Version)] {
+		return nil
+	}
+	return rel
+}
+
 // sameReleaseVersion compares release tags using the updater's semantic
 // version equivalence (optional leading "v"/"V", missing patch, +build metadata).
 func sameReleaseVersion(a, b string) bool {
 	return updater.IsVersionSkipped(a, b)
 }
 
-// knownRelease prefers the result of a manual check, then the backend's
-// cached background check. Both are non-blocking.
+// knownRelease returns the newest available release from the manual check
+// result and the backend's cached background check. Both are non-blocking.
+// A stale manual result must not shadow a newer release found in the background.
 func (u *UI) knownRelease() *updater.ReleaseInfo {
 	u.asyncMu.Lock()
-	rel := u.set.async.checkedRelease
+	manual := u.set.async.checkedRelease
 	u.asyncMu.Unlock()
-	if rel != nil && rel.UpdateAvailable {
-		return rel
-	}
-	if bg := u.backend.LatestUpdate(); bg != nil && bg.UpdateAvailable {
+	bg := u.backend.LatestUpdate()
+	manualAvailable := manual != nil && manual.UpdateAvailable
+	bgAvailable := bg != nil && bg.UpdateAvailable
+	switch {
+	case manualAvailable && bgAvailable:
+		if updater.CompareVersions(manual.Version, bg.Version) < 0 {
+			return bg
+		}
+		return manual
+	case manualAvailable:
+		return manual
+	case bgAvailable:
 		return bg
+	default:
+		return manual
 	}
-	return rel
 }
 
 func (u *UI) drainSettingsAsync(now time.Time) {

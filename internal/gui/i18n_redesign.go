@@ -478,6 +478,11 @@ var redesignCatalogEN = map[string]string{
 	"set.tunStatus":       "TUN interface",
 	"set.tunAvailable":    "Available",
 	"set.tunUnavailable":  "Unavailable",
+	"set.mtu":             "TUN MTU",
+	"set.mtuApply":        "Save",
+	"set.mtuHint":         "Valid range: 576–65535 bytes (default 1400). Applies to TUN mode on the next connection; an active connection is not interrupted.",
+	"set.mtuErr":          "Enter an integer from 576 to 65535.",
+	"set.mtuErrSave":      "Could not save MTU; the previous value is kept.",
 	"set.dnsIpv6":         "DNS & IPv6 policy",
 	"set.ipv6Blocked":     "DNS via tunnel · IPv6 blocked (zero-leak)",
 	"set.ipv6Tunneled":    "DNS via tunnel · IPv6 tunneled",
@@ -506,6 +511,7 @@ var redesignCatalogEN = map[string]string{
 	"about.runtime":  "Runtime",
 
 	"toast.saved":                   "Saved",
+	"toast.mtuSaved":                "MTU saved. It will apply on the next TUN connection.",
 	"toast.duplicated":              "Duplicated",
 	"toast.deletedSimple":           "Deleted",
 	"toast.importedServers":         "Imported %d server(s)",
@@ -518,7 +524,9 @@ var redesignCatalogEN = map[string]string{
 	"toast.subsUpdated":             "Subscriptions updated",
 	"toast.elevationCancelled":      "Administrator prompt cancelled",
 
-	// Non-modal update notice
+	// Persistent Overview update banner and non-modal update notice
+	"ov.updateAvailable":         "Update available · %s",
+	"ov.updateAction":            "Update to %s",
 	"notice.updateTitle":         "Update available",
 	"notice.updateBody":          "protoM %s",
 	"notice.downloading":         "Downloading…",
@@ -1050,6 +1058,11 @@ var redesignCatalogRU = map[string]string{
 	"set.tunStatus":       "Интерфейс TUN",
 	"set.tunAvailable":    "Доступен",
 	"set.tunUnavailable":  "Недоступен",
+	"set.mtu":             "MTU TUN",
+	"set.mtuApply":        "Сохранить",
+	"set.mtuHint":         "Допустимый диапазон: 576–65535 байт (по умолчанию 1400). Применяется к режиму TUN при следующем подключении; активное соединение не прерывается.",
+	"set.mtuErr":          "Введите целое число от 576 до 65535.",
+	"set.mtuErrSave":      "Не удалось сохранить MTU; оставлено прежнее значение.",
 	"set.dnsIpv6":         "DNS и политика IPv6",
 	"set.ipv6Blocked":     "DNS через туннель · IPv6 заблокирован",
 	"set.ipv6Tunneled":    "DNS через туннель · IPv6 через туннель",
@@ -1078,6 +1091,7 @@ var redesignCatalogRU = map[string]string{
 	"about.runtime":  "Среда выполнения",
 
 	"toast.saved":                   "Сохранено",
+	"toast.mtuSaved":                "MTU сохранён. Применится при следующем подключении в режиме TUN.",
 	"toast.duplicated":              "Дублировано",
 	"toast.deletedSimple":           "Удалено",
 	"toast.importedServers":         "Импортировано серверов: %d",
@@ -1090,7 +1104,9 @@ var redesignCatalogRU = map[string]string{
 	"toast.subsUpdated":             "Подписки обновлены",
 	"toast.elevationCancelled":      "Запрос прав администратора отменён",
 
-	// Non-modal update notice
+	// Persistent Overview update banner and non-modal update notice
+	"ov.updateAvailable":         "Доступно обновление · %s",
+	"ov.updateAction":            "Обновить до %s",
 	"notice.updateTitle":         "Доступно обновление",
 	"notice.updateBody":          "protoM %s",
 	"notice.downloading":         "Загрузка…",

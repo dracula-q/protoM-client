@@ -557,10 +557,15 @@ func dockToSettings(d *DockLayout) settings.DockLayout {
 	for _, h := range d.Hidden {
 		hidden = append(hidden, string(h))
 	}
+	compactActive := string(d.CompactActive)
+	if compactActive == "" {
+		compactActive = settings.PanelCharts
+	}
 	out := settings.DockLayout{
-		Root:           conv(d.Root),
-		HiddenPanels:   hidden,
-		MaximizedPanel: string(d.Maximized),
+		Root:               conv(d.Root),
+		HiddenPanels:       hidden,
+		MaximizedPanel:     string(d.Maximized),
+		CompactActivePanel: compactActive,
 	}
 	return out
 }
@@ -602,11 +607,15 @@ func dockFromSettings(s settings.DockLayout) *DockLayout {
 	for _, h := range s.HiddenPanels {
 		hidden = append(hidden, PanelID(h))
 	}
+	compactActive := PanelID(s.CompactActivePanel)
+	if !isKnownPanel(compactActive) {
+		compactActive = PanelCharts
+	}
 	dl := &DockLayout{
 		Root:          conv(s.Root),
 		Hidden:        hidden,
 		Maximized:     PanelID(s.MaximizedPanel),
-		CompactActive: PanelCharts,
+		CompactActive: compactActive,
 	}
 	dl.ValidateAndRepair()
 	return dl

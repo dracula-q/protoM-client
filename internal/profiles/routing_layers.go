@@ -117,18 +117,23 @@ func hasLegacyRefilterURLs(rs RuleSet) bool {
 	return false
 }
 
-// materializeProfileRuleSetLinks converts legacy ProfileMeta.RuleSetIDs into explicit
-// per-profile RuleSetLinks if RuleSetLinks has not been initialized yet.
+// materializeProfileRuleSetLinks converts legacy ProfileMeta.RuleSetIDs that
+// are not yet represented in RuleSetLinks into explicit per-profile links,
+// preserving existing links and their order.
 func materializeProfileRuleSetLinks(prof *ProfileMeta, allSets []RuleSet) {
-	if prof == nil || len(prof.RuleSetLinks) > 0 || len(prof.RuleSetIDs) == 0 {
+	if prof == nil || len(prof.RuleSetIDs) == 0 {
 		return
 	}
 	rsEnabled := make(map[string]bool, len(allSets))
 	for _, rs := range allSets {
 		rsEnabled[strings.ToLower(strings.TrimSpace(rs.ID))] = rs.Enabled && !rs.GloballyDisabled
 	}
-	links := make([]ProfileRuleSetLink, 0, len(prof.RuleSetIDs))
-	seen := make(map[string]bool, len(prof.RuleSetIDs))
+	seen := make(map[string]bool, len(prof.RuleSetIDs)+len(prof.RuleSetLinks))
+	for _, l := range prof.RuleSetLinks {
+		if key := strings.ToLower(strings.TrimSpace(l.RuleSetID)); key != "" {
+			seen[key] = true
+		}
+	}
 	for _, rawID := range prof.RuleSetIDs {
 		id := strings.TrimSpace(rawID)
 		if id == "" {
@@ -141,14 +146,15 @@ func materializeProfileRuleSetLinks(prof *ProfileMeta, allSets []RuleSet) {
 		seen[key] = true
 		en, ok := rsEnabled[key]
 		if !ok {
-			en = true
+			// Deleted/unknown RuleSets must not be resurrected from stale legacy
+			// RuleSetIDs; only existing sets are materialized.
+			continue
 		}
-		links = append(links, ProfileRuleSetLink{
+		prof.RuleSetLinks = append(prof.RuleSetLinks, ProfileRuleSetLink{
 			RuleSetID: id,
 			Enabled:   en,
 		})
 	}
-	prof.RuleSetLinks = links
 }
 
 func syncLegacyRuleSetIDsFromLinks(prof *ProfileMeta) {

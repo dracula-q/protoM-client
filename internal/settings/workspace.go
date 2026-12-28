@@ -101,14 +101,16 @@ func (n *DockNode) Clone() *DockNode {
 
 // DockLayout persists the user's split/tab panel hierarchy, hidden panels, and maximized panel.
 type DockLayout struct {
-	Root           *DockNode `json:"root,omitempty"`
-	HiddenPanels   []string  `json:"hidden_panels,omitempty"`
-	MaximizedPanel string    `json:"maximized_panel,omitempty"`
+	Root               *DockNode `json:"root,omitempty"`
+	HiddenPanels       []string  `json:"hidden_panels,omitempty"`
+	MaximizedPanel     string    `json:"maximized_panel,omitempty"`
+	CompactActivePanel string    `json:"compact_active_panel,omitempty"`
 }
 
 // DefaultDockLayout returns the canonical 4-panel desktop workspace layout from 02-design.md.
 func DefaultDockLayout() DockLayout {
 	return DockLayout{
+		CompactActivePanel: PanelCharts,
 		Root: &DockNode{
 			Kind:         DockNodeSplit,
 			Axis:         DockSplitVertical,
@@ -153,9 +155,10 @@ func DefaultDockLayout() DockLayout {
 // Clone returns a deep copy of d.
 func (d DockLayout) Clone() DockLayout {
 	return DockLayout{
-		Root:           d.Root.Clone(),
-		HiddenPanels:   slices.Clone(d.HiddenPanels),
-		MaximizedPanel: d.MaximizedPanel,
+		Root:               d.Root.Clone(),
+		HiddenPanels:       slices.Clone(d.HiddenPanels),
+		MaximizedPanel:     d.MaximizedPanel,
+		CompactActivePanel: d.CompactActivePanel,
 	}
 }
 
@@ -226,6 +229,13 @@ func (d *DockLayout) NormalizeAndRepair() {
 		d.MaximizedPanel = ""
 	} else {
 		d.MaximizedPanel = maxP
+	}
+
+	compactActive := strings.ToLower(strings.TrimSpace(d.CompactActivePanel))
+	if !isKnownPanelID(compactActive) {
+		d.CompactActivePanel = ""
+	} else {
+		d.CompactActivePanel = compactActive
 	}
 
 	seenInTree := make(map[string]bool, len(AllPanelIDs))

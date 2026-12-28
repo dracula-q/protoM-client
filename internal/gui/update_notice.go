@@ -8,6 +8,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"gioui.org/app"
 	"gioui.org/io/event"
 	"gioui.org/io/pointer"
 	"gioui.org/layout"
@@ -48,7 +49,8 @@ const (
 // fields (pending*) are guarded by UI.asyncMu.
 type updateNoticeState struct {
 	// Session deduplication: a given version is offered at most once per run.
-	shownVersions map[string]bool
+	shownVersions     map[string]bool
+	dismissedVersions map[string]bool
 
 	// Frame-owned display state.
 	phase        updateNoticePhase
@@ -161,8 +163,9 @@ func (u *UI) showUpdateNotice(rel updater.ReleaseInfo, key string, now time.Time
 }
 
 // syncUpdateNotice advances timers, enforces auto_update_check/skipped/release
-// state, and triggers the notice once for each newly available version.
-func (u *UI) syncUpdateNotice(now time.Time) (animating bool) {
+// state, and triggers the notice once for each newly available version when the
+// window can actually present it (canTrigger is false for zero-size/minimized frames).
+func (u *UI) syncUpdateNotice(now time.Time, canTrigger bool) (animating bool) {
 	n := &u.updateNotice
 	reduced := u.updateReducedMotion()
 
@@ -208,8 +211,10 @@ func (u *UI) syncUpdateNotice(now time.Time) (animating bool) {
 		}
 	}
 
-	// Trigger only for a new, not-yet-shown version while automatic checks are on.
-	if n.phase == updateNoticeHidden && u.prefs.AutoUpdateCheck {
+	// Trigger only for a new, not-yet-shown version while automatic checks are on
+	// and the window has a real viewport. Marking it shown while minimized or
+	// zero-sized would consume the one-shot notice before the user could see it.
+	if canTrigger && n.phase == updateNoticeHidden && u.prefs.AutoUpdateCheck {
 		if rel := u.availableUpdate(); rel != nil && rel.UpdateAvailable {
 			key := updateNoticeVersionKey(rel.Version)
 			if !n.shownVersions[key] {
@@ -300,6 +305,10 @@ func (u *UI) handleUpdateNoticeClicks(gtx layout.Context) {
 		return
 	}
 	if n.dismissBtn.Clicked(gtx) {
+		if n.dismissedVersions == nil {
+			n.dismissedVersions = make(map[string]bool)
+		}
+		n.dismissedVersions[n.versionKey] = true
 		u.hideUpdateNotice()
 		return
 	}
@@ -364,10 +373,15 @@ func (u *UI) updateNoticeTextView() (title, body, action string, showAction, res
 func (u *UI) layoutUpdateNotice(gtx layout.Context) (animating bool) {
 	now := gtx.Now
 	n := &u.updateNotice
+	winW := gtx.Constraints.Max.X
+	winH := gtx.Constraints.Max.Y
+	canTrigger := winW > 0 && winH > 0 && u.chrome.windowMode != app.Minimized
 
 	u.drainUpdateNoticeAsync(now)
-	u.handleUpdateNoticeClicks(gtx)
-	animating = u.syncUpdateNotice(now)
+	if canTrigger {
+		u.handleUpdateNoticeClicks(gtx)
+	}
+	animating = u.syncUpdateNotice(now, canTrigger)
 	if n.phase == updateNoticeHidden {
 		return false
 	}
@@ -410,8 +424,6 @@ func (u *UI) layoutUpdateNotice(gtx layout.Context) (animating bool) {
 		progress = 1
 	}
 
-	winW := gtx.Constraints.Max.X
-	winH := gtx.Constraints.Max.Y
 	if winW <= 0 || winH <= 0 {
 		return animating
 	}

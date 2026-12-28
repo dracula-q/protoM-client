@@ -342,6 +342,7 @@ func NewUI(backend Backend, onInvalidate func()) (*UI, error) {
 	prefs := backend.GetSettings()
 	themeID := theme.NormalizeThemeID(prefs.Theme)
 	pal := theme.PaletteFor(themeID)
+	initialMTU := prefs.EffectiveDesktopTunMTU()
 
 	u := &UI{
 		shaper:       shaper,
@@ -352,7 +353,7 @@ func NewUI(backend Backend, onInvalidate func()) (*UI, error) {
 		prefs:        prefs,
 		onInvalidate: onInvalidate,
 		TunName:      platform.DefaultTunName,
-		TunMTU:       platform.DefaultTunMTU,
+		TunMTU:       initialMTU,
 		IPv6Blocked:  true,
 		selectedMode: core.ModeLocal,
 		serverProbes: make(map[string]map[int]serverProbeObs),
@@ -1450,6 +1451,16 @@ func (u *UI) currentBanner(snap core.Snapshot) bannerSpec {
 			}
 		}
 	}
+	if rel := u.updateBannerRelease(); rel != nil {
+		ver := displayVersion(rel.Version)
+		return bannerSpec{
+			show:      true,
+			barColor:  u.pal.Accent,
+			message:   u.tf("ov.updateAvailable", ver),
+			actionLbl: u.tf("ov.updateAction", ver),
+			kind:      "update",
+		}
+	}
 	return bannerSpec{}
 }
 
@@ -1473,6 +1484,9 @@ func (u *UI) layoutBanner(gtx layout.Context, b bannerSpec) layout.Dimensions {
 			}
 		case "exposed":
 			u.OpenSheet(SheetProfiles, gtx.Now)
+		case "update":
+			u.set.tab = settingsTabUpdates
+			u.OpenSheet(SheetSettings, gtx.Now)
 		}
 	}
 
@@ -2340,6 +2354,7 @@ func (u *UI) layoutFooter(gtx layout.Context, snap core.Snapshot) {
 			pg.Constraints.Min = image.Pt(chipW, chipH)
 			setPointerCursor(pg)
 			semantic.Button.Add(gtx.Ops)
+			semantic.LabelOp(chipLbl).Add(gtx.Ops)
 			return layout.Dimensions{Size: image.Pt(chipW, chipH)}
 		})
 		cOff.Pop()

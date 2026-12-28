@@ -4,11 +4,14 @@ import (
 	"fmt"
 	"image"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 
+	"gioui.org/io/semantic"
 	"gioui.org/layout"
 	"gioui.org/op"
+	"gioui.org/op/clip"
 	"gioui.org/text"
 	"gioui.org/widget"
 
@@ -43,6 +46,11 @@ type desktopSettingsState struct {
 	themeAnimStart time.Time
 	themeAnimInit  bool
 	themeErr       string
+
+	// TUN MTU control (Network & protection).
+	mtuEd       widget.Editor
+	mtuApplyBtn widget.Clickable
+	mtuErrKey   string
 
 	// Shoroh controls (matching design-handoff/layout/settings.png).
 	shorohEnableBtn  widget.Clickable
@@ -405,6 +413,34 @@ func (u *UI) layoutSettingsGeneralCard(gtx layout.Context) (int, bool) {
 	return max(cardH, y+gtx.Dp(54)), animating
 }
 
+func (u *UI) saveMTUSetting(now time.Time) bool {
+	raw := strings.TrimSpace(u.dset.mtuEd.Text())
+	mtu, err := strconv.Atoi(raw)
+	if err != nil {
+		u.dset.mtuErrKey = "set.mtuErr"
+		return false
+	}
+	if _, err := settings.ValidateMTU(mtu); err != nil {
+		u.dset.mtuErrKey = "set.mtuErr"
+		return false
+	}
+	updated, err := u.backend.UpdateSettings(func(s *settings.Settings) error {
+		s.DesktopTunMTU = mtu
+		return nil
+	})
+	if err != nil {
+		u.dset.mtuErrKey = "set.mtuErrSave"
+		u.showToast(now, u.t("toast.settingsFailed"))
+		return false
+	}
+	u.prefs = updated
+	u.TunMTU = updated.EffectiveDesktopTunMTU()
+	u.dset.mtuErrKey = ""
+	u.dset.mtuEd.SetText(strconv.Itoa(u.TunMTU))
+	u.showToast(now, u.t("toast.mtuSaved"))
+	return true
+}
+
 func (u *UI) layoutSettingsNetworkCard(gtx layout.Context, snap core.Snapshot) int {
 	w := gtx.Constraints.Max.X
 	padH := gtx.Dp(PanelInset)
@@ -424,13 +460,84 @@ func (u *UI) layoutSettingsNetworkCard(gtx layout.Context, snap core.Snapshot) i
 			u.invalidate()
 		}()
 	}
-
-	cardH := gtx.Dp(350)
-	if snap.KillSwitchActive {
-		cardH += gtx.Dp(48)
+	if editorSubmitted(gtx, &u.dset.mtuEd) || u.dset.mtuApplyBtn.Clicked(gtx) {
+		u.saveMTUSetting(gtx.Now)
 	}
-	if innerW < gtx.Dp(460) {
-		cardH += gtx.Dp(60)
+
+	// Real TUN, DNS, IPv6 & Storage status rows.
+	tunAvail := u.backend.CheckMode(core.ModeTUN)
+	tunState := u.t("set.tunAvailable")
+	if !tunAvail.Available {
+		tunState = u.t("set.tunUnavailable")
+		if tunAvail.Reason != "" {
+			tunState += " (" + tunAvail.Reason + ")"
+		}
+	}
+	ipv6State := u.t("set.ipv6Blocked")
+	if !u.IPv6Blocked {
+		ipv6State = u.t("set.ipv6Tunneled")
+	}
+	storageState := u.t("health.secure")
+	if u.backend.InMemoryOnly() {
+		storageState = u.t("health.memory")
+	} else if u.backend.SecureStorageUnavailable() {
+		storageState = u.t("health.noSecure")
+	}
+
+	infoRows := [][2]string{
+		{u.t("set.tunStatus"), fmt.Sprintf("%s · %s (MTU %d)", tunState, u.TunName, u.TunMTU)},
+		{u.t("set.dnsIpv6"), ipv6State},
+		{u.t("set.storage"), storageState},
+	}
+	infoStacked := make([]bool, len(infoRows))
+	infoBlockH := 0
+	for i, r := range infoRows {
+		lm := measureStyledText(gtx, u.shaper, pmStyleTable, 1, r[0])
+		vm := measureStyledText(gtx, u.shaper, pmStyleMonoSmall, 1, r[1])
+		if lm.Size.X+gtx.Dp(16)+vm.Size.X <= innerW {
+			infoBlockH += gtx.Dp(50)
+		} else {
+			infoStacked[i] = true
+			infoBlockH += gtx.Dp(68)
+		}
+	}
+
+	// TUN MTU field layout metrics (computed before painting the panel card).
+	mtuHint := u.t("set.mtuHint")
+	mtuHintH := measureWrappedTextHeight(gtx, u.shaper, pmStyleCaption, innerW, mtuHint)
+	mtuErrTxt := ""
+	mtuErrH := 0
+	if u.dset.mtuErrKey != "" {
+		mtuErrTxt = u.t(u.dset.mtuErrKey)
+		mtuErrH = measureWrappedTextHeight(gtx, u.shaper, pmStyleCaption, innerW, mtuErrTxt)
+	}
+	mtuBtnLbl := u.t("set.mtuApply")
+	mtuBtnW := measureStyledText(gtx, u.shaper, pmStyleButtonSec, 1, mtuBtnLbl).Size.X + gtx.Dp(28)
+	mtuBtnW = max(gtx.Dp(88), mtuBtnW)
+	if mtuBtnW > innerW {
+		mtuBtnW = innerW
+	}
+	mtuInW := min(gtx.Dp(140), innerW)
+	mtuSideBySide := mtuInW+gtx.Dp(10)+mtuBtnW <= innerW
+	mtuInH := gtx.Dp(40)
+	mtuRowH := mtuInH
+	if !mtuSideBySide {
+		mtuRowH = mtuInH + gtx.Dp(8) + mtuInH
+	}
+	mtuBlockH := gtx.Dp(14+26) + mtuRowH + gtx.Dp(8) + mtuHintH
+	if mtuErrTxt != "" {
+		mtuBlockH += gtx.Dp(4) + mtuErrH
+	}
+	mtuBlockH += gtx.Dp(10)
+
+	// Compute exact card height so content never overflows the panel background.
+	preH := gtx.Dp(22 + 46 + 16 + 26 + 44)
+	if snap.KillSwitchActive {
+		preH += gtx.Dp(48)
+	}
+	cardH := preH + mtuBlockH + infoBlockH + gtx.Dp(12)
+	if cardH < gtx.Dp(350) {
+		cardH = gtx.Dp(350)
 	}
 	drawPanelCard(gtx, u.pal, image.Rect(0, 0, w, cardH))
 	y := gtx.Dp(22)
@@ -467,37 +574,73 @@ func (u *UI) layoutSettingsNetworkCard(gtx layout.Context, snap core.Snapshot) i
 		y += gtx.Dp(48)
 	}
 
-	// Real TUN, DNS, IPv6 & Storage status rows.
-	tunAvail := u.backend.CheckMode(core.ModeTUN)
-	tunState := u.t("set.tunAvailable")
-	if !tunAvail.Available {
-		tunState = u.t("set.tunUnavailable")
-		if tunAvail.Reason != "" {
-			tunState += " (" + tunAvail.Reason + ")"
-		}
-	}
-	ipv6State := u.t("set.ipv6Blocked")
-	if !u.IPv6Blocked {
-		ipv6State = u.t("set.ipv6Tunneled")
-	}
-	storageState := u.t("health.secure")
-	if u.backend.InMemoryOnly() {
-		storageState = u.t("health.memory")
-	} else if u.backend.SecureStorageUnavailable() {
-		storageState = u.t("health.noSecure")
-	}
+	// TUN MTU (persisted setting; applied on the next TUN connection, never on the live session).
+	fillRect(gtx.Ops, image.Rect(padH, y, w-padH, y+hairline), u.pal.Line)
+	y += gtx.Dp(14)
+	mo := op.Offset(image.Pt(padH, y)).Push(gtx.Ops)
+	layoutStyledText(gtx, u.shaper, pmStyleTable, u.pal.Text, text.Start, 1, u.t("set.mtu"))
+	mo.Pop()
+	y += gtx.Dp(26)
 
-	infoRows := [][2]string{
-		{u.t("set.tunStatus"), fmt.Sprintf("%s · %s (MTU %d)", tunState, u.TunName, u.TunMTU)},
-		{u.t("set.dnsIpv6"), ipv6State},
-		{u.t("set.storage"), storageState},
+	inH := mtuInH
+	inErr := u.dset.mtuErrKey != ""
+	inBorder := u.pal.Strong
+	if inErr {
+		inBorder = u.pal.Error
+	} else if gtx.Focused(&u.dset.mtuEd) {
+		inBorder = u.pal.Focus
 	}
-	for _, r := range infoRows {
+	drawBorderedRRect(gtx.Ops, image.Rect(padH, y, padH+mtuInW, y+inH), gtx.Dp(InputRadius), hairline, inBorder, u.pal.Deep)
+	inClip := clip.Rect(image.Rect(padH, y, padH+mtuInW, y+inH)).Push(gtx.Ops)
+	semantic.LabelOp(u.t("set.mtu")).Add(gtx.Ops)
+	io := op.Offset(image.Pt(padH+gtx.Dp(12), y+gtx.Dp(9))).Push(gtx.Ops)
+	ig := gtx
+	ig.Constraints = layout.Exact(image.Pt(max(40, mtuInW-gtx.Dp(24)), inH-gtx.Dp(14)))
+	ied := theme.StyledEditor(u.mtheme, u.pal, &u.dset.mtuEd, "1500")
+	ied.Font = theme.MonoRegular
+	ied.TextSize = 14
+	ied.Color = u.pal.Text
+	ied.HintColor = u.pal.Axis
+	ied.Layout(ig)
+	io.Pop()
+	inClip.Pop()
+	if mtuSideBySide {
+		bo := op.Offset(image.Pt(padH+mtuInW+gtx.Dp(10), y)).Push(gtx.Ops)
+		bg := gtx
+		bg.Constraints = layout.Exact(image.Pt(mtuBtnW, inH))
+		drawSecondaryGradButton(bg, u.shaper, u.pal, &u.dset.mtuApplyBtn, "", mtuBtnLbl, true, false)
+		bo.Pop()
+	} else {
+		bo := op.Offset(image.Pt(padH, y+inH+gtx.Dp(8))).Push(gtx.Ops)
+		bg := gtx
+		bg.Constraints = layout.Exact(image.Pt(mtuBtnW, inH))
+		drawSecondaryGradButton(bg, u.shaper, u.pal, &u.dset.mtuApplyBtn, "", mtuBtnLbl, true, false)
+		bo.Pop()
+	}
+	y += mtuRowH + gtx.Dp(8)
+	ho := op.Offset(image.Pt(padH, y)).Push(gtx.Ops)
+	hg := gtx
+	hg.Constraints = layout.Constraints{Max: image.Pt(innerW, mtuHintH)}
+	layoutStyledText(hg, u.shaper, pmStyleCaption, u.pal.Muted, text.Start, 0, mtuHint)
+	ho.Pop()
+	y += mtuHintH
+	if mtuErrTxt != "" {
+		y += gtx.Dp(4)
+		eo := op.Offset(image.Pt(padH, y)).Push(gtx.Ops)
+		eg := gtx
+		eg.Constraints = layout.Constraints{Max: image.Pt(innerW, mtuErrH)}
+		layoutStyledText(eg, u.shaper, pmStyleCaption, u.pal.Error, text.Start, 0, mtuErrTxt)
+		eo.Pop()
+		y += mtuErrH
+	}
+	y += gtx.Dp(10)
+
+	for i, r := range infoRows {
 		fillRect(gtx.Ops, image.Rect(padH, y, w-padH, y+hairline), u.pal.Line)
 		y += gtx.Dp(14)
 		lm := measureStyledText(gtx, u.shaper, pmStyleTable, 1, r[0])
 		vm := measureStyledText(gtx, u.shaper, pmStyleMonoSmall, 1, r[1])
-		if lm.Size.X+gtx.Dp(16)+vm.Size.X <= innerW {
+		if !infoStacked[i] {
 			o1 := op.Offset(image.Pt(padH, y)).Push(gtx.Ops)
 			layoutStyledText(gtx, u.shaper, pmStyleTable, u.pal.Muted, text.Start, 1, r[0])
 			o1.Pop()
@@ -517,6 +660,7 @@ func (u *UI) layoutSettingsNetworkCard(gtx layout.Context, snap core.Snapshot) i
 			o2.Pop()
 			y += gtx.Dp(32)
 		}
+		_ = lm
 	}
 	return max(cardH, y+gtx.Dp(12))
 }

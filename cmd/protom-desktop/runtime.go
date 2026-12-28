@@ -16,8 +16,6 @@ import (
 	"syscall"
 	"time"
 
-	config "github.com/dracula-q/protoM/apis/profile"
-	mux "github.com/dracula-q/protoM/apis/stream"
 	"github.com/dracula-q/protoM-client/core"
 	"github.com/dracula-q/protoM-client/internal/balance"
 	"github.com/dracula-q/protoM-client/internal/desktopshared"
@@ -26,6 +24,8 @@ import (
 	"github.com/dracula-q/protoM-client/internal/profiles/routingcompile"
 	"github.com/dracula-q/protoM-client/internal/settings"
 	"github.com/dracula-q/protoM-client/internal/tunnel"
+	config "github.com/dracula-q/protoM/apis/profile"
+	mux "github.com/dracula-q/protoM/apis/stream"
 )
 
 const (
@@ -122,6 +122,7 @@ type desktopTunOptions struct {
 	Name          string
 	CIDR          string
 	DNS           string
+	MTU           int
 	WintunPath    string
 	HelperIPCPath string
 
@@ -173,6 +174,9 @@ func buildTunConfig(opts desktopTunOptions) (platform.TunConfig, netip.Addr, err
 	}
 	if strings.TrimSpace(opts.CIDR) != "" {
 		cfg.IPv4CIDR = strings.TrimSpace(opts.CIDR)
+	}
+	if opts.MTU > 0 {
+		cfg.MTU = opts.MTU
 	}
 	dnsStr := strings.TrimSpace(opts.DNS)
 	if dnsStr == "" {
@@ -498,6 +502,7 @@ func (r *appRunner) cmdStart(ctx context.Context, args []string) int {
 	tunName := fs.String("tun-name", platform.DefaultTunName, "TUN interface name")
 	tunCIDR := fs.String("tun-cidr", platform.DefaultTunIPv4CIDR, "TUN IPv4 CIDR")
 	tunDNS := fs.String("tun-dns", platform.DefaultTunDNSIP, "virtual DNS IP inside TUN")
+	tunMTU := fs.Int("tun-mtu", 0, "TUN interface MTU in bytes (576-65535; default from settings)")
 	ipv6Str := fs.String("ipv6", string(tunnel.IPv6Block), "TUN IPv6 policy: block | tunnel")
 	allowExternal := fs.Bool("allow-external", false, "allow non-loopback local proxy listen addresses")
 	memoryOnly := fs.Bool("memory-only", false, "load profile in volatile in-memory storage (reads stdin when --file and --profile are omitted)")
@@ -519,6 +524,12 @@ func (r *appRunner) cmdStart(ctx context.Context, args []string) int {
 	fs.Visit(func(f *flag.Flag) {
 		setFlags[f.Name] = true
 	})
+	if setFlags["tun-mtu"] {
+		if _, err := settings.ValidateMTU(*tunMTU); err != nil {
+			r.logf("error: invalid --tun-mtu %d (must be between %d and %d)", *tunMTU, settings.MinMTU, settings.MaxMTU)
+			return 2
+		}
+	}
 
 	// Determine state directory for crash-recovery journaling, settings, and profile loading.
 	stateDir, stateErr := resolveStateDir(*stateDirFlag)
@@ -541,6 +552,15 @@ func (r *appRunner) cmdStart(ctx context.Context, args []string) int {
 			return 1
 		}
 		persisted = stStore.Get()
+	}
+
+	effectiveMTU := persisted.EffectiveDesktopTunMTU()
+	if setFlags["tun-mtu"] {
+		effectiveMTU = *tunMTU
+	}
+	if _, err := settings.ValidateMTU(effectiveMTU); err != nil {
+		r.logf("error: invalid TUN MTU in settings: %s", profiles.RedactError(err))
+		return 1
 	}
 
 	pid := strings.TrimSpace(*profileID)
@@ -846,6 +866,7 @@ func (r *appRunner) cmdStart(ctx context.Context, args []string) int {
 				Name:          *tunName,
 				CIDR:          *tunCIDR,
 				DNS:           *tunDNS,
+				MTU:           effectiveMTU,
 				WintunPath:    *wintunDLL,
 				HelperIPCPath: *helperIPC,
 
