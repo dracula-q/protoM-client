@@ -23,6 +23,12 @@ const FileName = "settings.json"
 // DefaultUpdateRepo is the default GitHub owner/repo checked for updates.
 const DefaultUpdateRepo = "dracula-q/protoM-client"
 
+// LegacyUpdateRepo was the default repository shipped by early client builds
+// before the repository was renamed. It no longer exists on GitHub, so any
+// persisted copy would make every update check fail with HTTP 404 forever;
+// settings normalization migrates it to the current default.
+const LegacyUpdateRepo = "protom-vpn/protom"
+
 // Supported connection modes.
 const (
 	ModeLocal       = "local"
@@ -273,7 +279,7 @@ func (s *Settings) NormalizeAndValidate() error {
 	}
 
 	s.UpdateRepo = strings.TrimSpace(s.UpdateRepo)
-	if s.UpdateRepo == "" {
+	if s.UpdateRepo == "" || s.UpdateRepo == LegacyUpdateRepo {
 		s.UpdateRepo = DefaultUpdateRepo
 	}
 	s.UpdateEndpoint = strings.TrimSpace(s.UpdateEndpoint)

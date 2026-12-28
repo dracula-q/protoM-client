@@ -512,3 +512,31 @@ func TestRuleSetMirrorDefaultsValidationAndMemoryOnly(t *testing.T) {
 		t.Fatalf("memory-only mirror update created directory: %v", err)
 	}
 }
+
+// Early client builds shipped "protom-vpn/protom" as the default update repo.
+// That repository no longer exists, so settings persisted by those builds must
+// migrate to the current default instead of failing every update check with 404.
+func TestLegacyUpdateRepoMigratedToCurrentDefault(t *testing.T) {
+	dir := t.TempDir()
+	legacy := `{"version":1,"selected_mode":"local","language":"auto","auto_update_check":true,"update_repo":"` + LegacyUpdateRepo + `"}`
+	if err := os.WriteFile(filepath.Join(dir, FileName), []byte(legacy), 0o600); err != nil {
+		t.Fatalf("write legacy settings: %v", err)
+	}
+	st, err := Open(dir, false)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	if got := st.Get().UpdateRepo; got != DefaultUpdateRepo {
+		t.Fatalf("legacy update_repo not migrated: %q, want %q", got, DefaultUpdateRepo)
+	}
+
+	// A deliberately customized repository must survive normalization.
+	s := Default()
+	s.UpdateRepo = "someone/else"
+	if err := s.NormalizeAndValidate(); err != nil {
+		t.Fatalf("NormalizeAndValidate: %v", err)
+	}
+	if s.UpdateRepo != "someone/else" {
+		t.Fatalf("custom update_repo overwritten: %q", s.UpdateRepo)
+	}
+}
