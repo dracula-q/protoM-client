@@ -20,6 +20,8 @@ import (
 	"time"
 
 	"github.com/dracula-q/protoM-client/core"
+	"github.com/dracula-q/protoM-client/internal/profiles"
+	"github.com/dracula-q/protoM-client/internal/profiles/routingcompile"
 	config "github.com/dracula-q/protoM/apis/profile"
 	"github.com/dracula-q/protoM/apis/testkit"
 )
@@ -339,6 +341,14 @@ func TestEngine_AppSplit_ExcludeAndInclude_SOCKS5AndHTTPProxy(t *testing.T) {
 
 	// 2. INCLUDE mode: DefaultAction=direct, only telegram.exe goes Proxy!
 	directDialCount.Store(0)
+	meta := profiles.ProfileMeta{
+		DefaultRouteAction: profiles.RouteActionDirect,
+		AppSplit: profiles.AppSplitConfig{
+			Mode: profiles.AppSplitInclude,
+			Apps: []string{"telegram.exe"},
+		},
+	}
+	include := routingcompile.BuildDesktopCoreRoutingConfig(meta, core.SplitTunnelConfig{}, nil)
 	engInc := core.NewEngine()
 	_, err = engInc.Start(ctx, core.StartRequest{
 		Mode:        core.ModeLocal,
@@ -348,17 +358,7 @@ func TestEngine_AppSplit_ExcludeAndInclude_SOCKS5AndHTTPProxy(t *testing.T) {
 			HTTP:   "127.0.0.1:0",
 			Links:  []string{link},
 		},
-		Routing: &core.RoutingConfig{
-			Rules: []core.RouteRule{
-				{
-					ID:     "app-include",
-					Name:   "App Split Include",
-					Apps:   []string{"telegram.exe"},
-					Action: core.RouteActionProxy,
-				},
-			},
-			DefaultAction: core.RouteActionDirect,
-		},
+		Routing: &include,
 		Hooks: core.SocketHooks{
 			DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
 				if addr == tcpEcho.String() {
@@ -383,13 +383,31 @@ func TestEngine_AppSplit_ExcludeAndInclude_SOCKS5AndHTTPProxy(t *testing.T) {
 	// Included app (Telegram) -> Proxy!
 	setApp(`C:\Users\alice\AppData\Roaming\Telegram Desktop\Telegram.exe`)
 	socks5ConnectEcho(t, snapInc.SOCKS5Addr, tcpEcho, "tg-proxy")
+	udpBefore = exitSrv.MetricsSnapshot().UDPPacketsTX
+	socks5UDPEcho(t, snapInc.SOCKS5Addr, udpEcho, "tg-udp-proxy")
+	if exitSrv.MetricsSnapshot().UDPPacketsTX <= udpBefore {
+		t.Fatal("included Telegram UDP must use the exit server")
+	}
 	if directDialCount.Load() != 0 {
 		t.Fatalf("included Telegram must go Proxy, not Direct")
 	}
 
-	// Non-included app (notepad.exe) -> Direct!
+	// A matching destination rule must not enroll an unselected app.
+	meta.RoutingRules = []profiles.RouteRule{{
+		ID: "loopback-proxy", Enabled: true, MatchType: profiles.RouteMatchCIDR,
+		Value: "127.0.0.1/32", Action: profiles.RouteActionProxy,
+	}}
+	include = routingcompile.BuildDesktopCoreRoutingConfig(meta, core.SplitTunnelConfig{}, nil)
+	if _, err := engInc.ReloadRouting(&include, core.SplitTunnelConfig{}); err != nil {
+		t.Fatalf("reload include policy: %v", err)
+	}
+	udpBefore = exitSrv.MetricsSnapshot().UDPPacketsTX
 	setApp(`C:\Windows\System32\notepad.exe`)
 	httpConnectEcho(t, snapInc.HTTPAddr, tcpEcho, "note-direct")
+	socks5UDPEcho(t, snapInc.SOCKS5Addr, udpEcho, "note-udp-direct")
+	if exitSrv.MetricsSnapshot().UDPPacketsTX != udpBefore {
+		t.Fatal("unselected notepad UDP must not use the exit server")
+	}
 	if directDialCount.Load() != 1 {
 		t.Fatalf("non-included notepad.exe must go Direct, got direct dials=%d", directDialCount.Load())
 	}

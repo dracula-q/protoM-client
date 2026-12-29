@@ -6,11 +6,11 @@ import (
 	"net/netip"
 	"time"
 
-	config "github.com/dracula-q/protoM/apis/profile"
 	"github.com/dracula-q/protoM-client/core"
 	"github.com/dracula-q/protoM-client/internal/platform"
 	"github.com/dracula-q/protoM-client/internal/profiles"
 	"github.com/dracula-q/protoM-client/internal/profiles/routingcompile"
+	config "github.com/dracula-q/protoM/apis/profile"
 )
 
 // Compile-time checks that LiveBackend implements DesktopBackendExt, RoutingBackendExt, and RoutingV2BackendExt.
@@ -508,7 +508,7 @@ func (b *LiveBackend) buildCoreRoutingConfig(meta profiles.ProfileMeta, splitCfg
 	if st != nil {
 		storeSets = st.ListRuleSets()
 	}
-	compiled := routingcompile.BuildCoreRoutingConfig(meta, splitCfg, storeSets)
+	compiled := routingcompile.BuildDesktopCoreRoutingConfig(meta, splitCfg, storeSets)
 	return &compiled
 }
 
@@ -641,7 +641,10 @@ func (b *LiveBackend) ReloadActiveRouting(profileID string) (core.RoutingReloadR
 	curSettings := b.settingsStore.Get()
 	splitCfg := settingsToCoreSplitTunnel(curSettings.SplitTunnel)
 	routingCfg := b.buildCoreRoutingConfig(meta, splitCfg)
-	return b.engine.ReloadRouting(routingCfg, splitCfg)
+	// The desktop TUN session wrapper does not implement SetRouter: OS
+	// route/direct-egress configuration was chosen at connect time, so the
+	// engine reports NeedsReconnect instead of changing it live.
+	return b.engine.ReloadRoutingForSession(snap.SessionID, routingCfg, splitCfg)
 }
 
 func (b *LiveBackend) EvaluateActiveRoute(target core.RouteTarget) (core.RouteDecision, bool) {

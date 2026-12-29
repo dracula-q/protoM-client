@@ -68,7 +68,8 @@ class VpnHelpersTest {
         assertTrue(target.allowed.isEmpty())
         assertEquals(listOf("dev.protom.client", "com.bank.app"), target.disallowed)
         assertEquals(listOf("com.gone.app"), res.skippedPackages)
-        assertFalse(res.fellBackToDisallowedSelf)
+        assertTrue(res.canEstablish)
+        assertFalse(res.hasNativeAppAllowlist)
     }
 
     @Test
@@ -86,23 +87,54 @@ class VpnHelpersTest {
         assertEquals(listOf("com.browser.app", "com.chat.app"), target.allowed)
         assertTrue(target.disallowed.isEmpty())
         assertEquals(listOf("dev.protom.client", "com.missing.app"), res.skippedPackages)
-        assertFalse(res.fellBackToDisallowedSelf)
+        assertTrue(res.canEstablish)
+        assertTrue(res.hasNativeAppAllowlist)
     }
 
     @Test
-    fun splitTunnelIncludeFallsBackToDisallowingSelfWhenNoAppsApply() {
+    fun splitTunnelIncludeRefusesToEstablishWhenNoSelectedAppsApply() {
         val target = RecordingAppFilter(missingPackages = setOf("com.uninstalled.app"))
         val res = SplitTunnelBuilderHelper.applyPerAppRules(
             target = target,
             ownPackageName = "dev.protom.client",
             splitTunnel = SplitTunnelUi(
                 mode = SplitTunnelMode.INCLUDE,
+                domains = listOf("private.invalid"),
                 apps = listOf("dev.protom.client", "com.uninstalled.app"),
             ),
         )
         assertTrue(target.allowed.isEmpty())
+        assertTrue(target.disallowed.isEmpty())
+        assertFalse(res.canEstablish)
+        assertFalse(res.hasNativeAppAllowlist)
+    }
+
+    @Test
+    fun splitTunnelEmptyAppOnlyIncludeCannotEstablishAnUnrestrictedInterface() {
+        val target = RecordingAppFilter()
+        val res = SplitTunnelBuilderHelper.applyPerAppRules(
+            target = target,
+            ownPackageName = "dev.protom.client",
+            splitTunnel = SplitTunnelUi(mode = SplitTunnelMode.INCLUDE),
+        )
+        assertFalse(res.canEstablish)
+        assertFalse(res.hasNativeAppAllowlist)
+        assertTrue(target.allowed.isEmpty())
+        assertTrue(target.disallowed.isEmpty())
+    }
+
+    @Test
+    fun splitTunnelExplicitDestinationOnlyIncludeRemainsSupportedWithoutASelectedApp() {
+        val target = RecordingAppFilter()
+        val res = SplitTunnelBuilderHelper.applyPerAppRules(
+            target = target,
+            ownPackageName = "dev.protom.client",
+            splitTunnel = SplitTunnelUi(mode = SplitTunnelMode.INCLUDE, cidrs = listOf("192.0.2.0/24")),
+        )
+        assertTrue(res.canEstablish)
+        assertFalse(res.hasNativeAppAllowlist)
+        assertTrue(target.allowed.isEmpty())
         assertEquals(listOf("dev.protom.client"), target.disallowed)
-        assertTrue(res.fellBackToDisallowedSelf)
     }
 
     @Test

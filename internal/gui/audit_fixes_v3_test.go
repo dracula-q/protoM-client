@@ -426,6 +426,58 @@ func TestDesktopAppsTabSaveLoadAndDryRun(t *testing.T) {
 	}
 }
 
+func TestDesktopAppIncludeRouteCheckMatchesRuntime(t *testing.T) {
+	lb, ps := newV3TestLiveBackend(t)
+	meta, err := lb.store.GetMeta(ps.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	direct := profiles.RouteActionDirect
+	apps := profiles.AppSplitConfig{Mode: profiles.AppSplitInclude, Apps: []string{"chosen-app"}}
+	rules := []profiles.RouteRule{
+		{ID: "forced", Enabled: true, MatchType: profiles.RouteMatchDomainExact, Value: "forced.example", Action: profiles.RouteActionProxy},
+		{ID: "block", Enabled: true, MatchType: profiles.RouteMatchDomainExact, Value: "blocked.example", Action: profiles.RouteActionBlock},
+	}
+	meta, err = lb.store.PatchProfile(ps.ID, profiles.ProfilePatch{
+		ExpectedRevision: meta.Revision(), RoutingRules: &rules, DefaultRouteAction: &direct, AppSplit: &apps,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	runtime := lb.buildCoreRoutingConfig(meta, core.SplitTunnelConfig{})
+	if runtime == nil {
+		t.Fatal("enabled app selection must use the runtime router")
+	}
+	ui, err := NewUI(lb, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ui.SetLanguageSetting(LangSettingEN)
+	ui.Navigate(PageRoutes)
+	ui.routesPage.profileID = ps.ID
+	ui.syncRoutesSelection()
+	_ = layoutFrame(ui, 1440, 900, 1.0)
+
+	for _, tc := range []struct {
+		app, host, text string
+		action          core.RouteAction
+	}{
+		{"unselected", "forced.example", ui.t("conn.direct"), core.RouteActionDirect},
+		{"chosen-app", "neutral.example", ui.balanceModeLabel("single"), core.RouteActionProxy},
+		{"chosen-app", "blocked.example", ui.t("conn.blocked"), core.RouteActionBlock},
+	} {
+		ui.routesPage.testEd.SetText("app:" + tc.app + " " + tc.host)
+		ui.runRouteDryRunTest(lb.Snapshot(), "single")
+		if !strings.HasSuffix(ui.routesPage.testResult, "→ "+tc.text) {
+			t.Errorf("Route Check (%s → %s) = %q, want %q", tc.app, tc.host, ui.routesPage.testResult, tc.text)
+		}
+		d, err := core.EvaluateRoute(*runtime, core.RouteTarget{Network: "tcp", App: tc.app, Host: tc.host})
+		if err != nil || d.Action != tc.action {
+			t.Errorf("runtime (%s → %s) = %+v, %v; want %s", tc.app, tc.host, d, err, tc.action)
+		}
+	}
+}
+
 // TestBugHunt1_AttachAndProfileSaveNoConflictAndProfileSwitchSync verifies:
 // - Clicking Attach in Rule Sets updates rulesLoadedVer so saving Routes/Apps never hits ErrProfileConflict.
 // - Saving on Profiles page updates routesPage.rulesLoadedVer so saving Routes never hits ErrProfileConflict.

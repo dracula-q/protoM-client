@@ -138,6 +138,18 @@ class ClientStateController(
     private var lastObservedSessionId: Long = 0L
     private val persistAckSeq = AtomicLong(0L)
 
+    // Claim a single-flight UI write atomically, before launching the coroutine.
+    private fun claimUiOperation(
+        pending: (ClientUiState) -> Boolean,
+        begin: (ClientUiState) -> ClientUiState,
+    ): Boolean {
+        while (true) {
+            val current = _state.value
+            if (pending(current)) return false
+            if (_state.compareAndSet(current, begin(current))) return true
+        }
+    }
+
     private fun emitPersistAck(channel: String, ok: Boolean, routingReadBack: ProfileDetailUi? = null) {
         val seq = persistAckSeq.incrementAndGet()
         val ack = PersistAck(
@@ -171,6 +183,7 @@ class ClientStateController(
     private var diagnoseJob: Job? = null
     private val diagnoseGeneration = AtomicLong(0L)
     private val profileDetailGeneration = AtomicLong(0L)
+    private val profileEditorReadGeneration = AtomicLong(0L)
     private val ruleSetRefreshGeneration = AtomicLong(0L)
     private val routingPreviewGeneration = AtomicLong(0L)
     private val routeEvalGeneration = AtomicLong(0L)
@@ -1254,6 +1267,28 @@ class ClientStateController(
         }
     }
 
+    fun loadProfileEditorDetail(profileId: String) {
+        if (profileId.isBlank()) return
+        val generation = profileEditorReadGeneration.incrementAndGet()
+        _state.update { it.copy(profileEditorRead = ProfileEditorReadUi(profileId, loading = true)) }
+        scope.launch {
+            val detail = withContext(ioDispatcher) {
+                runCatching { gateway.getProfileDetail(profileId) }.getOrNull().canonicalForProfile(profileId)
+            }
+            _state.update { cur ->
+                if (generation == profileEditorReadGeneration.get()) {
+                    cur.copy(profileEditorRead = ProfileEditorReadUi(profileId, loading = false, detail = detail))
+                } else cur
+            }
+        }
+    }
+
+    private fun reloadOpenProfileEditor(profileId: String) {
+        if (profileId.isNotBlank() && _state.value.profileEditorRead?.profileId == profileId) {
+            loadProfileEditorDetail(profileId)
+        }
+    }
+
     fun loadProfileDetail(profileId: String) {
         val generation = profileDetailGeneration.incrementAndGet()
         scope.launch {
@@ -1267,41 +1302,55 @@ class ClientStateController(
     }
 
     fun saveProfileDetail(detail: ProfileDetailUi) {
-        val oldDetail = _state.value.editingProfileDetail?.takeIf { it.id == detail.id }
-        val oldMeta = _state.value.profiles.firstOrNull { it.id == detail.id }
+        val creating = detail.id.isBlank()
+        if (creating && !claimUiOperation({ it.creatingProfile }, { it.copy(creatingProfile = true) })) return
+        val beforeWrite = _state.value
+        val editorRead = beforeWrite.profileEditorRead
+        val oldDetail = if (editorRead != null && editorRead.profileId == detail.id) {
+            editorRead.detail.canonicalForProfile(detail.id)
+        } else {
+            beforeWrite.editingProfileDetail?.takeIf { it.id == detail.id }
+        }
+        val oldMeta = beforeWrite.profiles.firstOrNull { it.id == detail.id }
         scope.launch {
-            val res = withContext(ioDispatcher) {
-                runCatching { gateway.saveProfileDetail(detail) }
-                    .getOrElse { ProfileSaveResult(ok = false, error = Formatters.sanitizeText(it.message)) }
-            }
-            if (res.ok) {
-                val savedId = res.profile?.id ?: detail.id
-                if (savedId.isNotBlank() && isRunningActiveProfile(savedId)) {
-                    val hasSnapshot = oldDetail != null || oldMeta != null
-                    val needsTunnelRestart = if (hasSnapshot) {
-                        ActiveVpnApplyPolicy.profileDetailNeedsTunnelRestart(oldDetail, oldMeta, detail)
-                    } else {
-                        res.needsReconnect
-                    }
-                    val routingChanged = ActiveVpnApplyPolicy.profileDetailChangesRouting(oldDetail, detail)
-                    when {
-                        res.routingStatus == RoutingApplyStatus.ACTIVE && !needsTunnelRestart -> {
-                            markActiveRoutingApplied(savedId)
+            try {
+                val res = withContext(ioDispatcher) {
+                    runCatching { gateway.saveProfileDetail(detail) }
+                        .getOrElse { ProfileSaveResult(ok = false, error = Formatters.sanitizeText(it.message)) }
+                }
+                if (res.ok) {
+                    val savedId = res.profile?.id ?: detail.id
+                    if (savedId.isNotBlank() && isRunningActiveProfile(savedId)) {
+                        val hasSnapshot = oldDetail != null || oldMeta != null
+                        val needsTunnelRestart = if (hasSnapshot) {
+                            ActiveVpnApplyPolicy.profileDetailNeedsTunnelRestart(oldDetail, oldMeta, detail)
+                        } else {
+                            res.needsReconnect
                         }
-                        needsTunnelRestart -> applyTunnelChangeToActive()
-                        routingChanged -> applyRoutingChangeToActive(savedId)
-                        res.needsReconnect && !hasSnapshot -> applyTunnelChangeToActive()
+                        val routingChanged = ActiveVpnApplyPolicy.profileDetailChangesRouting(oldDetail, detail)
+                        when {
+                            res.routingStatus == RoutingApplyStatus.ACTIVE && !needsTunnelRestart -> {
+                                markActiveRoutingApplied(savedId)
+                            }
+                            needsTunnelRestart -> applyTunnelChangeToActive()
+                            routingChanged -> applyRoutingChangeToActive(savedId)
+                            res.needsReconnect && !hasSnapshot -> applyTunnelChangeToActive()
+                        }
                     }
+                    refreshAll()
+                    if (savedId.isNotEmpty()) {
+                        loadProfileDetail(savedId)
+                    }
+                    showToast(toastStrings.profileSaved())
+                    emitPersistAck(if (detail.id.isBlank()) "profile:new" else "profile:${detail.id}", true)
+                    reloadOpenProfileEditor(savedId)
+                } else {
+                    showToast(res.error.ifEmpty { toastStrings.renameFailed() })
+                    emitPersistAck(if (detail.id.isBlank()) "profile:new" else "profile:${detail.id}", false)
+                    reloadOpenProfileEditor(detail.id)
                 }
-                refreshAll()
-                if (savedId.isNotEmpty()) {
-                    loadProfileDetail(savedId)
-                }
-                showToast(toastStrings.profileSaved())
-                emitPersistAck(if (detail.id.isBlank()) "profile:new" else "profile:${detail.id}", true)
-            } else {
-                showToast(res.error.ifEmpty { toastStrings.renameFailed() })
-                emitPersistAck(if (detail.id.isBlank()) "profile:new" else "profile:${detail.id}", false)
+            } finally {
+                if (creating) _state.update { it.copy(creatingProfile = false) }
             }
         }
     }
@@ -2140,32 +2189,43 @@ class ClientStateController(
     fun addSubscription(name: String, url: String, autoUpdate: Boolean, intervalHours: Int) {
         val cleanUrl = url.trim()
         if (cleanUrl.isEmpty()) return
-        _state.update { cur ->
-            cur.copy(subscriptionsState = cur.subscriptionsState.copy(adding = true, error = ""))
-        }
+        if (!claimUiOperation(
+                pending = { it.subscriptionsState.adding },
+                begin = { it.copy(subscriptionsState = it.subscriptionsState.copy(adding = true, error = "")) },
+            )
+        ) return
         scope.launch {
             val op = withContext(ioDispatcher) {
                 runCatching { gateway.addSubscription(name.trim(), cleanUrl, autoUpdate, intervalHours) }
                     .getOrElse { SubscriptionOpResult(ok = false, error = Formatters.sanitizeText(it.message)) }
             }
-            val subs = withContext(ioDispatcher) { runCatching { gateway.listSubscriptions() }.getOrDefault(_state.value.subscriptionsState.items) }
+            // The add operation can register a source successfully before its first sync fails.
+            // A returned subscription identity is a persistence receipt, independent of list refresh.
+            val receipt = op.subscription?.takeIf { it.id.isNotBlank() }
+            val registered = op.ok || receipt != null
+            val refreshedSubs = withContext(ioDispatcher) { runCatching { gateway.listSubscriptions() }.getOrNull() }
             val profiles = withContext(ioDispatcher) { runCatching { gateway.listProfiles() }.getOrDefault(_state.value.profiles) }
             val servers = withContext(ioDispatcher) { runCatching { gateway.listServers() }.getOrDefault(_state.value.serversLibrary) }
             _state.update { cur ->
+                val subs = refreshedSubs ?: cur.subscriptionsState.items
+                val visibleSubs = if (receipt != null && subs.none { it.id == receipt.id }) subs + receipt else subs
                 cur.copy(
                     profiles = profiles,
                     serversLibrary = servers,
                     activeProfileId = cur.activeProfileId ?: profiles.firstOrNull()?.id,
                     subscriptionsState = cur.subscriptionsState.copy(
-                        items = subs,
+                        items = visibleSubs,
                         adding = false,
                         error = if (op.ok) "" else op.error,
                         lastSyncDiff = if (op.ok) op.sync else cur.subscriptionsState.lastSyncDiff,
                     ),
                 )
             }
+            emitPersistAck("subscription:add", registered)
             if (op.ok) {
                 showToast(toastStrings.subscriptionAdded())
+            } else if (registered) {
+                showToast("${toastStrings.subscriptionAdded()}. ${op.error.ifEmpty { toastStrings.subscriptionUpdateFailed() }}")
             } else {
                 showToast(op.error.ifEmpty { toastStrings.subscriptionUpdateFailed() })
             }

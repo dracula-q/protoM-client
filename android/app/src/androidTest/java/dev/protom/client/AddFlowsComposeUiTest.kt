@@ -27,6 +27,9 @@ import dev.protom.client.state.Formatters
 import dev.protom.client.state.ImportModeChoice
 import dev.protom.client.state.ImportUiState
 import dev.protom.client.state.ProfileDetailUi
+import dev.protom.client.state.PersistAck
+import dev.protom.client.state.RouteRuleUi
+import dev.protom.client.state.RoutingConfigUi
 import dev.protom.client.state.ProfileMetaUi
 import dev.protom.client.state.ServerLibraryItemUi
 import dev.protom.client.state.ServersTab
@@ -191,6 +194,83 @@ class AddFlowsComposeUiTest {
     }
 
     @Test
+    fun newProfileIsIndependentAndFailedCreateKeepsTheDraftForRetry() {
+        val existing = ProfileDetailUi(
+            id = "p1", name = "Home", revision = 6L,
+            serverIds = listOf("s1"), serverNames = listOf("Warsaw"),
+            ruleSetIds = listOf("private-set"),
+            routing = RoutingConfigUi(
+                rules = listOf(RouteRuleUi(id = "prior", domainSuffixes = listOf("example.test"), action = "direct")),
+                defaultAction = "direct",
+            ),
+        )
+        var state by mutableStateOf(
+            ClientUiState(
+                activeSection = AppSection.PROFILES,
+                profiles = listOf(
+                    ProfileMetaUi(
+                        id = "p1", name = "Home", serverCount = 1, serverNames = listOf("Warsaw"),
+                        balanceMode = "single", hasAuth = false, allowExternalListen = false,
+                        serverIds = listOf("s1"), ruleSetIds = listOf("private-set"),
+                    ),
+                ),
+                serversLibrary = listOf(
+                    ServerLibraryItemUi(id = "s1", name = "Warsaw"),
+                    ServerLibraryItemUi(id = "s2", name = "Amsterdam"),
+                ),
+                activeProfileId = "p1",
+                editingProfileDetail = existing,
+            ),
+        )
+        val submitted = mutableListOf<ProfileDetailUi>()
+        composeRule.setContent {
+            TestLocale("en") {
+                ProtomTheme(theme = THEME_DARK) {
+                    ProfilesScreen(
+                        uiState = state,
+                        callbacks = profilesCallbacks(onSaveProfileDetail = { submitted.add(it) }),
+                        isWide = false,
+                    )
+                }
+            }
+        }
+        composeRule.onNodeWithTag("profile_add").performClick()
+        composeRule.onNodeWithTag("profile_name_input").performTextInput("Fresh")
+        composeRule.onNodeWithContentDescription("Add server").performScrollTo().performClick()
+        composeRule.onNodeWithText("Amsterdam").performClick()
+        val save = composeRule.onNodeWithTag("profile_save")
+        save.performScrollTo().performClick()
+        composeRule.runOnIdle {
+            assertEquals(1, submitted.size)
+            val payload = submitted.single()
+            assertEquals("", payload.id)
+            assertEquals(listOf("s2"), payload.serverIds)
+            assertEquals(emptyList<String>(), payload.ruleSetIds)
+            assertEquals(RoutingConfigUi(), payload.routing)
+        }
+        save.performScrollTo().assertIsNotEnabled()
+        composeRule.onNodeWithTag("profile_editor_back").performClick()
+        save.assertExists()
+
+        composeRule.runOnIdle {
+            state = state.copy(persistAck = PersistAck(1L, "profile:new", false))
+        }
+        composeRule.onNodeWithTag("profile_create_error").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("profile_name_input").assert(
+            SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("Fresh")),
+        )
+        composeRule.onNodeWithText("Amsterdam").performScrollTo().assertIsDisplayed()
+        save.performScrollTo().performClick()
+        composeRule.runOnIdle { assertEquals(listOf(submitted.first(), submitted.first()), submitted) }
+
+        composeRule.runOnIdle {
+            state = state.copy(persistAck = PersistAck(2L, "profile:new", true))
+        }
+        composeRule.onNodeWithTag("profile_name_input").assertDoesNotExist()
+        composeRule.onNodeWithText("Home").assertIsDisplayed()
+    }
+
+    @Test
     fun profileFormFiltersExistingServersOffersImportAndSavesSelection() {
         var saved: ProfileDetailUi? = null
         var importClicks = 0
@@ -213,6 +293,10 @@ class AddFlowsComposeUiTest {
                 ServerLibraryItemUi(id = "s2", name = "Amsterdam"),
             ),
             activeProfileId = "p1",
+            editingProfileDetail = ProfileDetailUi(
+                id = "p1", name = "Home", revision = 1L,
+                serverIds = listOf("s1"), serverNames = listOf("Warsaw"),
+            ),
         )
         composeRule.setContent {
             TestLocale("en") {

@@ -1140,6 +1140,19 @@ func (e *Engine) disengageKillSwitchHook(hook KillSwitchHook) error {
 // On any validation error, the existing working policy remains untouched.
 // If no session is running, it returns RoutingStatusSaved (not Applied).
 func (e *Engine) ReloadRouting(routing *RoutingConfig, split SplitTunnelConfig) (RoutingReloadResult, error) {
+	return e.reloadRouting(0, routing, split)
+}
+
+// ReloadRoutingForSession applies a policy only if it still targets the session
+// that supplied the platform-specific state used to construct that policy.
+func (e *Engine) ReloadRoutingForSession(sessionID uint64, routing *RoutingConfig, split SplitTunnelConfig) (RoutingReloadResult, error) {
+	if sessionID == 0 {
+		return RoutingReloadResult{Status: RoutingStatusSaved, Reason: "no session selected"}, nil
+	}
+	return e.reloadRouting(sessionID, routing, split)
+}
+
+func (e *Engine) reloadRouting(sessionID uint64, routing *RoutingConfig, split SplitTunnelConfig) (RoutingReloadResult, error) {
 	if e == nil {
 		return RoutingReloadResult{Status: RoutingStatusSaved}, errors.New("core: nil engine")
 	}
@@ -1154,6 +1167,10 @@ func (e *Engine) ReloadRouting(routing *RoutingConfig, split SplitTunnelConfig) 
 		}, nil
 	}
 	sess := e.active
+	if sessionID != 0 && sess.id != sessionID {
+		e.mu.Unlock()
+		return RoutingReloadResult{Status: RoutingStatusSaved, Reason: "session changed before reload"}, nil
+	}
 	cfgCopy := sess.cfgSnapshot
 	servers := sess.runtime.Servers
 	tunSess := sess.tunSess
@@ -1242,6 +1259,19 @@ func (e *Engine) ReloadRouting(routing *RoutingConfig, split SplitTunnelConfig) 
 // EvaluateActiveRoute evaluates target against the LIVE running session's Router (R2).
 // Returns (decision, true) when a session is active, or (zero, false) when idle.
 func (e *Engine) EvaluateActiveRoute(target RouteTarget) (RouteDecision, bool) {
+	return e.evaluateActiveRoute(0, target)
+}
+
+// EvaluateActiveRouteForSession keeps a route check tied to the same session
+// as any platform-specific eligibility information presented with its result.
+func (e *Engine) EvaluateActiveRouteForSession(sessionID uint64, target RouteTarget) (RouteDecision, bool) {
+	if sessionID == 0 {
+		return RouteDecision{}, false
+	}
+	return e.evaluateActiveRoute(sessionID, target)
+}
+
+func (e *Engine) evaluateActiveRoute(sessionID uint64, target RouteTarget) (RouteDecision, bool) {
 	if e == nil {
 		return RouteDecision{}, false
 	}
@@ -1251,6 +1281,10 @@ func (e *Engine) EvaluateActiveRoute(target RouteTarget) (RouteDecision, bool) {
 		return RouteDecision{}, false
 	}
 	sess := e.active
+	if sessionID != 0 && sess.id != sessionID {
+		e.mu.Unlock()
+		return RouteDecision{}, false
+	}
 	r := sess.routerPtr.Load()
 	e.mu.Unlock()
 

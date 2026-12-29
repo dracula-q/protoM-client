@@ -34,7 +34,7 @@ func (u *UI) processSplitTunnelActions(gtx layout.Context) {
 		if r.bypassModeBtns[i].Clicked(gtx) {
 			next := st.Clone()
 			next.Mode = modes[i]
-			if u.saveBypassSplitTunnel(next) {
+			if u.saveBypassSplitTunnel(gtx.Now, next) {
 				st = u.prefs.SplitTunnel
 			}
 			gtx.Execute(op.InvalidateCmd{})
@@ -59,7 +59,7 @@ func (u *UI) processSplitTunnelActions(gtx layout.Context) {
 			} else {
 				next := st.Clone()
 				next.Domains = append(next.Domains, d)
-				if u.saveBypassSplitTunnel(next) {
+				if u.saveBypassSplitTunnel(gtx.Now, next) {
 					r.bypassDomEd.SetText("")
 					st = u.prefs.SplitTunnel
 				}
@@ -85,7 +85,7 @@ func (u *UI) processSplitTunnelActions(gtx layout.Context) {
 			} else {
 				next := st.Clone()
 				next.CIDRs = append(next.CIDRs, c)
-				if u.saveBypassSplitTunnel(next) {
+				if u.saveBypassSplitTunnel(gtx.Now, next) {
 					r.bypassCIDREd.SetText("")
 					st = u.prefs.SplitTunnel
 				}
@@ -338,7 +338,7 @@ func (u *UI) layoutCombinedDomainsCard(gtx layout.Context, y, width int, compact
 				return
 			}
 			cur.Domains = slices.Delete(cur.Domains, idx, idx+1)
-			u.saveBypassSplitTunnel(cur)
+			u.saveBypassSplitTunnel(gtx.Now, cur)
 		}
 		onDelCIDR := func(idx int) {
 			cur := u.prefs.SplitTunnel.Clone()
@@ -346,7 +346,7 @@ func (u *UI) layoutCombinedDomainsCard(gtx layout.Context, y, width int, compact
 				return
 			}
 			cur.CIDRs = slices.Delete(cur.CIDRs, idx, idx+1)
-			u.saveBypassSplitTunnel(cur)
+			u.saveBypassSplitTunnel(gtx.Now, cur)
 		}
 
 		if compact {

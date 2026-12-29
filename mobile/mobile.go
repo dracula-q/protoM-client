@@ -200,6 +200,7 @@ type Controller struct {
 	mu               sync.Mutex
 	closed           bool
 	activeSessionID  uint64
+	nativeAppScope   bool
 	endedSessionID   uint64
 	activeTracker    *socketTracker
 	activeMTU        int32
@@ -440,6 +441,7 @@ func (c *Controller) clearSessionTracker(sid uint64) {
 		tr = c.activeTracker
 		c.activeTracker = nil
 		c.activeSessionID = 0
+		c.nativeAppScope = false
 	}
 	c.mu.Unlock()
 	if tr != nil {
@@ -882,6 +884,12 @@ func (c *Controller) DeleteProfile(id string) error {
 //   - Kotlin must call ParcelFileDescriptor.detachFd() immediately before
 //     invoking StartVPN and never close the detached fd afterward.
 func (c *Controller) StartVPN(profileID string, tunFD int32, mtu int32, tunCIDR string, dnsAddr string, ipv6Policy string) error {
+	return c.StartVPNWithAppSelection(profileID, tunFD, mtu, tunCIDR, dnsAddr, ipv6Policy, false)
+}
+
+// StartVPNWithAppSelection uses the same ownership contract as StartVPN.
+// selectedApps is true only when Android established this FD with a nonempty native allowlist.
+func (c *Controller) StartVPNWithAppSelection(profileID string, tunFD int32, mtu int32, tunCIDR string, dnsAddr string, ipv6Policy string, selectedApps bool) error {
 	effectiveMTU := int(mtu)
 	if effectiveMTU == 0 {
 		effectiveMTU = defaultAndroidMTU
@@ -958,6 +966,9 @@ func (c *Controller) StartVPN(profileID string, tunFD int32, mtu int32, tunCIDR 
 	c.storeMu.RLock()
 	profileRouting := compileProfileRoutingConfigPtr(loaded.Meta, splitCfg, c.store.ListRuleSets(), c.store.ListServers())
 	c.storeMu.RUnlock()
+	if profileRouting != nil {
+		*profileRouting = withVPNAppSelectionFallback(*profileRouting, selectedApps)
+	}
 
 	// Validate unified TUN routing policy (profile rules + legacy balance.pin +
 	// split tunnel) BEFORE starting the TUN stack or touching traffic (F01).
@@ -1041,6 +1052,7 @@ func (c *Controller) StartVPN(profileID string, tunFD int32, mtu int32, tunCIDR 
 		oldTracker = c.activeTracker
 	}
 	c.activeSessionID = sid
+	c.nativeAppScope = selectedApps
 	c.activeTracker = tracker
 	c.activeMTU = int32(effectiveMTU)
 	c.activeDNS = parsedDNS.String()
@@ -1521,15 +1533,34 @@ func cleanStringSlice(in []string) []string {
 	return out
 }
 
-// Android already filters packages before delivering packets to TUN.
-// Without destination rules every selected application's packet belongs in VPN
-// (including empty app-include fallback where Android VPN stays active for all apps except protoM).
+// Android filters packages before delivering packets to TUN. An app-only
+// include list must not install a second destination-only direct fallback.
 func vpnDestinationRules(st settings.SplitTunnelSettings) core.SplitTunnelConfig {
 	cfg := toCoreSplitTunnel(st)
 	if cfg.Mode == core.SplitTunnelInclude && len(cfg.Domains)+len(cfg.CIDRs) == 0 {
 		cfg.Mode = core.SplitTunnelDisabled
 	}
 	return cfg
+}
+
+// Apply only to packets admitted by a real native allowlist. The shared
+// compiler's ordered explicit rules and Block/server defaults remain intact.
+func withVPNAppSelectionFallback(routing core.RoutingConfig, selectedApps bool) core.RoutingConfig {
+	if selectedApps && routing.DefaultAction.Normalized() == core.RouteActionDirect {
+		routing.DefaultAction = core.RouteActionProxy
+	}
+	return routing
+}
+
+// A false scope is meaningful only if the StartVPN call published it for this
+// exact session. During the brief engine-start publication window it is unknown.
+func (c *Controller) vpnNativeAppScope(sessionID uint64) (selected bool, known bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if sessionID == 0 || c.activeSessionID != sessionID {
+		return false, false
+	}
+	return c.nativeAppScope, true
 }
 
 func toCoreSplitTunnel(st settings.SplitTunnelSettings) core.SplitTunnelConfig {
@@ -1951,6 +1982,12 @@ func (c *Controller) AddSubscriptionJSON(name, rawURL string, autoUpdate bool, i
 	ctx, cancel := context.WithTimeout(context.Background(), defaultSubSyncTimeout)
 	defer cancel()
 	res, updated, err := sched.TriggerNow(ctx, sub.ID)
+	// Registration has already been persisted. Even if the scheduler exits
+	// before loading this entry, retain the registered identity in the receipt.
+	if updated.ID == "" {
+		updated = sub
+		updated.LastError = profiles.RedactError(err)
+	}
 	redacted := redactSubForUI(updated)
 	if err != nil {
 		return mustMarshalJSON(subscriptionOpResult{

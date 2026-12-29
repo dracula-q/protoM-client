@@ -105,20 +105,22 @@ type routesPageState struct {
 	setEditClicks    map[string]*widget.Clickable
 
 	// 1-click Throne-style presets bar, layered add-on routes (R1), & quick domain zones.
-	profileSwitchBtn  widget.Clickable
-	reconnectApplyBtn widget.Clickable
-	routingStatus     core.RoutingApplyStatus
-	presetList        widget.List
-	presetBtns        map[string]*widget.Clickable
-	presetMatchesOnly bool
-	presetMatchesBtn  widget.Clickable
-	layerToggleBtns   map[string]*widget.Clickable
-	layerRemoveBtns   map[string]*widget.Clickable
-	catchConflictID   string
-	catchKeepProfBtn  widget.Clickable
-	catchUseLayerBtn  widget.Clickable
-	quickZoneList     widget.List
-	quickZoneClicks   map[string]*widget.Clickable
+	profileSwitchBtn       widget.Clickable
+	reconnectApplyBtn      widget.Clickable
+	routingStatus          core.RoutingApplyStatus
+	routingStatusProfileID string
+	routingStatusSessionID uint64
+	presetList             widget.List
+	presetBtns             map[string]*widget.Clickable
+	presetMatchesOnly      bool
+	presetMatchesBtn       widget.Clickable
+	layerToggleBtns        map[string]*widget.Clickable
+	layerRemoveBtns        map[string]*widget.Clickable
+	catchConflictID        string
+	catchKeepProfBtn       widget.Clickable
+	catchUseLayerBtn       widget.Clickable
+	quickZoneList          widget.List
+	quickZoneClicks        map[string]*widget.Clickable
 
 	// Personal rules draft (Server selection tab — F02 lossless + F03 100-rule scrollable editor).
 	rules                  []*routeRowDraft
@@ -506,15 +508,78 @@ func readyRuleStateForProfile(prof ProfileSummary, rsID string) readyRuleState {
 	return st
 }
 
+// reloadSavedRouting keeps the apply badge bound to the session/profile that
+// was actually reloaded. Inactive profile edits must not clear the running
+// profile's pending-reconnect state.
+func (u *UI) reloadSavedRouting(profileID string) core.RoutingApplyStatus {
+	snap := u.backend.Snapshot()
+	rel, err := u.backendReloadActiveRouting(profileID)
+	status := rel.Status
+	if err != nil {
+		status = core.RoutingStatusPendingApply
+	}
+	if status == "" {
+		status = core.RoutingStatusSaved
+	}
+	if !isSessionLocked(snap.State) || snap.ProfileID == profileID {
+		r := &u.routesPage
+		r.routingStatus = status
+		r.routingStatusProfileID = profileID
+		r.routingStatusSessionID = snap.SessionID
+	}
+	return status
+}
+
+func (r *routesPageState) routingStatusProfile(snap core.Snapshot) string {
+	// Global destinations are edited in Lists even when another profile is
+	// running. Keep that session's reconnect requirement accessible.
+	if r.tab == routesTabLists && snap.State == core.StateRunning &&
+		r.routingStatus == core.RoutingStatusPendingApply &&
+		r.routingStatusProfileID == snap.ProfileID && r.routingStatusSessionID == snap.SessionID {
+		return snap.ProfileID
+	}
+	return r.profileID
+}
+
+func (r *routesPageState) effectiveRoutingStatus(snap core.Snapshot) core.RoutingApplyStatus {
+	profileID := r.routingStatusProfile(snap)
+	if snap.State == core.StateRunning && snap.ProfileID == profileID {
+		if r.routingStatusProfileID == snap.ProfileID && r.routingStatusSessionID == snap.SessionID && r.routingStatus != "" {
+			return r.routingStatus
+		}
+		if snap.RoutingStatus != "" {
+			return snap.RoutingStatus
+		}
+		return core.RoutingStatusActive
+	}
+	if r.routingStatusProfileID == profileID && r.routingStatus == core.RoutingStatusSaved {
+		return r.routingStatus
+	}
+	return ""
+}
+
+func (u *UI) notifyRouteSaved(now time.Time, profileID string) {
+	status := u.reloadSavedRouting(profileID)
+	msg := u.t("toast.saved")
+	switch status {
+	case core.RoutingStatusActive:
+		msg += " · " + u.t("routes.statusActive")
+	case core.RoutingStatusPendingApply:
+		msg += " · " + u.t("routes.statusPending")
+	}
+	u.showToast(now, msg)
+	if strings.TrimSpace(u.routesPage.testEd.Text()) != "" {
+		if p, ok := u.activeRoutesProfile(); ok {
+			u.runRouteDryRunTest(u.backend.Snapshot(), p.BalanceMode)
+		}
+	}
+}
+
 func (u *UI) reloadRoutingAfterRuleSetChange(now time.Time, profileID string) {
 	u.RefreshProfiles()
 	u.syncRoutesVersionAfterInAppSave(profileID)
 	r := &u.routesPage
-	if rel, err := u.backendReloadActiveRouting(profileID); err == nil {
-		r.routingStatus = rel.Status
-	} else {
-		r.routingStatus = core.RoutingStatusPendingApply
-	}
+	u.reloadSavedRouting(profileID)
 	if strings.TrimSpace(r.testEd.Text()) != "" {
 		if p, ok := u.activeRoutesProfile(); ok {
 			u.runRouteDryRunTest(u.backend.Snapshot(), p.BalanceMode)
@@ -996,9 +1061,8 @@ func (u *UI) layoutRoutesPage(gtx layout.Context, snap core.Snapshot, bp windowB
 	if u.routesPage.profileSwitchBtn.Clicked(gtx) && len(u.profiles) > 1 {
 		u.toggleDropdown("routes-profile", gtx.Now)
 	}
-	if u.routesPage.reconnectApplyBtn.Clicked(gtx) && isSessionLocked(snap.State) && snap.ProfileID != "" {
+	if u.routesPage.reconnectApplyBtn.Clicked(gtx) && isSessionLocked(snap.State) && snap.ProfileID != "" && snap.ProfileID == u.routesPage.routingStatusProfile(snap) {
 		u.reconnectToProfile(snap.ProfileID, gtx.Now)
-		u.routesPage.routingStatus = core.RoutingStatusActive
 	}
 
 	profName := u.t("ov.selectProfile")
@@ -1046,16 +1110,10 @@ func (u *UI) layoutRoutesPage(gtx layout.Context, snap core.Snapshot, bp windowB
 
 	// Compact edited-profile switcher + live policy status badge on profile-scoped tabs.
 	hdrToolsW := 0
-	if u.routesPage.tab == routesTabRules || u.routesPage.tab == routesTabApps {
+	if u.routesPage.tab == routesTabRules || u.routesPage.tab == routesTabApps || u.routesPage.tab == routesTabLists {
 		rx := padH + innerW
-		effStatus := u.routesPage.routingStatus
-		if effStatus == "" && isSessionLocked(snap.State) && snap.ProfileID == u.routesPage.profileID {
-			effStatus = snap.RoutingStatus
-			if effStatus == "" {
-				effStatus = core.RoutingStatusActive
-			}
-		}
-		if effStatus == core.RoutingStatusPendingApply && isSessionLocked(snap.State) && snap.ProfileID == u.routesPage.profileID {
+		effStatus := u.routesPage.effectiveRoutingStatus(snap)
+		if effStatus == core.RoutingStatusPendingApply && isSessionLocked(snap.State) && snap.ProfileID == u.routesPage.routingStatusProfile(snap) {
 			recLbl := u.t("ov.reconnectNow")
 			recW := measureSecondaryButtonWidth(gtx, u.shaper, "", recLbl)
 			rx -= recW
@@ -1078,6 +1136,9 @@ func (u *UI) layoutRoutesPage(gtx layout.Context, snap core.Snapshot, bp windowB
 				stLbl = u.t("routes.statusPending")
 				stCol = u.pal.Warn
 			}
+			if u.routesPage.routingStatusProfile(snap) != u.routesPage.profileID {
+				stLbl += " · " + profiles.SanitizeText(snap.ProfileName)
+			}
 			sm := measureStyledText(gtx, u.shaper, pmStyleSmall, 1, stLbl)
 			sw := sm.Size.X + gtx.Dp(16)
 			if rx-sw > padH+gtx.Dp(180) {
@@ -1090,7 +1151,7 @@ func (u *UI) layoutRoutesPage(gtx layout.Context, snap core.Snapshot, bp windowB
 				hdrToolsW += sw + gtx.Dp(8)
 			}
 		}
-		if len(u.profiles) > 1 {
+		if u.routesPage.tab != routesTabLists && len(u.profiles) > 1 {
 			swLbl := u.tf("routes.editingProfile", profName)
 			swW := min(gtx.Dp(240), measureSelectDropdownWidth(gtx, u.shaper, swLbl))
 			if rx-swW > padH+gtx.Dp(160) {
@@ -1337,12 +1398,7 @@ func (u *UI) applyRoutingPresetWithOpts(now time.Time, preset profiles.RoutingPr
 		}
 	}
 	// Reload live session policy atomically if editing the running profile (R1).
-	rel, rerr := u.backendReloadActiveRouting(r.profileID)
-	if rerr != nil {
-		r.routingStatus = core.RoutingStatusPendingApply
-	} else {
-		r.routingStatus = rel.Status
-	}
+	u.reloadSavedRouting(r.profileID)
 	// Reload selected RuleSet editor if open so status syncs right away.
 	if r.selectedSetID != "" {
 		for _, rs := range u.backendListRuleSets() {
@@ -2759,6 +2815,66 @@ func normalizeRouteCheckHost(raw string) string {
 	return strings.Trim(s, "[]")
 }
 
+// splitRouteCheckApp preserves quoted executable paths and unquoted absolute
+// Windows executable paths (which commonly contain spaces). The optional host
+// keeps the existing app:name host syntax and destination normalization.
+func splitRouteCheckApp(rest string) (string, string, bool) {
+	rest = strings.TrimSpace(rest)
+	if rest == "" {
+		return "", "", false
+	}
+	app := ""
+	tail := ""
+	if rest[0] == '"' || rest[0] == '\'' {
+		end := strings.IndexByte(rest[1:], rest[0])
+		if end < 0 {
+			return "", "", false
+		}
+		end++
+		app = rest[1:end]
+		tail = rest[end+1:]
+		if tail != "" && tail == strings.TrimLeft(tail, " \t\r\n") {
+			return "", "", false
+		}
+	} else {
+		isWindowsPath := (len(rest) >= 3 && rest[1] == ':' && (rest[2] == '\\' || rest[2] == '/')) ||
+			strings.HasPrefix(rest, `\\`)
+		if isWindowsPath {
+			for i := 0; i+4 <= len(rest); i++ {
+				if !strings.EqualFold(rest[i:i+4], ".exe") {
+					continue
+				}
+				end := i + 4
+				after := rest[end:]
+				if after != "" && after == strings.TrimLeft(after, " \t\r\n") {
+					continue
+				}
+				if len(strings.Fields(after)) <= 1 {
+					app, tail = rest[:end], after
+					break
+				}
+			}
+			if app == "" {
+				return "", "", false
+			}
+		} else {
+			parts := strings.Fields(rest)
+			app = parts[0]
+			if len(parts) > 1 {
+				tail = parts[1]
+			}
+		}
+	}
+	if strings.TrimSpace(app) == "" {
+		return "", "", false
+	}
+	var host string
+	if fields := strings.Fields(tail); len(fields) > 0 {
+		host = normalizeRouteCheckHost(fields[0])
+	}
+	return app, host, true
+}
+
 // runRouteDryRunTest evaluates the exact same canonical compiled routing config
 // used by runtime sessions, including unsaved personal rules, unsaved catch-all
 // action, attached enabled RuleSets, unsaved AppSplit, and Bypass VPN settings.
@@ -2770,16 +2886,12 @@ func (u *UI) runRouteDryRunTest(snap core.Snapshot, balanceMode string) {
 	}
 	rt := core.RouteTarget{Network: "tcp"}
 	if strings.HasPrefix(strings.ToLower(raw), "app:") {
-		rest := strings.TrimSpace(raw[len("app:"):])
-		parts := strings.Fields(rest)
-		if len(parts) == 0 {
+		app, host, ok := splitRouteCheckApp(raw[len("app:"):])
+		if !ok {
 			u.routesPage.testResult = ""
 			return
 		}
-		rt.App = parts[0]
-		if len(parts) > 1 {
-			rt.Host = normalizeRouteCheckHost(parts[1])
-		}
+		rt.App, rt.Host = app, host
 	} else {
 		target := normalizeRouteCheckHost(raw)
 		if target == "" {
@@ -2862,10 +2974,8 @@ func (u *UI) runRouteDryRunTest(snap core.Snapshot, balanceMode string) {
 	}
 }
 
-// buildRoutingConfigFromDraft compiles the unsaved Routes/Apps draft together
-// with active RuleSetIDs and global Bypass VPN SplitTunnel settings through the
-// SINGLE canonical routingcompile.BuildCoreRoutingConfig — guaranteeing 100%
-// parity with LiveBackend runtime routing!
+// buildRoutingConfigFromDraft compiles unsaved Routes and Apps through the same
+// desktop compiler that LiveBackend uses for the active session.
 func (u *UI) buildRoutingConfigFromDraft(snap core.Snapshot, balanceMode string) core.RoutingConfig {
 	var meta profiles.ProfileMeta
 	if p, ok := u.activeRoutesProfile(); ok {
@@ -2928,7 +3038,7 @@ func (u *UI) buildRoutingConfigFromDraft(snap core.Snapshot, balanceMode string)
 
 	splitCfg := settingsToCoreSplitTunnel(u.prefs.SplitTunnel)
 	storeSets := u.backendListRuleSets()
-	return routingcompile.BuildCoreRoutingConfig(meta, splitCfg, storeSets)
+	return routingcompile.BuildDesktopCoreRoutingConfig(meta, splitCfg, storeSets)
 }
 
 // saveRoutesDraft persists the routes draft + catch-all DefaultRouteAction
@@ -2995,31 +3105,21 @@ func (u *UI) saveRoutesDraft(now time.Time) {
 		}
 	}
 	// Attempt core-confirmed live atomic routing reload if this profile is active (R1).
-	rel, rerr := u.backendReloadActiveRouting(u.routesPage.profileID)
-	if rerr != nil {
-		u.routesPage.routingStatus = core.RoutingStatusPendingApply
-		u.showToast(now, u.t("routes.statusPending"))
-	} else {
-		u.routesPage.routingStatus = rel.Status
-		switch rel.Status {
-		case core.RoutingStatusActive:
-			u.showToast(now, u.t("toast.saved")+" · "+u.t("routes.statusActive"))
-		case core.RoutingStatusPendingApply:
-			u.showToast(now, u.t("toast.saved")+" · "+u.t("routes.statusPending"))
-		default:
-			u.showToast(now, u.t("toast.saved"))
-		}
-	}
+	u.notifyRouteSaved(now, u.routesPage.profileID)
 }
 
 // saveBypassSplitTunnel persists a Domains tab change and reports any error inline.
-func (u *UI) saveBypassSplitTunnel(next settings.SplitTunnelSettings) bool {
+func (u *UI) saveBypassSplitTunnel(now time.Time, next settings.SplitTunnelSettings) bool {
 	if err := u.backend.SetSplitTunnel(next); err != nil {
 		u.routesPage.bypassErr = profiles.RedactError(err)
 		return false
 	}
 	u.routesPage.bypassErr = ""
 	u.reloadPrefs()
+	// Bypass lists affect every profile, including a running profile that is
+	// different from the one selected in the routing editor.
+	active := u.backend.Snapshot()
+	u.notifyRouteSaved(now, active.ProfileID)
 	return true
 }
 
@@ -3150,6 +3250,11 @@ func (u *UI) refreshDesktopAppsCatalogAsync() {
 }
 
 func appSelectionKey(app platform.DesktopAppInfo) string {
+	// The catalog assigns a path ID precisely when a basename is ambiguous.
+	// Keep existing basename semantics for unique entries and legacy rules.
+	if id := strings.TrimSpace(app.ID); strings.ContainsAny(id, `/\`) {
+		return id
+	}
 	if s := strings.TrimSpace(app.Executable); s != "" {
 		return s
 	}
@@ -3159,20 +3264,45 @@ func appSelectionKey(app platform.DesktopAppInfo) string {
 	return strings.TrimSpace(app.Name)
 }
 
+func normalizeDesktopAppEntry(raw string) string {
+	s := strings.ReplaceAll(strings.ToLower(strings.TrimSpace(raw)), "\\", "/")
+	for len(s) > 1 && strings.HasSuffix(s, "/") {
+		s = strings.TrimSuffix(s, "/")
+	}
+	return s
+}
+
 func appMatchesEntry(selectedEntry string, app platform.DesktopAppInfo) bool {
-	e := strings.ToLower(strings.TrimSpace(selectedEntry))
+	e := normalizeDesktopAppEntry(selectedEntry)
 	if e == "" {
 		return false
 	}
-	exe := strings.ToLower(strings.TrimSpace(app.Executable))
-	path := strings.ToLower(strings.TrimSpace(app.Path))
-	if e == exe || (path != "" && e == path) {
+	exe := normalizeDesktopAppEntry(app.Executable)
+	path := normalizeDesktopAppEntry(app.Path)
+	id := normalizeDesktopAppEntry(app.ID)
+	if strings.ContainsRune(e, '/') {
+		if e == path || e == id {
+			return true
+		}
+		winDrive := len(e) >= 2 && e[0] >= 'a' && e[0] <= 'z' && e[1] == ':'
+		// Match relative path suffixes only on component boundaries, as core
+		// does. Absolute paths must not conflate distinct executables.
+		return !strings.HasPrefix(e, "/") && !winDrive && strings.HasSuffix(path, "/"+e)
+	}
+	if e == exe || e == id {
 		return true
 	}
-	if exe != "" && strings.TrimSuffix(e, ".exe") == strings.TrimSuffix(exe, ".exe") {
-		return true
+	return exe != "" && strings.TrimSuffix(e, ".exe") == strings.TrimSuffix(exe, ".exe")
+}
+
+// Mutating a pin for an ambiguous catalog entry must target its exact key,
+// not a previously saved broad basename pin that also matched this app.
+func appPinMatchesSelection(entry string, app platform.DesktopAppInfo) bool {
+	key := normalizeDesktopAppEntry(appSelectionKey(app))
+	if strings.ContainsRune(key, '/') {
+		return normalizeDesktopAppEntry(entry) == key
 	}
-	return false
+	return appMatchesEntry(entry, app)
 }
 
 func (u *UI) isDesktopAppSelected(app platform.DesktopAppInfo) bool {
@@ -3208,9 +3338,9 @@ func (u *UI) addManualAppEntry(raw string) {
 	if val == "" {
 		return
 	}
-	low := strings.ToLower(val)
+	low := normalizeDesktopAppEntry(val)
 	for _, existing := range u.routesPage.appsSelected {
-		if strings.ToLower(strings.TrimSpace(existing)) == low {
+		if normalizeDesktopAppEntry(existing) == low {
 			return
 		}
 	}
@@ -3249,7 +3379,7 @@ func (u *UI) saveAppsDraft(now time.Time) {
 			break
 		}
 	}
-	u.showToast(now, u.t("toast.saved"))
+	u.notifyRouteSaved(now, r.profileID)
 }
 
 func (u *UI) pinnedServerForApp(app platform.DesktopAppInfo) (srvID, srvName string, pinned bool) {
@@ -3293,7 +3423,7 @@ func (u *UI) setAppPinnedServer(now time.Time, app platform.DesktopAppInfo, srvI
 		for _, row := range r.rules {
 			if normalizeMatchType(row.matchType) == profiles.RouteMatchApp &&
 				row.action == profiles.RouteActionServer &&
-				appMatchesEntry(row.valueEd.Text(), app) {
+				appPinMatchesSelection(row.valueEd.Text(), app) {
 				removed = true
 				continue
 			}
@@ -3313,7 +3443,7 @@ func (u *UI) setAppPinnedServer(now time.Time, app platform.DesktopAppInfo, srvI
 	for _, row := range r.rules {
 		if normalizeMatchType(row.matchType) == profiles.RouteMatchApp &&
 			row.action == profiles.RouteActionServer &&
-			appMatchesEntry(row.valueEd.Text(), app) {
+			appPinMatchesSelection(row.valueEd.Text(), app) {
 			row.enabled = true
 			row.serverID = srvID
 			row.serverName = srvName

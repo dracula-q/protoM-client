@@ -456,6 +456,10 @@
     <string name="toast_ruleset_saved">Rule set saved</string>
     <string name="toast_routes_saved">Routing rules saved</string>
     <string name="toast_copied">Copied</string>
+    <string name="profile_details_loading">Loading profile details…</string>
+    <string name="profile_details_load_failed">Could not load the profile. Retry before saving.</string>
+    <string name="profile_creating">Creating profile…</string>
+    <string name="profile_create_failed">Could not create the profile. Your edits have been kept; retry.</string>
     <string name="toast_profile_conflict">Profile was updated elsewhere; reloaded latest version</string>
     <string name="toast_theme_save_failed">Could not save theme</string>
     <string name="toast_ruleset_updated">Rule set updated</string>
@@ -524,7 +528,9 @@
     <string name="apps_vpn_filter_note">Controls which apps enter Android VPN. Domain and IP rules still apply inside VPN traffic. Android does not expose per-flow app identity inside TUN packets.</string>
     <string name="apps_uninstalled_section">Saved packages no longer installed</string>
     <string name="apps_uninstalled_badge">uninstalled</string>
-    <string name="apps_empty_include_warning">No apps selected: VPN will stay active for all apps except protoM until you pick at least one app.</string>
+    <string name="apps_empty_include_warning">Choose at least one installed app before connecting in this mode.</string>
+    <string name="apps_empty_include_destinations_only">No apps selected. Only the configured domains and networks use the VPN.</string>
+    <string name="vpn_start_no_selected_apps">VPN not started. Select at least one installed app.</string>
     <string name="apps_clear_selection">Clear selection</string>
     <string name="apps_disabled_summary">App routing disabled</string>
 
@@ -552,7 +558,7 @@
     <string name="routes_conflict_kill_switch_direct">Kill Switch is enabled: direct rules cannot bypass fail-closed blocking if the tunnel drops.</string>
     <string name="routes_eval_draft_badge">Draft</string>
     <string name="routes_eval_active_badge">Active VPN</string>
-    <string name="routes_eval_insufficient_data">Insufficient data (ambiguous IP without domain context)</string>
+    <string name="routes_eval_insufficient_data">Insufficient data for a definitive route</string>
     <string name="ruleset_search_placeholder">Search by name, country, zone, service, tag…</string>
     <string name="ruleset_catalog_deps">Downloads: %1$s</string>
     <string name="ruleset_migration_antizapret">This legacy AntiZapret set still points to Re:filter. Keep it or switch explicitly:</string>

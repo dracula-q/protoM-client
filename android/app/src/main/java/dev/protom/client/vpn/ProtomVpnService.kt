@@ -433,6 +433,7 @@ class ProtomVpnService : VpnService() {
             val settings = runCatching { MobileJsonParser.parseSettings(ctrl.getSettingsJSON()) }
                 .getOrDefault(dev.protom.client.state.SettingsUi())
             val effectiveMtu = MtuRules.sanitize(settings.mtu)
+            var nativeAppAllowlistActive = false
             lastStartedProfileId = profileId
 
             val outcome = startCoordinator.tryStart(
@@ -466,13 +467,14 @@ class ProtomVpnService : VpnService() {
                     // unprotected gap if establish() fails or is slow.
                 },
                 establish = {
-                    buildVpnInterface(settings.splitTunnel, effectiveMtu)?.let {
+                    buildVpnInterface(settings.splitTunnel, effectiveMtu)?.let { established ->
+                        nativeAppAllowlistActive = established.nativeAppAllowlistActive
                         // establish() replaced the previous interface. Only release
                         // its descriptor here, before Go can signal a new failure.
                         normalTunActive.set(true)
                         killSwitchManager.disengage()
                         _killSwitchActive.value = false
-                        ParcelTunDescriptor(it)
+                        ParcelTunDescriptor(established.descriptor)
                     }
                 },
                 startWithDetachedFd = { fd ->
@@ -481,13 +483,14 @@ class ProtomVpnService : VpnService() {
                         runCatching { ParcelFileDescriptor.adoptFd(fd).close() }
                         throw VpnStartCancelledException()
                     }
-                    ctrl.startVPN(
+                    ctrl.startVPNWithAppSelection(
                         profileId,
                         fd,
                         effectiveMtu,
                         TUN_IPV4_CIDR,
                         TUN_DNS_ADDR,
                         IPV6_POLICY_BLOCK,
+                        nativeAppAllowlistActive,
                     )
                     if (gateGen != null && (stopping.get() || stopGeneration.get() != gateGen)) {
                         // Manual stop/revoke/profile change won while Go was starting;
@@ -822,7 +825,12 @@ class ProtomVpnService : VpnService() {
         worker.start()
     }
 
-    private fun buildVpnInterface(splitTunnel: SplitTunnelUi, mtu: Int): ParcelFileDescriptor? {
+    private data class EstablishedVpnInterface(
+        val descriptor: ParcelFileDescriptor,
+        val nativeAppAllowlistActive: Boolean,
+    )
+
+    private fun buildVpnInterface(splitTunnel: SplitTunnelUi, mtu: Int): EstablishedVpnInterface? {
         val builder = Builder()
             .setSession("protoM")
             .setMtu(mtu)
@@ -841,11 +849,14 @@ class ProtomVpnService : VpnService() {
                 builder.addDisallowedApplication(packageName)
             }
         }
-        SplitTunnelBuilderHelper.applyPerAppRules(
+        val appFilter = SplitTunnelBuilderHelper.applyPerAppRules(
             target = filterTarget,
             ownPackageName = packageName,
             splitTunnel = splitTunnel,
         )
+        if (!appFilter.canEstablish) {
+            throw IllegalStateException(localizedContext().getString(R.string.vpn_start_no_selected_apps))
+        }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             builder.setMetered(false)
@@ -853,7 +864,9 @@ class ProtomVpnService : VpnService() {
         activePhysicalNetwork.get()?.let { net ->
             builder.setUnderlyingNetworks(arrayOf(net))
         }
-        return builder.establish()
+        return builder.establish()?.let { descriptor ->
+            EstablishedVpnInterface(descriptor, appFilter.hasNativeAppAllowlist)
+        }
     }
 
     /**

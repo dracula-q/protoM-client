@@ -83,6 +83,17 @@ func (c *Controller) reloadActiveProfileRouting(meta profiles.ProfileMeta) (core
 	if c == nil || c.engine == nil {
 		return core.RoutingReloadResult{Status: core.RoutingStatusSaved}, errors.New("mobile: nil engine")
 	}
+	snap := c.engine.Snapshot()
+	if snap.State != core.StateRunning || snap.ProfileID != meta.ID {
+		return core.RoutingReloadResult{Status: core.RoutingStatusSaved, Reason: "profile is not the active session"}, nil
+	}
+	selected, known := c.vpnNativeAppScope(snap.SessionID)
+	if !known {
+		return core.RoutingReloadResult{
+			Status: core.RoutingStatusPendingApply, PolicyRevision: snap.PolicyRevision,
+			Reason: "VPN application filter not published yet",
+		}, nil
+	}
 	c.storeMu.RLock()
 	ps := c.store
 	ss := c.settingsStore
@@ -90,7 +101,14 @@ func (c *Controller) reloadActiveProfileRouting(meta profiles.ProfileMeta) (core
 
 	var splitCfg core.SplitTunnelConfig
 	if ss != nil {
-		splitCfg = vpnDestinationRules(ss.Get().SplitTunnel)
+		norm := normalizeSplitTunnelSettings(ss.Get().SplitTunnel)
+		if norm.Mode == "include" && len(norm.Apps)+len(norm.Domains)+len(norm.CIDRs) == 0 {
+			return core.RoutingReloadResult{
+				Status: core.RoutingStatusPendingApply, PolicyRevision: snap.PolicyRevision, NeedsReconnect: true,
+				Reason: "VPN application or destination selection is empty",
+			}, nil
+		}
+		splitCfg = vpnDestinationRules(norm)
 	}
 	var allSets []profiles.RuleSet
 	var allServers []profiles.ServerMeta
@@ -99,7 +117,8 @@ func (c *Controller) reloadActiveProfileRouting(meta profiles.ProfileMeta) (core
 		allServers = ps.ListServers()
 	}
 	rc := compileProfileRoutingConfig(meta, splitCfg, allSets, allServers)
-	return c.engine.ReloadRouting(&rc, splitCfg)
+	rc = withVPNAppSelectionFallback(rc, selected)
+	return c.engine.ReloadRoutingForSession(snap.SessionID, &rc, splitCfg)
 }
 
 func (c *Controller) finishMobileLayerOp(meta profiles.ProfileMeta) string {
@@ -324,6 +343,12 @@ func (c *Controller) EvaluateActiveRouteJSON(network, host, app string) string {
 	if c == nil || c.engine == nil {
 		return mustMarshalJSON(mobileActiveRouteEvalResult{Active: false})
 	}
+	snap := c.engine.Snapshot()
+	selected, known := c.vpnNativeAppScope(snap.SessionID)
+	scope := mobileRouteCheckScope{nativeSelected: selected, pending: !known}
+	if selected || !known {
+		app = ""
+	}
 	cleanHost := extractRouteTestHost(host)
 	target := core.RouteTarget{
 		Network: strings.TrimSpace(network),
@@ -333,10 +358,11 @@ func (c *Controller) EvaluateActiveRouteJSON(network, host, app string) string {
 	if ip, err := netip.ParseAddr(target.Host); err == nil {
 		target.IP = ip
 	}
-	dec, active := c.engine.EvaluateActiveRoute(target)
+	dec, active := c.engine.EvaluateActiveRouteForSession(snap.SessionID, target)
 	if !active {
 		return mustMarshalJSON(mobileActiveRouteEvalResult{Active: false})
 	}
+	dec = annotateRouteCheckScope(dec, scope)
 	return mustMarshalJSON(mobileActiveRouteEvalResult{
 		Active:   true,
 		Decision: &dec,

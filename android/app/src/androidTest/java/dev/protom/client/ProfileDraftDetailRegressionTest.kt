@@ -38,7 +38,10 @@ import dev.protom.client.state.AppSection
 import dev.protom.client.state.ClientUiState
 import dev.protom.client.state.LocaleHelper
 import dev.protom.client.state.ProfileDetailUi
+import dev.protom.client.state.ProfileEditorReadUi
 import dev.protom.client.state.ProfileMetaUi
+import dev.protom.client.state.RouteRuleUi
+import dev.protom.client.state.RoutingConfigUi
 import dev.protom.client.state.ServerLibraryItemUi
 import dev.protom.client.ui.PmSize
 import dev.protom.client.ui.PmSpace
@@ -67,9 +70,10 @@ class ProfileDraftDetailRegressionTest {
 
     private fun callbacks(
         onSaveProfileDetail: (ProfileDetailUi) -> Unit = {},
+        onLoadProfileDetail: (String) -> Unit = {},
     ): ProfilesScreenCallbacks = ProfilesScreenCallbacks(
         onSelectProfile = {},
-        onLoadProfileDetail = {},
+        onLoadProfileDetail = onLoadProfileDetail,
         onSaveProfileDetail = onSaveProfileDetail,
         onRenameProfile = { _, _ -> },
         onDuplicateProfile = { _, _ -> },
@@ -151,6 +155,72 @@ class ProfileDraftDetailRegressionTest {
         composeRule.waitForIdle()
         assertEquals(listOf("s1", "s2"), saved?.serverIds)
         assertEquals(listOf("Warsaw", "Amsterdam"), saved?.serverNames)
+    }
+
+    @Test
+    fun existingProfileCannotSaveWithoutItsRevisionAndCanRetryWithoutLosingEdits() {
+        val loads = mutableListOf<String>()
+        val saved = mutableListOf<ProfileDetailUi>()
+        val routing = RoutingConfigUi(
+            rules = listOf(RouteRuleUi(id = "keep", domainSuffixes = listOf("example.test"), action = "direct")),
+            defaultAction = "direct",
+        )
+        val canonical = ProfileDetailUi(
+            id = "p1", name = "Home", revision = 8L,
+            serverIds = listOf("s1"), serverNames = listOf("Warsaw"), routing = routing,
+        )
+        var state by mutableStateOf(
+            ClientUiState(
+                activeSection = AppSection.PROFILES,
+                profiles = listOf(meta("p1", "Home", "s1", "Warsaw")),
+                activeProfileId = "p1",
+                editingProfileDetail = canonical.copy(id = "other", revision = 25L),
+                profileEditorRead = ProfileEditorReadUi("p1", loading = true),
+            ),
+        )
+        composeRule.setContent {
+            TestLocale("en") {
+                ProtomTheme(theme = THEME_DARK) {
+                    ProfilesScreen(
+                        uiState = state,
+                        callbacks = callbacks(
+                            onSaveProfileDetail = { saved.add(it) },
+                            onLoadProfileDetail = { loads.add(it) },
+                        ),
+                        isWide = false,
+                    )
+                }
+            }
+        }
+        composeRule.onNodeWithText("Home").performClick()
+        composeRule.onNodeWithTag("profile_name_input").performTextReplacement("Home Draft")
+        composeRule.onNodeWithTag("profile_save").performScrollTo().assertIsNotEnabled()
+
+        composeRule.runOnIdle {
+            state = state.copy(profileEditorRead = ProfileEditorReadUi("p1", loading = false))
+        }
+        val beforeRetry = composeRule.runOnIdle { loads.size }
+        composeRule.onNodeWithTag("profile_detail_retry").performScrollTo().performClick()
+        composeRule.runOnIdle { assertEquals(listOf("p1"), loads.drop(beforeRetry)) }
+
+        // Even a same-ID response without a revision isn't canonical.
+        composeRule.runOnIdle {
+            state = state.copy(profileEditorRead = ProfileEditorReadUi("p1", false, canonical.copy(revision = 0L)))
+        }
+        composeRule.onNodeWithTag("profile_save").performScrollTo().assertIsNotEnabled()
+        composeRule.runOnIdle {
+            assertTrue(saved.isEmpty())
+            state = state.copy(profileEditorRead = ProfileEditorReadUi("p1", false, canonical))
+        }
+
+        composeRule.onNodeWithTag("profile_save").performScrollTo().performClick()
+        composeRule.runOnIdle {
+            val submitted = saved.single()
+            assertEquals("p1", submitted.id)
+            assertEquals(8L, submitted.revision)
+            assertEquals("Home Draft", submitted.name)
+            assertEquals(routing, submitted.routing)
+        }
     }
 
     @Test
@@ -280,6 +350,10 @@ class ProfileDraftDetailRegressionTest {
             profiles = listOf(meta("p1", "Home", "s1", "Warsaw")),
             serversLibrary = listOf(ServerLibraryItemUi(id = "s1", name = "Warsaw")),
             activeProfileId = "p1",
+            editingProfileDetail = ProfileDetailUi(
+                id = "p1", name = "Home", revision = 1L,
+                serverIds = listOf("s1"), serverNames = listOf("Warsaw"),
+            ),
         )
         composeRule.setContent {
             TestLocale("en") {

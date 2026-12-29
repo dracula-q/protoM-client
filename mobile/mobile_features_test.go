@@ -348,6 +348,26 @@ func TestSubscriptionsLifecycleAndRedaction(t *testing.T) {
 	}
 }
 
+func TestSubscriptionRegistrationReceiptSurvivesSchedulerFailure(t *testing.T) {
+	ctrl := newTestController(t)
+	// Close the synthetic scheduler before registration: TriggerNow must return
+	// without loading the entry or making a request. The store write still succeeds.
+	if err := ctrl.scheduler.Close(); err != nil {
+		t.Fatal(err)
+	}
+	var result subscriptionOpResult
+	if err := json.Unmarshal([]byte(ctrl.AddSubscriptionJSON("Fixture", "https://example.test/receipt", false, 24)), &result); err != nil {
+		t.Fatal(err)
+	}
+	if result.OK || result.Subscription == nil || result.Subscription.ID == "" || result.Error == "" {
+		t.Fatalf("expected a registered identity and failed initial sync: %+v", result)
+	}
+	var stored []settings.SubscriptionMeta
+	if err := json.Unmarshal([]byte(ctrl.ListSubscriptionsJSON()), &stored); err != nil || len(stored) != 1 || stored[0].ID != result.Subscription.ID {
+		t.Fatalf("registration receipt disagrees with store: %+v; %v", stored, err)
+	}
+}
+
 func TestUpdaterCheckAndStrictSHA256Download(t *testing.T) {
 	apkBytes := []byte("PK\x03\x04fake-android-arm64-apk-payload")
 	goodSum := sha256.Sum256(apkBytes)

@@ -761,6 +761,16 @@ data class PersistAck(
     val routingReadBackRevision: Long? = null,
 )
 
+/** The profile editor has its own read slot, separate from routing and background refreshes. */
+data class ProfileEditorReadUi(
+    val profileId: String,
+    val loading: Boolean,
+    val detail: ProfileDetailUi? = null,
+)
+
+internal fun ProfileDetailUi?.canonicalForProfile(profileId: String): ProfileDetailUi? =
+    this?.takeIf { it.id == profileId && profileId.isNotBlank() && it.revision > 0L }
+
 data class ClientUiState(
     val profiles: List<ProfileMetaUi> = emptyList(),
     val serversLibrary: List<ServerLibraryItemUi> = emptyList(),
@@ -773,6 +783,8 @@ data class ClientUiState(
     val routingApplyStatus: RoutingApplyStatus = RoutingApplyStatus.SAVED,
     val editingRoutesProfileId: String? = null,
     val editingProfileDetail: ProfileDetailUi? = null,
+    val profileEditorRead: ProfileEditorReadUi? = null,
+    val creatingProfile: Boolean = false,
     val activeProfileId: String? = null,
     val activeProfileNeedsReconnect: Boolean = false,
     val pendingSwitchProfileId: String? = null,

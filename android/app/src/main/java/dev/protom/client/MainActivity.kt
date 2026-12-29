@@ -194,11 +194,62 @@ class MainActivityViewModel : ViewModel() {
     }
 }
 
+/** Remembers only the requested profile identity; restoration never starts a VPN. */
+internal class PendingVpnConsent {
+    sealed interface Decision {
+        data class Start(val profileId: String) : Decision
+        data object Denied : Decision
+    }
+
+    var pendingProfileId: String? = null
+        private set
+
+    fun begin(profileId: String): Boolean {
+        if (profileId.isBlank() || pendingProfileId != null) return false
+        pendingProfileId = profileId
+        return true
+    }
+
+    fun restore(profileId: String?) {
+        pendingProfileId = profileId?.takeIf { it.isNotBlank() }
+    }
+
+    fun clear() {
+        pendingProfileId = null
+    }
+
+    fun onResult(granted: Boolean): Decision? {
+        val profileId = pendingProfileId ?: return null
+        clear()
+        return if (granted) Decision.Start(profileId) else Decision.Denied
+    }
+}
+
+/** A successful binding registration is owned until one explicit unbind, even without a binder. */
+internal class ActivityServiceBinding<T : Any> {
+    private var registration: T? = null
+
+    fun bind(connection: T, register: (T) -> Boolean): Boolean {
+        if (registration != null || !register(connection)) return false
+        registration = connection
+        return true
+    }
+
+    fun accepts(connection: T): Boolean = registration === connection
+
+    fun unbind(unregister: (T) -> Unit) {
+        val connection = registration ?: return
+        // Invalidate queued callbacks before asking the framework to unbind.
+        registration = null
+        unregister(connection)
+    }
+}
+
 class MainActivity : ComponentActivity() {
 
     private var vpnService: ProtomVpnService? = null
-    private var serviceBound = false
-    private var pendingStartProfileId: String? = null
+    private val serviceBinding = ActivityServiceBinding<ServiceConnection>()
+    private val pendingVpnConsent = PendingVpnConsent()
     private var pendingRuleSetFileConsumer: ((String) -> Unit)? = null
     private var serviceEventsJob: Job? = null
     private var serviceErrorsJob: Job? = null
@@ -218,13 +269,13 @@ class MainActivity : ComponentActivity() {
     private val vpnConsentLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
-        val profileId = pendingStartProfileId
-        pendingStartProfileId = null
-        if (result.resultCode == Activity.RESULT_OK && !profileId.isNullOrBlank()) {
-            stateController.onVpnPermissionResult(true)
-            launchVpnService(profileId)
-        } else {
-            stateController.onVpnPermissionDenied()
+        when (val decision = pendingVpnConsent.onResult(result.resultCode == Activity.RESULT_OK)) {
+            is PendingVpnConsent.Decision.Start -> {
+                stateController.onVpnPermissionResult(true)
+                launchVpnService(decision.profileId)
+            }
+            PendingVpnConsent.Decision.Denied -> stateController.onVpnPermissionDenied()
+            null -> Unit // Ignore a result without a corresponding request.
         }
     }
 
@@ -269,12 +320,14 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private val serviceConnection = object : ServiceConnection {
+    // Each registration has its own identity, so callbacks left over from an older
+    // stopped Activity lifetime cannot attach to a newly registered binding.
+    private fun newServiceConnection(): ServiceConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
+            if (!serviceBinding.accepts(this)) return
             val binder = service as? ProtomVpnService.LocalBinder ?: return
             val svc = binder.service()
             vpnService = svc
-            serviceBound = true
 
             serviceEventsJob?.cancel()
             serviceEventsJob = lifecycleScope.launch {
@@ -298,11 +351,27 @@ class MainActivity : ComponentActivity() {
         }
 
         override fun onServiceDisconnected(name: ComponentName?) {
-            serviceBound = false
-            vpnService = null
-            serviceEventsJob?.cancel()
-            serviceErrorsJob?.cancel()
-            serviceKillSwitchJob?.cancel()
+            if (!serviceBinding.accepts(this)) return
+            // The registration still belongs to us; Android may reconnect it.
+            clearServiceAttachment()
+        }
+    }
+
+    private fun clearServiceAttachment() {
+        vpnService = null
+        serviceEventsJob?.cancel()
+        serviceEventsJob = null
+        serviceErrorsJob?.cancel()
+        serviceErrorsJob = null
+        serviceKillSwitchJob?.cancel()
+        serviceKillSwitchJob = null
+    }
+
+    private fun releaseServiceBinding() {
+        try {
+            serviceBinding.unbind { connection -> unbindService(connection) }
+        } finally {
+            clearServiceAttachment()
         }
     }
 
@@ -331,6 +400,7 @@ class MainActivity : ComponentActivity() {
         applySystemBarTheme(isLight = initialTheme == THEME_LIGHT)
         super.onCreate(savedInstanceState)
         installCoordinator.restorePending(savedInstanceState?.getString(STATE_PENDING_INSTALL_APK))
+        pendingVpnConsent.restore(savedInstanceState?.getString(STATE_PENDING_VPN_PROFILE_ID))
 
         val localizedToasts = object : ToastStrings {
             override fun alreadyStarting(): String = getString(R.string.toast_already_starting)
@@ -481,7 +551,7 @@ class MainActivity : ComponentActivity() {
                 val profilesCallbacks = remember(stateController) {
                     ProfilesScreenCallbacks(
                         onSelectProfile = { id -> stateController.requestProfileSwitch(id) },
-                        onLoadProfileDetail = { id -> stateController.loadProfileDetail(id) },
+                        onLoadProfileDetail = { id -> stateController.loadProfileEditorDetail(id) },
                         onSaveProfileDetail = { detail -> stateController.saveProfileDetail(detail) },
                         onRenameProfile = { id, name -> stateController.renameProfile(id, name) },
                         onDuplicateProfile = { id, name -> stateController.duplicateProfile(id, name) },
@@ -607,7 +677,9 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         val bindIntent = Intent(this, ProtomVpnService::class.java)
-        bindService(bindIntent, serviceConnection, Context.BIND_AUTO_CREATE)
+        serviceBinding.bind(newServiceConnection()) { connection ->
+            bindService(bindIntent, connection, Context.BIND_AUTO_CREATE)
+        }
     }
 
     override fun onResume() {
@@ -623,20 +695,18 @@ class MainActivity : ComponentActivity() {
         installCoordinator.pendingPath?.let { path ->
             outState.putString(STATE_PENDING_INSTALL_APK, path)
         }
+        pendingVpnConsent.pendingProfileId?.let { profileId ->
+            outState.putString(STATE_PENDING_VPN_PROFILE_ID, profileId)
+        }
     }
 
     override fun onStop() {
         super.onStop()
-        if (serviceBound) {
-            unbindService(serviceConnection)
-            serviceBound = false
-        }
-        serviceEventsJob?.cancel()
-        serviceErrorsJob?.cancel()
-        serviceKillSwitchJob?.cancel()
+        releaseServiceBinding()
     }
 
     override fun onDestroy() {
+        releaseServiceBinding()
         if (::viewModel.isInitialized && ::hostBridge.isInitialized) {
             viewModel.detachHost(hostBridge)
         }
@@ -647,12 +717,17 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun requestVpnStart(profileId: String) {
+        if (profileId.isBlank()) return
         maybeRequestNotificationPermission()
         val consentIntent = VpnService.prepare(this)
         if (consentIntent != null) {
-            pendingStartProfileId = profileId
-            vpnConsentLauncher.launch(consentIntent)
+            if (!pendingVpnConsent.begin(profileId)) return
+            runCatching { vpnConsentLauncher.launch(consentIntent) }.onFailure { error ->
+                pendingVpnConsent.clear()
+                stateController.onStartFailure(Formatters.sanitizeText(error.message))
+            }
         } else {
+            pendingVpnConsent.clear()
             stateController.onVpnPermissionResult(true)
             launchVpnService(profileId)
         }
@@ -1022,5 +1097,6 @@ class MainActivity : ComponentActivity() {
 
     private companion object {
         const val STATE_PENDING_INSTALL_APK = "pending_install_apk"
+        const val STATE_PENDING_VPN_PROFILE_ID = "pending_vpn_profile_id"
     }
 }

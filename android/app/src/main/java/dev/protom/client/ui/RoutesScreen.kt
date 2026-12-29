@@ -1706,6 +1706,19 @@ private fun ProfileRulesPane(
                                         modifier = Modifier.weight(1f),
                                     )
                                 }
+                                if (activeEval.insufficientData) {
+                                    val explain = activeEval.localizedExplanation(isRussian)
+                                    Text(
+                                        text = stringResource(R.string.routes_eval_insufficient_data),
+                                        style = PmType.Caption.copy(color = PmColor.LevelWarn),
+                                    )
+                                    if (explain.isNotEmpty()) {
+                                        Text(
+                                            text = stringResource(R.string.routes_eval_reason, explain),
+                                            style = PmType.Caption,
+                                        )
+                                    }
+                                }
                             }
                         }
                         }

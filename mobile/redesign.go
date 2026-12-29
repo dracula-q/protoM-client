@@ -1455,8 +1455,10 @@ func (c *Controller) EvaluateRouteJSON(profileID, network, host, app string) str
 	c.storeMu.RUnlock()
 
 	var splitCfg core.SplitTunnelConfig
+	var splitSettings settings.SplitTunnelSettings
 	if ss != nil {
-		splitCfg = vpnDestinationRules(ss.Get().SplitTunnel)
+		splitSettings = ss.Get().SplitTunnel
+		splitCfg = vpnDestinationRules(splitSettings)
 	}
 	var allSets []profiles.RuleSet
 	var allServers []profiles.ServerMeta
@@ -1471,7 +1473,7 @@ func (c *Controller) EvaluateRouteJSON(profileID, network, host, app string) str
 		}
 	}
 	cfg := compileProfileRoutingConfig(meta, splitCfg, allSets, allServers)
-	return evaluateRouteConfigJSON(cfg, meta.ServerNames, network, host, app)
+	return evaluateRouteConfigJSON(cfg, meta.ServerNames, network, host, app, c.routeCheckScope(meta.ID, splitSettings))
 }
 
 // EvaluateDraftRouteJSON evaluates an UNSAVED routing rule order and default action for
@@ -1494,8 +1496,10 @@ func (c *Controller) EvaluateDraftRouteJSON(profileID, routingJSON, network, hos
 	c.storeMu.RUnlock()
 
 	var splitCfg core.SplitTunnelConfig
+	var splitSettings settings.SplitTunnelSettings
 	if ss != nil {
-		splitCfg = vpnDestinationRules(ss.Get().SplitTunnel)
+		splitSettings = ss.Get().SplitTunnel
+		splitCfg = vpnDestinationRules(splitSettings)
 	}
 	var allSets []profiles.RuleSet
 	var allServers []profiles.ServerMeta
@@ -1518,7 +1522,7 @@ func (c *Controller) EvaluateDraftRouteJSON(profileID, routingJSON, network, hos
 		}
 	}
 	cfg := compileProfileRoutingConfig(meta, splitCfg, allSets, allServers)
-	return evaluateRouteConfigJSON(cfg, meta.ServerNames, network, host, app)
+	return evaluateRouteConfigJSON(cfg, meta.ServerNames, network, host, app, c.routeCheckScope(meta.ID, splitSettings))
 }
 
 func extractRouteTestHost(raw string) string {
@@ -1542,7 +1546,37 @@ func extractRouteTestHost(raw string) string {
 	return strings.Trim(strings.TrimSpace(s), "[]")
 }
 
-func evaluateRouteConfigJSON(cfg core.RoutingConfig, serverNames []string, network, host, app string) string {
+type mobileRouteCheckScope struct {
+	nativeSelected bool
+	pending        bool
+}
+
+func (c *Controller) routeCheckScope(profileID string, split settings.SplitTunnelSettings) mobileRouteCheckScope {
+	norm := normalizeSplitTunnelSettings(split)
+	// A saved list need not correspond to installed or admitted packages.
+	pending := norm.Mode == settings.SplitTunnelInclude &&
+		(len(norm.Apps) != 0 || len(norm.Domains)+len(norm.CIDRs) == 0)
+	if c.engine != nil && profileID != "" {
+		snap := c.engine.Snapshot()
+		if snap.ProfileID == profileID && snap.State == core.StateRunning {
+			selected, known := c.vpnNativeAppScope(snap.SessionID)
+			// The active interface may predate a newly saved include-only setting.
+			return mobileRouteCheckScope{nativeSelected: selected, pending: !known || (!selected && pending)}
+		}
+		if snap.ProfileID == profileID && snap.State == core.StateStarting {
+			return mobileRouteCheckScope{pending: true}
+		}
+	}
+	return mobileRouteCheckScope{pending: pending}
+}
+
+func evaluateRouteConfigJSON(cfg core.RoutingConfig, serverNames []string, network, host, app string, scope mobileRouteCheckScope) string {
+	if scope.nativeSelected {
+		cfg = withVPNAppSelectionFallback(cfg, true)
+		// The OS has selected admitted packets; Android does not attribute
+		// individual packet owners to this router.
+		app = ""
+	}
 	cleanHost := extractRouteTestHost(host)
 	target := core.RouteTarget{
 		Network: strings.TrimSpace(network),
@@ -1562,7 +1596,20 @@ func evaluateRouteConfigJSON(cfg core.RoutingConfig, serverNames []string, netwo
 	}
 	dec := router.Evaluate(target)
 	dec.PolicySource = "draft"
-	return mustMarshalJSON(dec)
+	return mustMarshalJSON(annotateRouteCheckScope(dec, scope))
+}
+
+func annotateRouteCheckScope(dec core.RouteDecision, scope mobileRouteCheckScope) core.RouteDecision {
+	if scope.nativeSelected {
+		dec.InsufficientData = true
+		dec.ExplanationEN += " (Only for traffic admitted by the Android VPN app selection; actual membership is not verified here.)"
+		dec.ExplanationRU += " (Только для трафика приложений, допущенных Android в VPN; принадлежность приложения списку здесь не проверяется.)"
+	} else if scope.pending {
+		dec.InsufficientData = true
+		dec.ExplanationEN += " (Android has not confirmed the application filter for this profile yet. The effective route may differ.)"
+		dec.ExplanationRU += " (Android ещё не подтвердил список приложений для этого профиля. Фактический маршрут может отличаться.)"
+	}
+	return dec
 }
 
 // --- Multi-mode Import Preview & Execution ---

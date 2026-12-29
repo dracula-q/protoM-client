@@ -349,19 +349,25 @@ private fun FullSubscriptionsPage(
     var autoUpdate by remember { mutableStateOf(true) }
     var intervalHours by remember { mutableStateOf(24) }
     var urlError by remember { mutableStateOf(false) }
-    var pendingCount by remember { mutableStateOf<Int?>(null) }
+    var addStartedAfter by remember { mutableStateOf<Long?>(null) }
     var confirmingId by remember { mutableStateOf<String?>(null) }
     var deleteProfiles by remember { mutableStateOf(false) }
     var expandedIds by remember { mutableStateOf(setOf<String>()) }
 
-    LaunchedEffect(subs.items.size) {
-        val p = pendingCount
-        if (p != null && subs.items.size > p) {
-            url = ""
-            name = ""
-            urlError = false
-            pendingCount = null
-            showAddForm = false
+    val addAck = uiState.persistAckFor("subscription:add")
+    val adding = subs.adding || addStartedAfter != null
+    LaunchedEffect(addAck, addStartedAfter) {
+        val requested = addStartedAfter
+        if (requested != null && addAck != null && addAck.seq > requested) {
+            // The store can retain a registered source even if its first sync failed.
+            // Only the operation's own persistence receipt confirms registration.
+            if (addAck.ok) {
+                url = ""
+                name = ""
+                urlError = false
+                showAddForm = false
+            }
+            addStartedAfter = null
         }
     }
     LaunchedEffect(confirmingId, deleteProfiles) {
@@ -372,13 +378,14 @@ private fun FullSubscriptionsPage(
         }
     }
 
-    val submit: () -> Unit = {
+    val submit: () -> Unit = submit@{
+        if (subs.adding || addStartedAfter != null) return@submit
         val trimmed = url.trim()
         if (!trimmed.lowercase(Locale.ROOT).startsWith("https://") || trimmed.length <= "https://".length) {
             urlError = true
         } else {
             urlError = false
-            pendingCount = subs.items.size
+            addStartedAfter = uiState.persistAckFor("subscription:add")?.seq ?: 0L
             actions.onAddSubscription(name.trim(), trimmed, autoUpdate, intervalHours)
         }
     }
@@ -400,6 +407,7 @@ private fun FullSubscriptionsPage(
                 label = stringResource(if (showAddForm) R.string.action_cancel else R.string.sub_add_button),
                 iconRes = if (showAddForm) R.drawable.ic_pm_close else R.drawable.ic_pm_add,
                 modifier = Modifier.testTag("subscriptions_add_toggle"),
+                enabled = !adding,
                 onClick = {
                     showAddForm = !showAddForm
                     urlError = false
@@ -420,6 +428,8 @@ private fun FullSubscriptionsPage(
                 Spacer(modifier = Modifier.height(PmSpace.s3))
                 PmTextInput(
                     value = url,
+                    enabled = !adding,
+                    modifier = Modifier.testTag("subscription_add_url"),
                     onValueChange = {
                         url = it
                         urlError = false
@@ -438,6 +448,8 @@ private fun FullSubscriptionsPage(
                 Spacer(modifier = Modifier.height(PmSpace.s3))
                 PmTextInput(
                     value = name,
+                    enabled = !adding,
+                    modifier = Modifier.testTag("subscription_add_name"),
                     onValueChange = { name = it },
                     placeholder = stringResource(R.string.sub_name_placeholder),
                     imeAction = ImeAction.Done,
@@ -446,12 +458,14 @@ private fun FullSubscriptionsPage(
                 PmToggleRow(
                     title = stringResource(R.string.sub_auto_update),
                     checked = autoUpdate,
+                    enabled = !adding,
                     onCheckedChange = { autoUpdate = it },
                 )
                 if (autoUpdate) {
                     PmSegmentedTrack(
                         options = MORE_SUB_INTERVALS.map { stringResource(R.string.sub_interval_hours, it) },
                         selectedIndex = MORE_SUB_INTERVALS.indexOf(intervalHours).coerceAtLeast(0),
+                        enabled = !adding,
                         onSelect = { idx -> intervalHours = MORE_SUB_INTERVALS[idx] },
                     )
                     Spacer(modifier = Modifier.height(PmSpace.s3))
@@ -464,8 +478,9 @@ private fun FullSubscriptionsPage(
                     Spacer(modifier = Modifier.height(PmSpace.s2))
                 }
                 PmPrimaryButton(
-                    label = stringResource(if (subs.adding) R.string.sub_adding else R.string.action_add),
-                    enabled = url.isNotBlank() && !subs.adding,
+                    label = stringResource(if (adding) R.string.sub_adding else R.string.action_add),
+                    enabled = url.isNotBlank() && !adding,
+                    modifier = Modifier.testTag("subscription_add_submit"),
                     onClick = submit,
                     fillWidth = true,
                 )

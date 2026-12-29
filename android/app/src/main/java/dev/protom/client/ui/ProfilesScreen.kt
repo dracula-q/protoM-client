@@ -51,6 +51,7 @@ import dev.protom.client.state.ProfileDetailUi
 import dev.protom.client.state.ProfileMetaUi
 import dev.protom.client.state.RoutingConfigUi
 import dev.protom.client.state.ServerLibraryItemUi
+import dev.protom.client.state.canonicalForProfile
 import kotlinx.coroutines.delay
 
 data class ProfilesScreenCallbacks(
@@ -91,6 +92,8 @@ internal class ProfileEditorDraft {
     var serverIds by mutableStateOf<List<String>>(emptyList())
     var serverNames by mutableStateOf<List<String>>(emptyList())
     var serversEdited by mutableStateOf(false)
+    var createStartedAfter by mutableStateOf<Long?>(null)
+    var createFailed by mutableStateOf(false)
 }
 
 /**
@@ -134,34 +137,53 @@ fun ProfilesScreen(
         }
     }
 
-    val startCreate = {
-        screenState.draftStore.remove(NEW_PROFILE_KEY)
-        screenState.creatingNew = true
-        if (!isWide) screenState.phoneEditing = true
-    }
-    val cancelCreate = {
-        screenState.draftStore.remove(NEW_PROFILE_KEY)
-        screenState.creatingNew = false
-        if (!isWide) screenState.phoneEditing = false
-    }
-    val closePhoneEditor = {
-        if (screenState.creatingNew) {
-            screenState.draftStore.remove(NEW_PROFILE_KEY)
-            screenState.creatingNew = false
+    val newDraft = screenState.draftStore[NEW_PROFILE_KEY]
+    val createStartedAfter = newDraft?.createStartedAfter
+    val createAck = uiState.persistAckFor(SaveCommitLogic.CHANNEL_PROFILE_NEW)
+    fun creationIsPending(): Boolean = uiState.creatingProfile ||
+        screenState.draftStore[NEW_PROFILE_KEY]?.createStartedAfter != null
+    LaunchedEffect(newDraft, createStartedAfter, createAck) {
+        if (newDraft != null && createStartedAfter != null &&
+            createAck != null && createAck.seq > createStartedAfter
+        ) {
+            newDraft.createStartedAfter = null
+            newDraft.createFailed = !createAck.ok
+            if (createAck.ok) {
+                screenState.draftStore.remove(NEW_PROFILE_KEY)
+                screenState.creatingNew = false
+                if (!isWide) screenState.phoneEditing = false
+            }
         }
-        screenState.phoneEditing = false
     }
 
-    // Hardware/system Back inside the phone editor returns to the profile list instead
-    // of leaving the section or silently dropping an unsaved draft.
-    BackHandler(enabled = screenState.creatingNew || (!isWide && screenState.phoneEditing)) {
-        if (screenState.creatingNew) {
+    val startCreate = {
+        if (!creationIsPending()) {
+            if (!screenState.creatingNew) {
+                screenState.draftStore[NEW_PROFILE_KEY] = ProfileEditorDraft()
+            }
+            screenState.creatingNew = true
+            if (!isWide) screenState.phoneEditing = true
+        }
+    }
+    val cancelCreate = {
+        if (!creationIsPending()) {
             screenState.draftStore.remove(NEW_PROFILE_KEY)
             screenState.creatingNew = false
             if (!isWide) screenState.phoneEditing = false
-        } else if (!isWide && screenState.phoneEditing) {
+        }
+    }
+    val closePhoneEditor = {
+        if (screenState.creatingNew) {
+            cancelCreate()
+        } else {
             screenState.phoneEditing = false
         }
+    }
+
+    // A submitted creation cannot be cancelled by discarding its UI; keep the draft
+    // until the backend reports success or failure.
+    BackHandler(enabled = screenState.creatingNew || (!isWide && screenState.phoneEditing)) {
+        closePhoneEditor()
     }
 
     Column(
@@ -281,9 +303,11 @@ fun ProfilesScreen(
                             isRunning = isRunning,
                             showChevron = false,
                             onClick = {
-                                screenState.creatingNew = false
-                                screenState.selectedEditId = p.id
-                                callbacks.onLoadProfileDetail(p.id)
+                                if (!creationIsPending()) {
+                                    screenState.creatingNew = false
+                                    screenState.selectedEditId = p.id
+                                    callbacks.onLoadProfileDetail(p.id)
+                                }
                             },
                         )
                         if (idx < uiState.profiles.lastIndex) PmHairlineDivider(color = PmColor.LineSubtle)
@@ -308,10 +332,6 @@ fun ProfilesScreen(
                         onCancelCreate = cancelCreate,
                         onDeleted = { id ->
                             screenState.draftStore.remove(id)
-                            screenState.creatingNew = false
-                        },
-                        onSavedNew = {
-                            screenState.draftStore.remove(NEW_PROFILE_KEY)
                             screenState.creatingNew = false
                         },
                         callbacks = callbacks,
@@ -340,11 +360,6 @@ fun ProfilesScreen(
                     onCancelCreate = closePhoneEditor,
                     onDeleted = { id ->
                         screenState.draftStore.remove(id)
-                        screenState.creatingNew = false
-                        screenState.phoneEditing = false
-                    },
-                    onSavedNew = {
-                        screenState.draftStore.remove(NEW_PROFILE_KEY)
                         screenState.creatingNew = false
                         screenState.phoneEditing = false
                     },
@@ -476,19 +491,24 @@ private fun ProfileEditorBody(
     draft: ProfileEditorDraft,
     onCancelCreate: () -> Unit,
     onDeleted: (String) -> Unit,
-    onSavedNew: () -> Unit,
     callbacks: ProfilesScreenCallbacks,
 ) {
-    val meta = uiState.profiles.firstOrNull { it.id == selectedId }
-    val loadedDetail = uiState.editingProfileDetail?.takeIf { it.id == selectedId }
+    val meta = uiState.profiles.firstOrNull { !creatingNew && it.id == selectedId }
+    val editorRead = uiState.profileEditorRead
+    val canonicalDetail = when {
+        editorRead == null -> uiState.editingProfileDetail
+        editorRead.profileId == selectedId && !editorRead.loading -> editorRead.detail
+        else -> null
+    }.canonicalForProfile(selectedId)
+    val loadedDetail = if (creatingNew) null else canonicalDetail
     val isRunningThis = !creatingNew && uiState.isSessionActive && uiState.snapshot.profileId == selectedId
 
     val sourceName = loadedDetail?.name ?: meta?.name ?: ""
     val sourceBalanceMode = loadedDetail?.balanceMode ?: meta?.balanceMode ?: "single"
     val sourceActiveCount = loadedDetail?.activeCount ?: meta?.activeCount ?: 0
     val sourceFailover = loadedDetail?.failover ?: meta?.failover ?: true
-    val sourceServerIds = loadedDetail?.serverIds?.ifEmpty { null } ?: meta?.serverIds ?: emptyList()
-    val sourceServerNames = loadedDetail?.serverNames?.ifEmpty { null } ?: meta?.serverNames ?: emptyList()
+    val sourceServerIds = loadedDetail?.serverIds ?: meta?.serverIds ?: emptyList()
+    val sourceServerNames = loadedDetail?.serverNames ?: meta?.serverNames ?: emptyList()
     val sourceRuleSetIds = loadedDetail?.ruleSetIds ?: meta?.ruleSetIds ?: emptyList()
 
     var showAddServerMenu by remember(selectedId, creatingNew) { mutableStateOf(false) }
@@ -554,6 +574,53 @@ private fun ProfileEditorBody(
     )
     val profileCanSubmit = draft.name.trim().isNotEmpty() &&
         (draft.serverIds.isNotEmpty() || draft.serverNames.isNotEmpty())
+
+    if (creatingNew && (draft.createStartedAfter != null || uiState.creatingProfile)) {
+        PmPanelCard {
+            Text(
+                text = stringResource(R.string.profile_creating),
+                style = PmType.SectionSmall,
+            )
+            Spacer(modifier = Modifier.height(PmSpace.s2))
+            Text(text = draft.name, style = PmType.Body)
+            Spacer(modifier = Modifier.height(PmSpace.s4))
+            PmPrimaryButton(
+                label = stringResource(R.string.action_save),
+                enabled = false,
+                fillWidth = true,
+                modifier = Modifier.testTag("profile_save"),
+                onClick = {},
+            )
+        }
+        return
+    }
+
+    if (creatingNew && draft.createFailed) {
+        Text(
+            text = stringResource(R.string.profile_create_failed),
+            style = PmType.Caption.copy(color = PmColor.StatusDanger),
+            modifier = Modifier.testTag("profile_create_error"),
+        )
+        Spacer(modifier = Modifier.height(PmSpace.s4))
+    }
+
+    if (!creatingNew && canonicalDetail == null) {
+        val failed = editorRead != null && editorRead.profileId == selectedId && !editorRead.loading
+        Text(
+            text = stringResource(if (failed) R.string.profile_details_load_failed else R.string.profile_details_loading),
+            style = PmType.Caption.copy(color = if (failed) PmColor.StatusDanger else PmColor.TextSecondary),
+            modifier = Modifier.testTag("profile_detail_read_status"),
+        )
+        if (failed) {
+            Spacer(modifier = Modifier.height(PmSpace.s2))
+            PmSecondaryButton(
+                label = stringResource(R.string.action_retry),
+                onClick = { callbacks.onLoadProfileDetail(selectedId) },
+                modifier = Modifier.testTag("profile_detail_retry"),
+            )
+        }
+        Spacer(modifier = Modifier.height(PmSpace.s4))
+    }
 
     // Profile name input + quick Duplicate / Delete / Set active row.
     Text(
@@ -860,6 +927,7 @@ private fun ProfileEditorBody(
                 modifier = (if (showCancelButton) Modifier.weight(1f) else Modifier)
                     .testTag("profile_save"),
                 onClick = {
+                    if (draft.createStartedAfter != null || uiState.creatingProfile) return@PmPrimaryButton
                     val detail = ProfileDetailUi(
                         id = "",
                         name = draft.name.trim(),
@@ -870,39 +938,34 @@ private fun ProfileEditorBody(
                         balanceMode = draft.balanceMode,
                         activeCount = draft.activeCount,
                         failover = draft.failover,
-                        ruleSetIds = sourceRuleSetIds,
-                        routing = loadedDetail?.routing ?: RoutingConfigUi(),
+                        ruleSetIds = emptyList(),
+                        routing = RoutingConfigUi(),
                         allowExternalListen = false,
                         hasAuth = false,
                     )
+                    draft.createStartedAfter = uiState.persistAckFor(SaveCommitLogic.CHANNEL_PROFILE_NEW)?.seq ?: 0L
+                    draft.createFailed = false
                     callbacks.onSaveProfileDetail(detail)
-                    onSavedNew()
                 },
             )
         } else {
             SaveCommitPrimaryButton(
-                dirty = isDirty || !profileCanSubmit,
+                dirty = isDirty || !profileCanSubmit || canonicalDetail == null,
                 saving = profileSaveSession.saving,
-                canSubmit = profileCanSubmit,
+                canSubmit = profileCanSubmit && canonicalDetail != null,
                 fillWidth = true,
                 modifier = Modifier.testTag("profile_save"),
                 onSave = {
+                    val detail = canonicalDetail ?: return@SaveCommitPrimaryButton
                     if (!profileSaveSession.begin(profileFingerprint)) return@SaveCommitPrimaryButton
                     callbacks.onSaveProfileDetail(
-                        ProfileDetailUi(
-                            id = selectedId,
-                            name = draft.name.trim(),
-                            revision = loadedDetail?.revision ?: 0L,
-                            subscriptionId = loadedDetail?.subscriptionId ?: meta?.subscriptionId ?: "",
-                            serverIds = draft.serverIds,
-                            serverNames = draft.serverNames,
-                            balanceMode = draft.balanceMode,
-                            activeCount = draft.activeCount,
-                            failover = draft.failover,
-                            ruleSetIds = sourceRuleSetIds,
-                            routing = loadedDetail?.routing ?: RoutingConfigUi(),
-                            allowExternalListen = loadedDetail?.allowExternalListen ?: meta?.allowExternalListen ?: false,
-                            hasAuth = loadedDetail?.hasAuth ?: meta?.hasAuth ?: false,
+                        detail.copy(
+                            name = if (draft.nameEdited) draft.name.trim() else detail.name,
+                            serverIds = if (draft.serversEdited) draft.serverIds else detail.serverIds,
+                            serverNames = if (draft.serversEdited) draft.serverNames else detail.serverNames,
+                            balanceMode = if (draft.balanceEdited) draft.balanceMode else detail.balanceMode,
+                            activeCount = if (draft.activeCountEdited) draft.activeCount else detail.activeCount,
+                            failover = if (draft.failoverEdited) draft.failover else detail.failover,
                         ),
                     )
                 },

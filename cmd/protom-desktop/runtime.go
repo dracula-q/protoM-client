@@ -264,7 +264,7 @@ func buildDesktopRoutingConfig(meta profiles.ProfileMeta, storeSets []profiles.R
 	if !profiles.ShouldUseProfileRouter(meta) {
 		return nil
 	}
-	rc := routingcompile.BuildCoreRoutingConfig(meta, splitCfg, storeSets)
+	rc := routingcompile.BuildDesktopCoreRoutingConfig(meta, splitCfg, storeSets)
 	return &rc
 }
 

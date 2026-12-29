@@ -17,15 +17,18 @@ data class SplitTunnelApplyResult(
     val mode: SplitTunnelMode,
     val appliedPackages: List<String>,
     val skippedPackages: List<String>,
-    val fellBackToDisallowedSelf: Boolean = false,
-)
+    val needsNativeAppAllowlist: Boolean = false,
+) {
+    val hasNativeAppAllowlist: Boolean get() = needsNativeAppAllowlist && appliedPackages.isNotEmpty()
+    val canEstablish: Boolean get() = !needsNativeAppAllowlist || hasNativeAppAllowlist
+}
 
 /**
  * Applies SplitTunnelUi per-app rules to a VpnService.Builder safely:
  *  - DISABLED: disallows own package so VPN transport sockets never loop.
  *  - EXCLUDE: disallows own package + every selected package (ignoring missing packages).
- *  - INCLUDE: allows every selected package EXCEPT own package (never looping own transport);
- *    if zero packages could be allowed, safely falls back to disallowing own package.
+ *  - INCLUDE: only selected packages may enter. Android treats an empty OS allowlist as
+ *    all apps; never establish in this state unless this is an explicit destinations-only policy.
  */
 object SplitTunnelBuilderHelper {
     fun applyPerAppRules(
@@ -76,6 +79,16 @@ object SplitTunnelBuilderHelper {
             }
 
             SplitTunnelMode.INCLUDE -> {
+                val destinationsOnly = cleaned.isEmpty() &&
+                    (splitTunnel.domains.any { it.isNotBlank() } || splitTunnel.cidrs.any { it.isNotBlank() })
+                if (destinationsOnly) {
+                    if (own.isNotEmpty()) runCatching { target.addDisallowedApplication(own) }
+                    return SplitTunnelApplyResult(
+                        mode = SplitTunnelMode.INCLUDE,
+                        appliedPackages = emptyList(),
+                        skippedPackages = emptyList(),
+                    )
+                }
                 val applied = ArrayList<String>()
                 val skipped = ArrayList<String>()
                 for (pkg in cleaned) {
@@ -87,19 +100,11 @@ object SplitTunnelBuilderHelper {
                     val ok = runCatching { target.addAllowedApplication(pkg) }.isSuccess
                     if (ok) applied.add(pkg) else skipped.add(pkg)
                 }
-                if (applied.isEmpty() && own.isNotEmpty()) {
-                    runCatching { target.addDisallowedApplication(own) }
-                    return SplitTunnelApplyResult(
-                        mode = SplitTunnelMode.INCLUDE,
-                        appliedPackages = emptyList(),
-                        skippedPackages = skipped,
-                        fellBackToDisallowedSelf = true,
-                    )
-                }
                 SplitTunnelApplyResult(
                     mode = SplitTunnelMode.INCLUDE,
                     appliedPackages = applied,
                     skippedPackages = skipped,
+                    needsNativeAppAllowlist = true,
                 )
             }
         }

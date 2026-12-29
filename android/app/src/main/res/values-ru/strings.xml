@@ -463,6 +463,10 @@
     <string name="toast_ruleset_saved">Набор правил сохранён</string>
     <string name="toast_routes_saved">Правила маршрутизации сохранены</string>
     <string name="toast_copied">Скопировано</string>
+    <string name="profile_details_loading">Загружаем данные профиля…</string>
+    <string name="profile_details_load_failed">Не удалось загрузить профиль. Повторите попытку, чтобы сохранить правки.</string>
+    <string name="profile_creating">Создаём профиль…</string>
+    <string name="profile_create_failed">Не удалось создать профиль. Изменения сохранены в черновике; повторите попытку.</string>
     <string name="toast_profile_conflict">Профиль изменён в другом месте; загружена актуальная версия</string>
     <string name="toast_theme_save_failed">Не удалось сохранить тему</string>
     <string name="toast_ruleset_updated">Набор правил обновлён</string>
@@ -531,7 +535,9 @@
     <string name="apps_vpn_filter_note">Управляет допуском приложений в Android VPN. Правила доменов и IP действуют отдельно внутри туннеля. Android не передаёт имя приложения для отдельных потоков в TUN.</string>
     <string name="apps_uninstalled_section">Сохранённые, но удалённые приложения</string>
     <string name="apps_uninstalled_badge">удалено</string>
-    <string name="apps_empty_include_warning">Приложения не выбраны: VPN продолжит работать для всех приложений кроме protoM, пока не выбран хотя бы один пакет.</string>
+    <string name="apps_empty_include_warning">Выберите хотя бы одно установленное приложение перед подключением в этом режиме.</string>
+    <string name="apps_empty_include_destinations_only">Приложения не выбраны. Через VPN пойдут только заданные домены и сети.</string>
+    <string name="vpn_start_no_selected_apps">VPN не запущен. Выберите хотя бы одно установленное приложение.</string>
     <string name="apps_clear_selection">Очистить выбор</string>
     <string name="apps_disabled_summary">Маршрутизация приложений отключена</string>
 
@@ -559,7 +565,7 @@
     <string name="routes_conflict_kill_switch_direct">Включён Kill Switch: прямые правила не обойдут блокировку при обрыве туннеля.</string>
     <string name="routes_eval_draft_badge">Черновик</string>
     <string name="routes_eval_active_badge">Активный VPN</string>
-    <string name="routes_eval_insufficient_data">Недостаточно данных (неоднозначный IP без домена)</string>
+    <string name="routes_eval_insufficient_data">Недостаточно данных для однозначного маршрута</string>
     <string name="ruleset_search_placeholder">Поиск по имени, стране, зоне, сервису, тегу…</string>
     <string name="ruleset_catalog_deps">Загрузки: %1$s</string>
     <string name="ruleset_migration_antizapret">Устаревший набор AntiZapret всё ещё указывает на Re:filter. Оставьте его или переключите явно:</string>

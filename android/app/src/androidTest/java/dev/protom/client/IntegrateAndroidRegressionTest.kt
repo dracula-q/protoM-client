@@ -2,16 +2,24 @@ package dev.protom.client
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
@@ -20,8 +28,10 @@ import dev.protom.client.state.ClientUiState
 import dev.protom.client.state.DiagnosticsActions
 import dev.protom.client.state.MorePage
 import dev.protom.client.state.ProfileMetaUi
+import dev.protom.client.state.PersistAck
 import dev.protom.client.state.SettingsActions
 import dev.protom.client.state.SettingsUi
+import dev.protom.client.state.SubscriptionUi
 import dev.protom.client.ui.MoreScreen
 import dev.protom.client.ui.OverviewCallbacks
 import dev.protom.client.ui.ProfilesScreenCallbacks
@@ -130,7 +140,9 @@ class IntegrateAndroidRegressionTest {
         onRefreshInstalledApps = {},
     )
 
-    private fun settingsActions() = SettingsActions(
+    private fun settingsActions(
+        onAddSubscription: (String, String, Boolean, Int) -> Unit = { _, _, _, _ -> },
+    ) = SettingsActions(
         onSelectTab = {},
         onSetLanguage = {},
         onSetStartOnBoot = {},
@@ -140,7 +152,7 @@ class IntegrateAndroidRegressionTest {
         onOpenSystemVpnSettings = {},
         onSaveSplitTunnel = {},
         onRefreshInstalledApps = {},
-        onAddSubscription = { _, _, _, _ -> },
+        onAddSubscription = onAddSubscription,
         onUpdateSubscription = {},
         onUpdateAllSubscriptions = {},
         onToggleSubscriptionAutoUpdate = { _, _ -> },
@@ -228,6 +240,57 @@ class IntegrateAndroidRegressionTest {
         var reported: Boolean? = null
         setShell(width = 920, height = 700, wideSplitPanels = false) { reported = it }
         assertEquals(false, reported)
+    }
+
+    @Test
+    fun subscriptionDoneLocksTheFormUntilItsOwnCompletionAndPermitsRetry() {
+        var submissions = 0
+        var state by mutableStateOf(
+            ClientUiState(activeSection = AppSection.MORE, activeMorePage = MorePage.SUBSCRIPTIONS),
+        )
+        composeRule.setContent {
+            TestLocale("en") {
+                ProtomTheme(theme = THEME_LIGHT) {
+                    MoreScreen(
+                        state,
+                        settingsActions(onAddSubscription = { _, _, _, _ -> submissions++ }),
+                        diagnosticsActions(), onSelectPage = {}, isWide = false,
+                    )
+                }
+            }
+        }
+        composeRule.onNodeWithTag("subscriptions_add_toggle").performClick()
+        composeRule.onNodeWithTag("subscription_add_url").performTextInput("https://example.test/feed")
+        val name = composeRule.onNodeWithTag("subscription_add_name")
+        name.performTextInput("Example")
+        name.performImeAction()
+
+        // Fake controller has not published the pending flag; the UI's immediate
+        // guard still excludes another tap/IME edit in the same submission.
+        composeRule.onNodeWithTag("subscription_add_submit").performScrollTo().assertIsNotEnabled()
+        name.assertIsNotEnabled()
+        composeRule.runOnIdle {
+            assertEquals(1, submissions)
+            state = state.copy(persistAck = PersistAck(1L, "another:write", true))
+        }
+        composeRule.onNodeWithTag("subscription_add_submit").assertIsNotEnabled()
+        composeRule.runOnIdle {
+            // An unrelated list change must not masquerade as our failed registration.
+            state = state.copy(
+                persistAck = PersistAck(2L, "subscription:add", false),
+                subscriptionsState = state.subscriptionsState.copy(
+                    items = listOf(SubscriptionUi("other", "Other", "https://example.test/[REDACTED]")),
+                ),
+            )
+        }
+        composeRule.onNodeWithTag("subscription_add_submit").assertIsEnabled().performClick()
+        composeRule.runOnIdle {
+            assertEquals(2, submissions)
+            // The controller can acknowledge persistence despite a failed first sync;
+            // the list size stays unchanged, so the receipt alone closes the form.
+            state = state.copy(persistAck = PersistAck(3L, "subscription:add", true))
+        }
+        composeRule.onNodeWithTag("subscriptions_add_toggle").assertTextEquals("Add subscription")
     }
 
     @Test

@@ -231,13 +231,20 @@ func ApplyOutboundPolicy(cfg *config.Client, policy OutboundPolicy) error {
 	return nil
 }
 
+// AppIncludePolicy is an allow-list for profile routing by process. A non-nil
+// policy with no apps selects nothing, rather than disabling app selection.
+type AppIncludePolicy struct {
+	Apps []string `json:"apps,omitempty"`
+}
+
 // RoutingConfig defines profile-scoped ordered routing rules, reusable rule
 // sets, default action, and default outbound selection policy.
 type RoutingConfig struct {
-	Rules         []RouteRule    `json:"rules,omitempty"`
-	RuleSets      []RuleSet      `json:"rule_sets,omitempty"`
-	DefaultAction RouteAction    `json:"default_action,omitempty"`
-	Outbound      OutboundPolicy `json:"outbound,omitempty"`
+	Rules         []RouteRule       `json:"rules,omitempty"`
+	RuleSets      []RuleSet         `json:"rule_sets,omitempty"`
+	DefaultAction RouteAction       `json:"default_action,omitempty"`
+	Outbound      OutboundPolicy    `json:"outbound,omitempty"`
+	AppInclude    *AppIncludePolicy `json:"app_include,omitempty"`
 }
 
 // RouteTarget describes a connection target for route evaluation and dry-run testing.
@@ -684,6 +691,7 @@ type Router struct {
 	defaultAction RouteAction
 	hasDomains    bool
 	hasApps       bool
+	appInclude    *appSet
 
 	cacheMu  sync.RWMutex
 	ipCache  map[netip.Addr][]routerDNSEntry
@@ -869,12 +877,22 @@ func NewRouter(cfg RoutingConfig, knownServers ...string) (*Router, error) {
 		return nil, err
 	}
 
+	var include *appSet
+	if cfg.AppInclude != nil {
+		include = new(appSet)
+		for _, raw := range cfg.AppInclude.Apps {
+			include.add(raw)
+		}
+		anyApps = anyApps || !include.empty()
+	}
+
 	return &Router{
 		cfg:           cloneRoutingConfig(cfg, defaultAction),
 		rules:         compiled,
 		defaultAction: defaultAction,
 		hasDomains:    anyDomains,
 		hasApps:       anyApps,
+		appInclude:    include,
 		ipCache:       make(map[netip.Addr][]routerDNSEntry),
 		maxCache:      defaultRouterDNSCap,
 		now:           time.Now,
@@ -1025,12 +1043,12 @@ func normalizeAppID(raw string) string {
 	return normalizeAppPath(raw)
 }
 
-// Active reports whether r has any enabled rules or a non-proxy default action.
+// Active reports whether r has app selection, enabled rules, or a non-proxy default action.
 func (r *Router) Active() bool {
 	if r == nil {
 		return false
 	}
-	return len(r.rules) > 0 || r.defaultAction != RouteActionProxy
+	return r.appInclude != nil || len(r.rules) > 0 || r.defaultAction != RouteActionProxy
 }
 
 // HasDomainRules reports whether r has at least one enabled rule with domain,
@@ -1098,6 +1116,26 @@ func (r *Router) Evaluate(target RouteTarget) RouteDecision {
 		}
 	}
 	app := normalizeAppID(target.App)
+	if r.appInclude != nil && target.AppUnknown {
+		// Treat attributed and unattributed as distinct, even if a caller
+		// accidentally supplied a name together with the unknown-owner flag.
+		app = ""
+	}
+	if r.appInclude != nil && (r.appInclude.empty() || (app != "" && !r.appInclude.match(app))) {
+		// Destination rules only apply inside a selected application's
+		// policy. Preserve an explicitly blocked catch-all for other apps.
+		if r.defaultAction == RouteActionBlock {
+			return r.enrichDecision(r.defaultDecision(), false)
+		}
+		return r.enrichDecision(RouteDecision{
+			Action:   RouteActionDirect,
+			Outbound: "direct",
+			RuleID:   "app-split-outside",
+			Rule:     "Outside App Split Include",
+			Reason:   "rule:direct",
+			Matched:  true,
+		}, false)
+	}
 	netName := strings.ToLower(strings.TrimSpace(target.Network))
 
 	// Fast/exact path when we have an explicit domain name (SOCKS5, HTTP, or TUN SNI/Host).
@@ -1157,6 +1195,17 @@ func (r *Router) Evaluate(target RouteTarget) RouteDecision {
 	if allSame {
 		dec := evals[0].dec
 		dec.Ambiguous = true
+		if r.appInclude != nil && firstAct == RouteActionDirect && target.AppUnknown {
+			// A matched direct domain must not hide an unmatched direct
+			// fallback on the same IP when the owner could be selected.
+			for _, ev := range evals {
+				if !ev.dec.Matched {
+					fallback := r.applyUnknownAppSafety(ev.dec, true)
+					fallback.Ambiguous = true
+					return fallback
+				}
+			}
+		}
 		return dec
 	}
 
@@ -1222,7 +1271,7 @@ func (r *Router) applyUnknownAppSafety(dec RouteDecision, appUnknown bool) Route
 	if dec.Matched && dec.Action != RouteActionDirect {
 		return dec
 	}
-	needsFailClosed := r.HasStrictAppOnlyRules()
+	needsFailClosed := r.appInclude != nil || r.HasStrictAppOnlyRules()
 	if !needsFailClosed {
 		for i := range r.rules {
 			if r.rules[i].id == "app-split-include" || (r.rules[i].appOnly && r.rules[i].action == RouteActionBlock) {
@@ -1370,6 +1419,18 @@ func (r *Router) evalConcrete(netName, host string, ip netip.Addr, app string) (
 		if ok, setName := rule.matchIP(ip); ok {
 			return r.decisionForRule(rule, setName), i, rule.strict
 		}
+	}
+	if r.appInclude != nil && r.appInclude.match(app) {
+		// For a selected app, VPN is only the fallback: explicit profile,
+		// layer, destination split and server rules have already been checked.
+		return RouteDecision{
+			Action:   RouteActionProxy,
+			Outbound: "proxy",
+			RuleID:   "app-split-include",
+			Rule:     "App Split Include",
+			Reason:   "rule:proxy",
+			Matched:  true,
+		}, len(r.rules), false
 	}
 	return r.defaultDecision(), len(r.rules), false
 }
@@ -1667,6 +1728,9 @@ func cloneRoutingConfig(cfg RoutingConfig, defaultAction RouteAction) RoutingCon
 			ServerOrder: append([]string(nil), cfg.Outbound.ServerOrder...),
 			ActiveCount: cfg.Outbound.ActiveCount,
 		},
+	}
+	if cfg.AppInclude != nil {
+		out.AppInclude = &AppIncludePolicy{Apps: append([]string(nil), cfg.AppInclude.Apps...)}
 	}
 	if cfg.Outbound.Failover != nil {
 		v := *cfg.Outbound.Failover

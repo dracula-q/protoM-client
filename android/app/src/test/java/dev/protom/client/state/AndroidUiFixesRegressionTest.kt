@@ -618,6 +618,21 @@ class AndroidUiFixesRegressionTest {
             ActiveVpnApplyPolicy.TunnelAction.RELOAD_ROUTING,
             ActiveVpnApplyPolicy.splitTunnelAction(excludeApps, excludeApps.copy(domains = listOf("b.example"))),
         )
+        // Empty INCLUDE must return to the native startup guard instead of live-reloading.
+        val destinationsOnly = SplitTunnelUi(mode = SplitTunnelMode.INCLUDE, domains = listOf("private.invalid"))
+        val emptyInclude = destinationsOnly.copy(domains = emptyList())
+        assertEquals(
+            ActiveVpnApplyPolicy.TunnelAction.RECONNECT,
+            ActiveVpnApplyPolicy.splitTunnelAction(destinationsOnly, emptyInclude),
+        )
+        assertEquals(
+            ActiveVpnApplyPolicy.TunnelAction.RECONNECT,
+            ActiveVpnApplyPolicy.splitTunnelAction(disabled, emptyInclude),
+        )
+        assertEquals(
+            ActiveVpnApplyPolicy.TunnelAction.RELOAD_ROUTING,
+            ActiveVpnApplyPolicy.splitTunnelAction(destinationsOnly, destinationsOnly.copy(domains = listOf("other.invalid"))),
+        )
         // Non-running states or engaged Kill Switch are never auto-applied.
         assertEquals(
             null,

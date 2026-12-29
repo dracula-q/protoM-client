@@ -46,6 +46,8 @@ type CompiledRoutingPlan struct {
 	RuleSets             []CompiledRuleSet
 	Rules                []CompiledRouteRule
 	OverriddenSingleKeys map[string]bool
+	HasAppInclude        bool
+	IncludedApps         []string
 }
 
 // ShouldUseProfileRouter reports whether meta configures any profile-scoped routing
@@ -174,6 +176,16 @@ func ruleSetEffectiveAction(rs RuleSet) string {
 // any RuleSet with Enabled == false is NEVER emitted as an active rule (even if listed in
 // meta.RuleSetIDs or referenced by a RouteMatchRuleSet rule).
 func CompileProfileRoutingPlan(meta ProfileMeta, baseDefaultAction string, ruleSets []RuleSet) CompiledRoutingPlan {
+	return compileProfileRoutingPlan(meta, baseDefaultAction, ruleSets, false)
+}
+
+// CompileDesktopProfileRoutingPlan scopes destination rules to selected
+// applications in INCLUDE mode instead of appending the legacy match rule.
+func CompileDesktopProfileRoutingPlan(meta ProfileMeta, baseDefaultAction string, ruleSets []RuleSet) CompiledRoutingPlan {
+	return compileProfileRoutingPlan(meta, baseDefaultAction, ruleSets, true)
+}
+
+func compileProfileRoutingPlan(meta ProfileMeta, baseDefaultAction string, ruleSets []RuleSet, scopeAppInclude bool) CompiledRoutingPlan {
 	effectiveSets := ruleSets
 	if len(effectiveSets) == 0 {
 		effectiveSets = BuiltinRuleSetTemplates()
@@ -262,6 +274,10 @@ func CompileProfileRoutingPlan(meta ProfileMeta, baseDefaultAction string, ruleS
 		OutboundFailover:     cloneBoolPtr(meta.Failover),
 		RuleSets:             compiledSets,
 		OverriddenSingleKeys: make(map[string]bool),
+		HasAppInclude:        scopeAppInclude && appMode == AppSplitInclude,
+	}
+	if plan.HasAppInclude {
+		plan.IncludedApps = appList
 	}
 
 	existingSetRefs := make(map[string]bool)
@@ -514,10 +530,9 @@ func CompileProfileRoutingPlan(meta ProfileMeta, baseDefaultAction string, ruleS
 
 	// Refresh compiledSets slice on plan because ensureCompiledSet may have added per-profile sets.
 	plan.RuleSets = compiledSets
-
-	// 4. Profile AppSplit in include mode: included apps go Proxy right after attached
-	// Direct/Block RuleSets (like Bypass LAN / Block Ads) and ahead of DefaultAction=direct.
-	if appMode == AppSplitInclude && len(appList) > 0 {
+	// Non-desktop consumers still use the legacy app match/fallback. Only
+	// desktop asks the router to constrain destination rules by process.
+	if !scopeAppInclude && appMode == AppSplitInclude && len(appList) > 0 {
 		filteredApps := make([]string, 0, len(appList))
 		for _, a := range appList {
 			if k := CanonicalSingleAppKey(a); k != "" && !plan.OverriddenSingleKeys[k] {

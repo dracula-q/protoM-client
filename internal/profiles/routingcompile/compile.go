@@ -19,12 +19,26 @@ func ShouldUseCoreRouter(meta profiles.ProfileMeta, splitCfg core.SplitTunnelCon
 	return splitCfg.NormalizedMode() != core.SplitTunnelDisabled
 }
 
-// BuildCoreRoutingConfig is the SINGLE source of truth compiling profile-scoped
-// DefaultRouteAction, RoutingRules, attached RuleSetIDs (honoring RuleSet.Enabled),
-// AppSplit, and global Bypass VPN SplitTunnelConfig into a unified core.RoutingConfig.
+// BuildCoreRoutingConfig compiles the profile with legacy app matching for
+// consumers which do not enforce a desktop process allow-list.
 func BuildCoreRoutingConfig(meta profiles.ProfileMeta, splitCfg core.SplitTunnelConfig, ruleSets []profiles.RuleSet) core.RoutingConfig {
+	return buildCoreRoutingConfig(meta, splitCfg, ruleSets, false)
+}
+
+// BuildDesktopCoreRoutingConfig also constrains destination rules to the
+// selected applications in profile INCLUDE mode. Desktop callers have socket
+// owner attribution; this app gate must not be added to Android's OS filter.
+func BuildDesktopCoreRoutingConfig(meta profiles.ProfileMeta, splitCfg core.SplitTunnelConfig, ruleSets []profiles.RuleSet) core.RoutingConfig {
+	return buildCoreRoutingConfig(meta, splitCfg, ruleSets, true)
+}
+
+func buildCoreRoutingConfig(meta profiles.ProfileMeta, splitCfg core.SplitTunnelConfig, ruleSets []profiles.RuleSet, scopeAppInclude bool) core.RoutingConfig {
 	base := core.RoutingConfigFromSplit(splitCfg)
-	plan := profiles.CompileProfileRoutingPlan(meta, string(base.DefaultAction), ruleSets)
+	compile := profiles.CompileProfileRoutingPlan
+	if scopeAppInclude {
+		compile = profiles.CompileDesktopProfileRoutingPlan
+	}
+	plan := compile(meta, string(base.DefaultAction), ruleSets)
 
 	var failoverPtr *bool
 	if plan.OutboundFailover != nil {
@@ -39,6 +53,9 @@ func BuildCoreRoutingConfig(meta profiles.ProfileMeta, splitCfg core.SplitTunnel
 			ActiveCount: plan.OutboundActiveCount,
 			Failover:    failoverPtr,
 		},
+	}
+	if plan.HasAppInclude {
+		out.AppInclude = &core.AppIncludePolicy{Apps: slices.Clone(plan.IncludedApps)}
 	}
 
 	if len(plan.RuleSets) > 0 {

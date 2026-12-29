@@ -37,6 +37,14 @@ object ActiveVpnApplyPolicy {
             return TunnelAction.NONE
         }
         val modeChanged = previous.mode != next.mode
+        // Removing the final destination from destination-only INCLUDE must not
+        // live-reload an unrestricted interface. Re-enter native start validation.
+        if (next.mode == SplitTunnelMode.INCLUDE &&
+            next.apps.none { it.isNotBlank() } && next.domains.none { it.isNotBlank() } &&
+            next.cidrs.none { it.isNotBlank() }
+        ) {
+            return TunnelAction.RECONNECT
+        }
         val effectiveAppsChanged = previous.apps != next.apps ||
             (modeChanged && (previous.apps.isNotEmpty() || next.apps.isNotEmpty()))
         // Per-app allow/disallow needs a rebuilt Android TUN interface.
