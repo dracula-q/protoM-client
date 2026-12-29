@@ -201,27 +201,36 @@ func TestTunnel_AppSplit_ExcludeAndInclude_TCPAndUDP(t *testing.T) {
 			t.Fatalf("proxy app %q must NOT call DirectUDP", proxyApp)
 		}
 
-		// Verify ConnectionRecord.App attribution for both direct and proxied TUN flows.
-		var sawDirTCP, sawDirUDP, sawProxTCP, sawProxUDP bool
-		for _, rec := range eng.Connections() {
-			if strings.EqualFold(rec.App, directApp) && rec.Outbound == "direct" {
-				if rec.Network == "tcp" {
-					sawDirTCP = true
-				} else if rec.Network == "udp" {
-					sawDirUDP = true
+		// The UDP reply can reach the client before serveFlow records the
+		// successful send's outbound. Wait for a complete attribution snapshot.
+		attributionDeadline := time.Now().Add(2 * time.Second)
+		for {
+			records := eng.Connections()
+			var sawDirTCP, sawDirUDP, sawProxTCP, sawProxUDP bool
+			for _, rec := range records {
+				if strings.EqualFold(rec.App, directApp) && rec.Outbound == "direct" {
+					if rec.Network == "tcp" {
+						sawDirTCP = true
+					} else if rec.Network == "udp" {
+						sawDirUDP = true
+					}
+				}
+				if strings.EqualFold(rec.App, proxyApp) && rec.Outbound != "" && rec.Outbound != "direct" && rec.Outbound != "block" {
+					if rec.Network == "tcp" {
+						sawProxTCP = true
+					} else if rec.Network == "udp" {
+						sawProxUDP = true
+					}
 				}
 			}
-			if strings.EqualFold(rec.App, proxyApp) && rec.Outbound != "" && rec.Outbound != "direct" && rec.Outbound != "block" {
-				if rec.Network == "tcp" {
-					sawProxTCP = true
-				} else if rec.Network == "udp" {
-					sawProxUDP = true
-				}
+			if sawDirTCP && sawDirUDP && sawProxTCP && sawProxUDP {
+				return
 			}
-		}
-		if !sawDirTCP || !sawDirUDP || !sawProxTCP || !sawProxUDP {
-			t.Fatalf("missing TUN ConnectionRecord.App attribution (dirTCP=%t dirUDP=%t proxTCP=%t proxUDP=%t): %+v",
-				sawDirTCP, sawDirUDP, sawProxTCP, sawProxUDP, eng.Connections())
+			if !time.Now().Before(attributionDeadline) {
+				t.Fatalf("missing TUN ConnectionRecord.App attribution (dirTCP=%t dirUDP=%t proxTCP=%t proxUDP=%t): %+v",
+					sawDirTCP, sawDirUDP, sawProxTCP, sawProxUDP, records)
+			}
+			time.Sleep(10 * time.Millisecond)
 		}
 	}
 
