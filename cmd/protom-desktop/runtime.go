@@ -1185,6 +1185,16 @@ func (r *appRunner) cmdHelperKillSwitch(args []string) int {
 }
 
 func (r *appRunner) cmdHelper(ctx context.Context, args []string) int {
+	if len(args) > 0 {
+		switch args[0] {
+		case "install":
+			return r.cmdHelperInstall(args[1:])
+		case "uninstall", "revoke":
+			return r.cmdHelperUninstall(args[1:])
+		case "status":
+			return r.cmdHelperInstallStatus(args[1:])
+		}
+	}
 	fs := newFlagSet("helper")
 	ipcPath := fs.String("ipc-path", "", "local IPC socket / named pipe path for TUN helper")
 	allowUID := fs.Int("allow-uid", -1, "optional unprivileged Unix UID permitted to connect to the helper")

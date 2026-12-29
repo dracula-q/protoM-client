@@ -8,6 +8,23 @@ import (
 
 const AutoHelperCommand = "_tun-helper"
 
+// DispatchPrivilegedOSArgs handles helper, install, and uninstall re-exec
+// commands used by production GUI/CLI entrypoints. handled is false when args
+// are a normal client invocation.
+func DispatchPrivilegedOSArgs(args []string) (handled bool, err error) {
+	if len(args) < 1 {
+		return false, nil
+	}
+	switch args[0] {
+	case AutoHelperCommand:
+		return true, RunAutoHelper()
+	case HelperInstallCommand, HelperUninstallCommand:
+		return true, runHelperAdminCommand(args[0], args[1:])
+	default:
+		return false, nil
+	}
+}
+
 // ErrElevationCancelled is returned by EnsureTunHelper when the user dismisses
 // or cancels the OS privilege elevation prompt (Polkit on Linux, UAC on Windows).
 var ErrElevationCancelled = errors.New("administrator privilege elevation cancelled")

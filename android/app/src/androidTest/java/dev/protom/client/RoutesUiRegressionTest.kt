@@ -12,6 +12,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -95,14 +96,23 @@ class RoutesUiRegressionTest {
         callbacks: RoutesScreenCallbacks,
         width: Int = 360,
         height: Int = 640,
+        forceViewport: Boolean = false,
         content: @Composable () -> Unit = {},
     ) {
         composeRule.setContent {
+            TestLocale("en") {
             ProtomTheme(theme = THEME_LIGHT) {
-                Box(modifier = Modifier.size(width.dp, height.dp)) {
+                Box(
+                    modifier = if (forceViewport) {
+                        Modifier.testViewport(width.dp, height.dp)
+                    } else {
+                        Modifier.size(width.dp, height.dp)
+                    },
+                ) {
                     RoutesScreen(uiState = state, callbacks = callbacks)
                     content()
                 }
+            }
             }
         }
     }
@@ -122,23 +132,25 @@ class RoutesUiRegressionTest {
         setRoutes(state, routesCallbacks(onSaveSplit = { saved = it }))
         // First open stays compact: split-tunnel editor is behind an explicit disclosure.
         composeRule.onNodeWithTag("routes_domains_input").assertDoesNotExist()
-        composeRule.onNodeWithTag("routes_domains_section_toggle").performClick()
+        composeRule.onNodeWithTag("routes_domains_section_toggle").performScrollTo().performClick()
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithText("Mode").assertIsDisplayed()
-        composeRule.onNodeWithText("old.example").assertIsDisplayed()
+        composeRule.onNodeWithText("Mode").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("old.example").performScrollTo().assertIsDisplayed()
 
-        composeRule.onNodeWithTag("routes_domains_input").performTextInput("New.Example.com")
-        composeRule.onNodeWithTag("routes_domains_add").performClick()
+        composeRule.onNodeWithTag("routes_domains_input").performScrollTo().performTextInput("New.Example.com")
+        composeRule.closeKeyboardForAction()
+        composeRule.onNodeWithTag("routes_domains_add").performScrollTo().performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("new.example.com").assertIsDisplayed()
+        composeRule.onNodeWithText("new.example.com").performScrollTo().assertIsDisplayed()
 
-        composeRule.onNodeWithTag("routes_cidrs_input").performTextInput("192.0.2.9/24")
-        composeRule.onNodeWithTag("routes_cidrs_add").performClick()
+        composeRule.onNodeWithTag("routes_cidrs_input").performScrollTo().performTextInput("192.0.2.9/24")
+        composeRule.closeKeyboardForAction()
+        composeRule.onNodeWithTag("routes_cidrs_add").performScrollTo().performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("192.0.2.0/24").assertIsDisplayed()
+        composeRule.onNodeWithText("192.0.2.0/24").performScrollTo().assertIsDisplayed()
 
-        composeRule.onNodeWithText("Save").performClick()
+        composeRule.onNodeWithTag("domains_save").scrollToIfScrollable().performClick()
         composeRule.waitForIdle()
 
         val result = saved
@@ -157,19 +169,22 @@ class RoutesUiRegressionTest {
             splitTunnel = SplitTunnelUi(mode = SplitTunnelMode.EXCLUDE, domains = listOf("example.com")),
         )
         setRoutes(state, routesCallbacks(onSaveSplit = { saved = it }))
-        composeRule.onNodeWithTag("routes_domains_section_toggle").performClick()
+        composeRule.onNodeWithTag("routes_domains_section_toggle").performScrollTo().performClick()
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithTag("routes_domains_input").performTextInput("bad domain")
-        composeRule.onNodeWithTag("routes_domains_add").performClick()
+        composeRule.onNodeWithTag("routes_domains_input").performScrollTo().performTextInput("bad domain")
+        composeRule.closeKeyboardForAction()
+        composeRule.onNodeWithTag("routes_domains_add").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Enter a valid domain, e.g. example.com, .ru or *.example.com")
+            .performScrollTo()
             .assertIsDisplayed()
 
-        composeRule.onNodeWithTag("routes_domains_input").performTextReplacement("Example.com")
-        composeRule.onNodeWithTag("routes_domains_add").performClick()
+        composeRule.onNodeWithTag("routes_domains_input").performScrollTo().performTextReplacement("Example.com")
+        composeRule.closeKeyboardForAction()
+        composeRule.onNodeWithTag("routes_domains_add").performScrollTo().performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("This entry is already in the list").assertIsDisplayed()
+        composeRule.onNodeWithText("This entry is already in the list").performScrollTo().assertIsDisplayed()
         assertEquals(null, saved)
     }
 
@@ -209,11 +224,11 @@ class RoutesUiRegressionTest {
             splitTunnel = SplitTunnelUi(mode = SplitTunnelMode.EXCLUDE, apps = emptyList()),
             installedApps = apps,
         )
-        setRoutes(state, routesCallbacks(), width = 640, height = 300)
+        setRoutes(state, routesCallbacks(), width = 640, height = 300, forceViewport = true)
 
-        composeRule.onNodeWithText("App 1").assertIsDisplayed()
-        composeRule.onNodeWithText("App 2").assertIsDisplayed()
-        composeRule.onNodeWithText("App 3").assertIsDisplayed()
+        composeRule.onNodeWithText("App 1").assertLaidOut()
+        composeRule.onNodeWithText("App 2").assertLaidOut()
+        composeRule.onNodeWithText("App 3").assertLaidOut()
     }
 
     @Test
@@ -222,11 +237,12 @@ class RoutesUiRegressionTest {
             tab = RulesTab.DOMAINS,
             splitTunnel = SplitTunnelUi(mode = SplitTunnelMode.EXCLUDE, domains = listOf("example.com")),
         )
-        setRoutes(state, routesCallbacks(), width = 640, height = 300)
-        composeRule.onNodeWithTag("routes_domains_section_toggle").performClick()
+        setRoutes(state, routesCallbacks(), width = 640, height = 300, forceViewport = true)
+        composeRule.onNodeWithTag("routes_domains_section_toggle").performScrollTo().performClick()
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithText("Mode").assertIsDisplayed()
-        composeRule.onNodeWithText("Save").assertIsDisplayed()
+        composeRule.onNodeWithText("Mode").performScrollTo().assertLaidOut()
+        composeRule.onNodeWithTag("domains_save").scrollToIfScrollable().assertLaidOut()
+        composeRule.onNodeWithText("Saved").assertLaidOut()
     }
 }

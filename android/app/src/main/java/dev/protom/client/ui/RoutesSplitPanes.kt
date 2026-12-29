@@ -37,6 +37,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -297,7 +298,9 @@ internal fun AppsSplitPane(
     gutter: Dp,
     imeVisible: Boolean,
     appsDraft: SplitAppsDraft? = null,
+    appsSubmitted: SplitAppsDraft? = null,
     onAppsDraftChange: (SplitAppsDraft?) -> Unit = {},
+    onAppsSubmitted: (SplitAppsDraft?) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val persisted = uiState.settings.splitTunnel
@@ -305,13 +308,22 @@ internal fun AppsSplitPane(
     val draftMode = effectiveDraft.mode
     val draftApps = effectiveDraft.apps
     val hasUnsaved = effectiveDraft.mode != persisted.mode || effectiveDraft.apps != persisted.apps
+    val saveSession = rememberSaveCommitSession(
+        key = "apps-split",
+        dirty = hasUnsaved,
+        fingerprint = effectiveDraft,
+        ack = uiState.persistAckFor(SaveCommitLogic.CHANNEL_SPLIT),
+        channel = SaveCommitLogic.CHANNEL_SPLIT,
+    )
     val selectionEnabled = RoutesSplitTunnelLogic.appSelectionEnabled(draftMode)
     fun updateDraft(nextMode: SplitTunnelMode = draftMode, nextApps: List<String> = draftApps) {
         // In DISABLED mode the remembered selection is preserved untouched; toggling
         // or clearing apps is only allowed in EXCLUDE/INCLUDE modes.
         val safeApps = if (RoutesSplitTunnelLogic.appSelectionEnabled(nextMode)) nextApps else draftApps
         val next = SplitAppsDraft(nextMode, safeApps)
-        onAppsDraftChange(if (next.matches(persisted)) null else next)
+        onAppsDraftChange(
+            if (shouldKeepExplicitDraft(next.matches(persisted), appsSubmitted != null)) next else null,
+        )
     }
     var query by remember { mutableStateOf("") }
     var selectedFirst by remember { mutableStateOf(false) }
@@ -384,14 +396,16 @@ internal fun AppsSplitPane(
         Unit
     }
     val saveDraft: () -> Unit = {
-        callbacks.onSaveSplitTunnel(
-            RoutesSplitTunnelLogic.mergeAppsDraft(
-                persisted = persisted,
-                mode = draftMode,
-                apps = draftApps,
+        if (saveSession.begin(effectiveDraft)) {
+            onAppsSubmitted(effectiveDraft)
+            callbacks.onSaveSplitTunnel(
+                RoutesSplitTunnelLogic.mergeAppsDraft(
+                    persisted = persisted,
+                    mode = draftMode,
+                    apps = draftApps,
+                )
             )
-        )
-        Unit
+        }
     }
     val hideControls = imeVisible || query.isNotBlank()
 
@@ -400,8 +414,13 @@ internal fun AppsSplitPane(
         if (useSideLayout) {
             // Clearing the search must bring the full list back to the top
             // instead of keeping the last filtered package as the scroll anchor.
-            LaunchedEffect(query) {
-                if (query.isBlank()) sideListState.scrollToItem(0)
+            LaunchedEffect(query, hideControls) {
+                if (query.isBlank() && !hideControls) {
+                    withFrameNanos { }
+                    // requestScrollToItem applies on the next remeasure. scrollToItem
+                    // forces layout immediately and can crash if a measure is already running.
+                    sideListState.requestScrollToItem(0)
+                }
             }
             Row(
                 modifier = Modifier
@@ -452,6 +471,7 @@ internal fun AppsSplitPane(
                         mode = draftMode,
                         draftApps = draftApps,
                         hasUnsaved = hasUnsaved,
+                        saving = saveSession.saving,
                         onSave = saveDraft,
                         stacked = true,
                     )
@@ -489,8 +509,13 @@ internal fun AppsSplitPane(
         } else {
             // Clearing the search must bring the full list back to the top
             // instead of keeping the last filtered package as the scroll anchor.
-            LaunchedEffect(query) {
-                if (query.isBlank()) portraitListState.scrollToItem(0)
+            LaunchedEffect(query, hideControls) {
+                if (query.isBlank() && !hideControls) {
+                    withFrameNanos { }
+                    // requestScrollToItem applies on the next remeasure. scrollToItem
+                    // forces layout immediately and can crash if a measure is already running.
+                    portraitListState.requestScrollToItem(0)
+                }
             }
             Column(
                 modifier = Modifier
@@ -565,6 +590,7 @@ internal fun AppsSplitPane(
                     mode = draftMode,
                     draftApps = draftApps,
                     hasUnsaved = hasUnsaved,
+                    saving = saveSession.saving,
                     onSave = saveDraft,
                     stacked = false,
                 )
@@ -693,6 +719,7 @@ private fun AppsFooter(
     mode: SplitTunnelMode,
     draftApps: List<String>,
     hasUnsaved: Boolean,
+    saving: Boolean,
     onSave: () -> Unit,
     stacked: Boolean,
 ) {
@@ -714,10 +741,13 @@ private fun AppsFooter(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            PmPrimaryButton(
-                label = stringResource(R.string.action_save),
+            SaveCommitPrimaryButton(
+                dirty = hasUnsaved,
+                saving = saving,
+                canSubmit = hasUnsaved,
+                onSave = onSave,
                 fillWidth = true,
-                onClick = onSave,
+                modifier = Modifier.testTag("apps_save"),
             )
         }
     } else {
@@ -735,9 +765,12 @@ private fun AppsFooter(
                 modifier = Modifier.weight(1f),
             )
             Spacer(modifier = Modifier.width(PmSpace.s2))
-            PmPrimaryButton(
-                label = stringResource(R.string.action_save),
-                onClick = onSave,
+            SaveCommitPrimaryButton(
+                dirty = hasUnsaved,
+                saving = saving,
+                canSubmit = hasUnsaved,
+                onSave = onSave,
+                modifier = Modifier.testTag("apps_save"),
             )
         }
     }

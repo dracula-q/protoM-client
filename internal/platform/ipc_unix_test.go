@@ -569,8 +569,18 @@ func TestHelperIPCEndpointForUID_SudoVsGUIPathAgreement(t *testing.T) {
 			t.Fatalf("exported DefaultHelperIPCEndpointForUID disagreed: unset=%q set=%q", epUnset, epSet)
 		}
 		cands := HelperIPCEndpointCandidates(myUID)
-		if len(cands) == 0 || cands[0] != epSet {
-			t.Fatalf("HelperIPCEndpointCandidates(%d) = %v, want first=%q", myUID, cands, epSet)
+		wantInstalled := InstalledHelperSocketPath(myUID)
+		if len(cands) < 2 || cands[0] != wantInstalled {
+			t.Fatalf("HelperIPCEndpointCandidates(%d) = %v, want first=%q", myUID, cands, wantInstalled)
+		}
+		foundDefault := false
+		for _, c := range cands {
+			if c == epSet {
+				foundDefault = true
+			}
+		}
+		if !foundDefault {
+			t.Fatalf("HelperIPCEndpointCandidates(%d) = %v, want manual helper path %q", myUID, cands, epSet)
 		}
 	})
 
@@ -600,6 +610,76 @@ func TestHelperIPCEndpointForUID_SudoVsGUIPathAgreement(t *testing.T) {
 		}
 		if called {
 			t.Fatal("chown must not be called for unrelated directory names")
+		}
+	})
+
+	t.Run("shared_run_protom_is_not_handed_to_one_user", func(t *testing.T) {
+		base := t.TempDir()
+		shared := filepath.Join(base, "run", "protom")
+		if err := os.MkdirAll(shared, 0o700); err != nil {
+			t.Fatalf("mkdir shared: %v", err)
+		}
+		called := false
+		if err := ensureAllowedSocketParentDir(shared, 1000, 0, func(string, int, int) error {
+			called = true
+			return nil
+		}); err != nil {
+			t.Fatalf("shared dir: %v", err)
+		}
+		if called {
+			t.Fatal("shared /run/protom must not be chowned to a single allowed UID")
+		}
+		fi, err := os.Lstat(shared)
+		if err != nil {
+			t.Fatalf("lstat shared: %v", err)
+		}
+		if fi.Mode().Perm() != 0o755 {
+			t.Fatalf("shared dir perm = %o, want 0755", fi.Mode().Perm())
+		}
+
+		perUser := filepath.Join(base, "protom-1000")
+		if err := os.MkdirAll(perUser, 0o755); err != nil {
+			t.Fatalf("mkdir per-user: %v", err)
+		}
+		if isSharedMultiUserHelperDir(perUser) {
+			t.Fatal("per-UID fallback directory must not be treated as the shared run dir")
+		}
+		userRuntime := filepath.Join(base, "run", "user", "1000", "protom")
+		if isSharedMultiUserHelperDir(userRuntime) {
+			t.Fatal("per-user runtime protom dir must not be treated as the shared run dir")
+		}
+		if !isSharedMultiUserHelperDir(shared) {
+			t.Fatal(".../run/protom must be treated as the shared helper directory")
+		}
+
+		shortBase, err := os.MkdirTemp("", "pmrp")
+		if err != nil {
+			t.Fatalf("short temp: %v", err)
+		}
+		t.Cleanup(func() { _ = os.RemoveAll(shortBase) })
+		bindDir := filepath.Join(shortBase, "run", "protom")
+		if err := os.MkdirAll(bindDir, 0o755); err != nil {
+			t.Fatalf("mkdir bind dir: %v", err)
+		}
+		if err := os.Chmod(bindDir, 0o755); err != nil {
+			t.Fatalf("chmod bind dir: %v", err)
+		}
+		sock := filepath.Join(bindDir, "helper-1000.sock")
+		uid := os.Geteuid()
+		if uid <= 0 {
+			return
+		}
+		ln, err := listenIPCWithOptions(sock, IPCServerOptions{AllowedUID: &uid})
+		if err != nil {
+			t.Fatalf("listen shared helper socket: %v", err)
+		}
+		defer ln.Close()
+		fi, err = os.Lstat(bindDir)
+		if err != nil {
+			t.Fatalf("lstat shared after bind: %v", err)
+		}
+		if fi.Mode().Perm() != 0o755 {
+			t.Fatalf("shared dir perm after bind = %o, want 0755", fi.Mode().Perm())
 		}
 	})
 

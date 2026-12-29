@@ -174,6 +174,26 @@ func NewIPCServerWithOptions(endpoint string, handler IPCHandler, opts IPCServer
 	if err != nil {
 		return nil, err
 	}
+	return newIPCServerFromListener(ln, handler), nil
+}
+
+// NewIPCServerFromInherited adopts a listening Unix socket passed by systemd
+// socket activation (LISTEN_FDS) without binding or unlinking the socket path.
+func NewIPCServerFromInherited(endpoint string, handler IPCHandler, opts IPCServerOptions) (*IPCServer, error) {
+	if handler == nil {
+		return nil, errors.New("platform: IPC handler is required")
+	}
+	if strings.TrimSpace(endpoint) == "" {
+		return nil, errors.New("platform: inherited IPC endpoint is required")
+	}
+	ln, err := listenInheritedIPC(endpoint, opts)
+	if err != nil {
+		return nil, err
+	}
+	return newIPCServerFromListener(ln, handler), nil
+}
+
+func newIPCServerFromListener(ln ipcListener, handler IPCHandler) *IPCServer {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &IPCServer{
 		endpoint: ln.Addr(),
@@ -181,7 +201,7 @@ func NewIPCServerWithOptions(endpoint string, handler IPCHandler, opts IPCServer
 		handler:  handler,
 		ctx:      ctx,
 		cancel:   cancel,
-	}, nil
+	}
 }
 
 // Endpoint returns the bound local IPC path or named pipe path.

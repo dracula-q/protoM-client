@@ -13,6 +13,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.util.Arrays
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
 /**
@@ -127,11 +128,23 @@ class ClientStateController(
 
     // Private write-only secret buffer; NEVER exposed in ClientUiState.
     private var importBuffer: ByteArray? = null
+    private var snapshotRefreshJob: Job? = null
+    private val snapshotRefreshAgain = AtomicBoolean(false)
+    private val snapshotRefreshLock = Any()
     private var importGeneration: Long = 0L
     private var importSessionId: Long = 0L
     private var importPreviewJob: Job? = null
     private var pendingExportBundleJson: String? = null
     private var lastObservedSessionId: Long = 0L
+    private val persistAckSeq = AtomicLong(0L)
+
+    private fun emitPersistAck(channel: String, ok: Boolean) {
+        val seq = persistAckSeq.incrementAndGet()
+        val ack = PersistAck(seq = seq, channel = channel, ok = ok)
+        _state.update { cur ->
+            cur.copy(persistAck = ack, persistAcks = cur.persistAcks + (channel to ack))
+        }
+    }
     private var toastJob: Job? = null
     private var diagnoseJob: Job? = null
     private val diagnoseGeneration = AtomicLong(0L)
@@ -227,21 +240,19 @@ class ClientStateController(
                     }
                 }.getOrDefault(emptyList())
             }
-            val traffic = if (!curState.chartsPaused) {
-                withContext(ioDispatcher) { runCatching { gateway.getTrafficHistory() }.getOrDefault(emptyList()) }
+            val traffic = if (TelemetryRefreshPolicy.shouldLoadTraffic(curState)) {
+                withContext(ioDispatcher) {
+                    runCatching { loadTrafficHistory(curState) }.getOrDefault(emptyList())
+                }
             } else {
                 curState.trafficHistory
             }
-            val conns = if (!curState.connectionsPaused) {
+            val conns = if (TelemetryRefreshPolicy.shouldLoadConnections(curState)) {
                 withContext(ioDispatcher) { runCatching { gateway.getConnections() }.getOrDefault(ConnectionsSnapshotUi()) }
             } else {
                 curState.connections
             }
-            val shouldLoadLogs = !curState.logsPaused && (
-                (curState.activeSection == AppSection.OVERVIEW && curState.activeOverviewTab == OverviewMonitorTab.LOGS) ||
-                    (curState.activeSheet == ActiveSheet.DIAGNOSTICS && curState.activeDiagnosticsTab == DiagnosticsTab.LOGS) ||
-                    curState.settings.wideSplitPanels
-                )
+            val shouldLoadLogs = TelemetryRefreshPolicy.shouldLoadLogs(curState)
             val logs = if (shouldLoadLogs) {
                 withContext(ioDispatcher) {
                     runCatching { gateway.getLogs(curState.logLevelFilter, curState.logQuery) }.getOrDefault(curState.logs)
@@ -330,59 +341,84 @@ class ClientStateController(
     }
 
     fun refreshSnapshot() {
-        scope.launch {
-            val snap = withContext(ioDispatcher) { runCatching { gateway.snapshot() }.getOrNull() } ?: return@launch
-            if (snap.sessionId < lastObservedSessionId) return@launch
-            if (snap.sessionId > lastObservedSessionId) {
-                lastObservedSessionId = snap.sessionId
+        snapshotRefreshAgain.set(true)
+        synchronized(snapshotRefreshLock) {
+            if (snapshotRefreshJob?.isActive == true) {
+                return
             }
-            if (snap.state == SessionState.FAILED) {
-                clearAutoApplyState()
-            }
-            val curState = _state.value
-            val traffic = if (!curState.chartsPaused) {
-                withContext(ioDispatcher) {
-                    runCatching { gateway.getTrafficHistory() }.getOrNull()
+            snapshotRefreshJob = scope.launch {
+                try {
+                    while (snapshotRefreshAgain.compareAndSet(true, false)) {
+                        refreshSnapshotOnce()
+                    }
+                } finally {
+                    synchronized(snapshotRefreshLock) {
+                        snapshotRefreshJob = null
+                    }
+                    if (snapshotRefreshAgain.get()) {
+                        refreshSnapshot()
+                    }
                 }
+            }
+        }
+    }
+
+    private suspend fun refreshSnapshotOnce() {
+        val snap = withContext(ioDispatcher) { runCatching { gateway.snapshot() }.getOrNull() } ?: return
+        if (snap.sessionId < lastObservedSessionId) return
+        if (snap.sessionId > lastObservedSessionId) {
+            lastObservedSessionId = snap.sessionId
+        }
+        if (snap.state == SessionState.FAILED) {
+            clearAutoApplyState()
+        }
+        val curState = _state.value
+        val traffic = if (TelemetryRefreshPolicy.shouldLoadTraffic(curState)) {
+            withContext(ioDispatcher) {
+                runCatching { loadTrafficHistory(curState) }.getOrNull()
+            }
+        } else {
+            null
+        }
+        val conns = if (TelemetryRefreshPolicy.shouldLoadConnections(curState)) {
+            withContext(ioDispatcher) {
+                runCatching { gateway.getConnections() }.getOrNull()
+            }
+        } else {
+            null
+        }
+        val refreshedLogs = if (TelemetryRefreshPolicy.shouldLoadLogs(curState)) {
+            withContext(ioDispatcher) {
+                runCatching { gateway.getLogs(curState.logLevelFilter, curState.logQuery) }.getOrNull()
+            }
+        } else {
+            null
+        }
+        _state.update { cur ->
+            val ksActive = snap.killSwitchActive || serviceKillSwitchActive
+            val effectiveSnap = if (ksActive != snap.killSwitchActive) {
+                snap.copy(killSwitchActive = ksActive)
             } else {
-                null
+                snap
             }
-            val conns = if (!curState.connectionsPaused) {
-                withContext(ioDispatcher) {
-                    runCatching { gateway.getConnections() }.getOrNull()
-                }
-            } else {
-                null
-            }
-            val shouldRefreshLogs = !curState.logsPaused && (
-                (curState.activeSection == AppSection.OVERVIEW && curState.activeOverviewTab == OverviewMonitorTab.LOGS) ||
-                    (curState.activeSheet == ActiveSheet.DIAGNOSTICS && curState.activeDiagnosticsTab == DiagnosticsTab.LOGS) ||
-                    curState.fullscreenMonitorTab == OverviewMonitorTab.LOGS
-                )
-            val refreshedLogs = if (shouldRefreshLogs) {
-                withContext(ioDispatcher) {
-                    runCatching { gateway.getLogs(curState.logLevelFilter, curState.logQuery) }.getOrNull()
-                }
-            } else {
-                null
-            }
-            _state.update { cur ->
-                val ksActive = snap.killSwitchActive || serviceKillSwitchActive
-                val effectiveSnap = if (ksActive != snap.killSwitchActive) {
-                    snap.copy(killSwitchActive = ksActive)
-                } else {
-                    snap
-                }
-                cur.copy(
-                    snapshot = effectiveSnap,
-                    connections = conns ?: cur.connections,
-                    trafficHistory = traffic ?: cur.trafficHistory,
-                    logs = refreshedLogs ?: cur.logs,
-                    killSwitchActive = ksActive,
-                    banner = computeBanner(effectiveSnap, cur.banner),
-                    activeProfileNeedsReconnect = if (snap.state == SessionState.IDLE || snap.state == SessionState.FAILED) false else cur.activeProfileNeedsReconnect,
-                )
-            }
+            cur.copy(
+                snapshot = effectiveSnap,
+                connections = conns ?: cur.connections,
+                trafficHistory = traffic ?: cur.trafficHistory,
+                logs = refreshedLogs ?: cur.logs,
+                killSwitchActive = ksActive,
+                banner = computeBanner(effectiveSnap, cur.banner),
+                activeProfileNeedsReconnect = if (snap.state == SessionState.IDLE || snap.state == SessionState.FAILED) false else cur.activeProfileNeedsReconnect,
+            )
+        }
+    }
+
+    private fun loadTrafficHistory(state: ClientUiState): List<TrafficSampleUi> {
+        val windowSec = TelemetryRefreshPolicy.trafficWindowSeconds(state)
+        return if (windowSec >= TelemetryRefreshPolicy.FULL_HISTORY_SECONDS) {
+            gateway.getTrafficHistory()
+        } else {
+            gateway.getTrafficHistoryWindow(windowSec)
         }
     }
 
@@ -429,6 +465,7 @@ class ClientStateController(
                 if (_state.value.activeOverviewTab == OverviewMonitorTab.LOGS) {
                     refreshLogs()
                 }
+                refreshSnapshot()
             }
             AppSection.MORE -> Unit
         }
@@ -440,6 +477,8 @@ class ClientStateController(
             refreshLogs()
         } else if (tab == OverviewMonitorTab.CONNECTIONS) {
             refreshConnections()
+        } else if (tab == OverviewMonitorTab.CHARTS) {
+            refreshSnapshot()
         }
     }
 
@@ -458,6 +497,7 @@ class ClientStateController(
         _state.update { it.copy(fullscreenMonitorTab = tab) }
         if (tab == OverviewMonitorTab.LOGS) refreshLogs()
         if (tab == OverviewMonitorTab.CONNECTIONS) refreshConnections()
+        if (tab == OverviewMonitorTab.CHARTS) refreshSnapshot()
     }
 
     fun selectServersTab(tab: ServersTab) {
@@ -580,6 +620,7 @@ class ClientStateController(
 
     fun setChartPeriod(period: ChartPeriod) {
         _state.update { it.copy(chartPeriod = period) }
+        refreshSnapshot()
     }
 
     fun setChartShowStreams(showStreams: Boolean) {
@@ -1235,8 +1276,10 @@ class ClientStateController(
                     loadProfileDetail(savedId)
                 }
                 showToast(toastStrings.profileSaved())
+                emitPersistAck(if (detail.id.isBlank()) "profile:new" else "profile:${detail.id}", true)
             } else {
                 showToast(res.error.ifEmpty { toastStrings.renameFailed() })
+                emitPersistAck(if (detail.id.isBlank()) "profile:new" else "profile:${detail.id}", false)
             }
         }
     }
@@ -1565,8 +1608,10 @@ class ClientStateController(
                 applyRuleSetChangeToActive(res.ruleSet?.id ?: ruleSet.id, res.affectedProfiles)
                 refreshRuleSets()
                 showToast(toastStrings.ruleSetSaved())
+                emitPersistAck("ruleset:${(res.ruleSet?.id ?: ruleSet.id).ifBlank { "new" }}", true)
             } else {
                 showToast(res.error.ifEmpty { "Failed to save rule set" })
+                emitPersistAck("ruleset:${ruleSet.id.ifBlank { "new" }}", false)
             }
         }
     }
@@ -1736,6 +1781,7 @@ class ClientStateController(
                     }
                     showToast(toastStrings.routesSaved())
                 }
+                emitPersistAck("routes:$profileId", true)
             } else {
                 val msg = Formatters.sanitizeText(res.exceptionOrNull()?.message)
                 if (msg.contains("conflict", ignoreCase = true) ||
@@ -1748,6 +1794,7 @@ class ClientStateController(
                 } else {
                     showToast(msg.ifEmpty { "Failed to save routes" })
                 }
+                emitPersistAck("routes:$profileId", false)
             }
         }
     }
@@ -1897,6 +1944,12 @@ class ClientStateController(
         }
     }
 
+    fun setOverviewSplitLayout(enabled: Boolean) {
+        if (_state.value.overviewSplitLayout == enabled) return
+        _state.update { it.copy(overviewSplitLayout = enabled) }
+        refreshSnapshot()
+    }
+
     fun setWideSplitPanels(enabled: Boolean) {
         _state.update { cur ->
             cur.copy(settings = cur.settings.copy(wideSplitPanels = enabled))
@@ -1988,8 +2041,10 @@ class ClientStateController(
                     ActiveVpnApplyPolicy.TunnelAction.NONE -> Unit
                 }
                 showToast(toastStrings.splitTunnelSaved())
+                emitPersistAck("split", true)
             } else {
                 showToast(Formatters.sanitizeText(res.exceptionOrNull()?.message).ifEmpty { "Invalid split tunnel rules" })
+                emitPersistAck("split", false)
             }
         }
     }
@@ -2013,6 +2068,7 @@ class ClientStateController(
             if (res.isSuccess) {
                 applyTunnelChangeToActive()
                 showToast(toastStrings.mtuSaved())
+                emitPersistAck("mtu", true)
             } else {
                 _state.update { cur ->
                     if (cur.settings.mtu == value) {
@@ -2025,6 +2081,7 @@ class ClientStateController(
                     Formatters.sanitizeText(res.exceptionOrNull()?.message)
                         .ifEmpty { toastStrings.mtuSaveFailed() }
                 )
+                emitPersistAck("mtu", false)
             }
         }
     }

@@ -23,6 +23,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -67,7 +68,9 @@ internal fun RoutesListsPane(
     onDismissNewSet: () -> Unit,
     addRequestKey: Int,
     domainsDraft: SplitDomainsDraft?,
+    domainsSubmitted: SplitDomainsDraft?,
     onDomainsDraftChange: (SplitDomainsDraft?) -> Unit,
+    onDomainsSubmitted: (SplitDomainsDraft?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val persistedSplit = uiState.settings.splitTunnel
@@ -79,8 +82,17 @@ internal fun RoutesListsPane(
     val domainsHasUnsaved = domains.mode != persistedSplit.mode ||
         domains.domains != persistedSplit.domains ||
         domains.cidrs != persistedSplit.cidrs
+    val domainsSaveSession = rememberSaveCommitSession(
+        key = "domains-split",
+        dirty = domainsHasUnsaved,
+        fingerprint = domains,
+        ack = uiState.persistAckFor(SaveCommitLogic.CHANNEL_SPLIT),
+        channel = SaveCommitLogic.CHANNEL_SPLIT,
+    )
     fun updateDomains(next: SplitDomainsDraft) {
-        onDomainsDraftChange(if (next.matches(persistedSplit)) null else next)
+        onDomainsDraftChange(
+            if (shouldKeepExplicitDraft(next.matches(persistedSplit), domainsSubmitted != null)) next else null,
+        )
     }
 
     val selectedProfile = uiState.editingRoutesProfile ?: uiState.activeProfile ?: uiState.profiles.firstOrNull()
@@ -99,6 +111,19 @@ internal fun RoutesListsPane(
     val editingSetId = setEditDraft.editingSetId
     val editLines = setEditDraft.lines
     val editRemoteUrl = setEditDraft.remoteUrl
+    var ruleSetSavingId by remember { mutableStateOf<String?>(null) }
+    var ruleSetAckSeen by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(uiState.persistAcks, uiState.persistAck, ruleSetSavingId, ruleSetAckSeen) {
+        val savingId = ruleSetSavingId ?: return@LaunchedEffect
+        val ack = uiState.persistAckFor(SaveCommitLogic.ruleSetChannel(savingId)) ?: return@LaunchedEffect
+        if (ack.seq > ruleSetAckSeen) {
+            ruleSetSavingId = null
+            if (ack.ok && setEditDraft.editingSetId == savingId) {
+                setEditDraft.clear()
+                callbacks.onClearRemoteRuleSetPreview()
+            }
+        }
+    }
     val listState = rememberLazyListState()
     val newSetNameFocus = remember { FocusRequester() }
 
@@ -346,6 +371,7 @@ internal fun RoutesListsPane(
                     isRussian = isRussian,
                     loading = rs.id in uiState.ruleSetUpdatingIds,
                     previewing = rs.id in uiState.ruleSetPreviewLoadingIds,
+                    savingEdit = ruleSetSavingId == rs.id,
                     remotePreview = uiState.ruleSetRemotePreview?.takeIf { it.ruleSetId == rs.id },
                     editLines = editLines,
                     editRemoteUrl = editRemoteUrl,
@@ -393,8 +419,12 @@ internal fun RoutesListsPane(
                         }
                     },
                     onSaveEdit = { updated ->
-                        callbacks.onSaveRuleSet(updated)
-                        setEditDraft.clear()
+                        if (ruleSetSavingId == null) {
+                            val savingId = updated.id.ifBlank { rs.id }
+                            ruleSetAckSeen = uiState.persistAckFor(SaveCommitLogic.ruleSetChannel(savingId))?.seq ?: 0L
+                            ruleSetSavingId = savingId
+                            callbacks.onSaveRuleSet(updated)
+                        }
                     },
                     onDelete = {
                         callbacks.onDeleteRuleSet(rs.id)
@@ -659,17 +689,23 @@ internal fun RoutesListsPane(
                     modifier = Modifier.weight(1f),
                 )
                 Spacer(modifier = Modifier.width(PmSpace.s2))
-                PmPrimaryButton(
-                    label = stringResource(R.string.action_save),
-                    onClick = {
-                        callbacks.onSaveSplitTunnel(
-                            RoutesSplitTunnelLogic.mergeDomainsDraft(
-                                persisted = persistedSplit,
-                                mode = domains.mode,
-                                domains = domains.domains,
-                                cidrs = domains.cidrs,
+                SaveCommitPrimaryButton(
+                    dirty = domainsHasUnsaved,
+                    saving = domainsSaveSession.saving,
+                    canSubmit = domainsHasUnsaved,
+                    modifier = Modifier.testTag("domains_save"),
+                    onSave = {
+                        if (domainsSaveSession.begin(domains)) {
+                            onDomainsSubmitted(domains)
+                            callbacks.onSaveSplitTunnel(
+                                RoutesSplitTunnelLogic.mergeDomainsDraft(
+                                    persisted = persistedSplit,
+                                    mode = domains.mode,
+                                    domains = domains.domains,
+                                    cidrs = domains.cidrs,
+                                )
                             )
-                        )
+                        }
                     },
                 )
             }
@@ -770,6 +806,7 @@ private fun RuleSetCard(
     isRussian: Boolean,
     loading: Boolean,
     previewing: Boolean,
+    savingEdit: Boolean = false,
     remotePreview: dev.protom.client.state.RemoteRuleSetPreviewUi?,
     editLines: String,
     editRemoteUrl: String,
@@ -1077,7 +1114,8 @@ private fun RuleSetCard(
                 Row(horizontalArrangement = Arrangement.spacedBy(PmSpace.s2)) {
                     PmPrimaryButton(
                         label = stringResource(R.string.action_save),
-                        enabled = editReport.invalidLines.isEmpty(),
+                        enabled = editReport.invalidLines.isEmpty() && !savingEdit,
+                        modifier = Modifier.testTag("ruleset_edit_save"),
                         onClick = {
                             val cleanUrl = editRemoteUrl.trim().takeUnless { it.contains("[REDACTED]") }.orEmpty()
                             onSaveEdit(editReport.ruleSet.copy(remoteUrl = cleanUrl))

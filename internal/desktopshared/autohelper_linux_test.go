@@ -8,6 +8,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -53,6 +55,50 @@ func TestParsePkexecUIDAndResolveConfig(t *testing.T) {
 	if uid != 1000 || opts.AllowedUID != nil || idleSec != autoHelperDirectIdleSec {
 		t.Fatalf("resolveAutoHelperServerConfig(1000, 1001) = (%d, %+v, %d), want (1000, nil, %d)",
 			uid, opts, idleSec, autoHelperDirectIdleSec)
+	}
+}
+
+func TestResolveAutoHelperLaunchFlags(t *testing.T) {
+	uid := os.Geteuid()
+	if uid <= 0 {
+		t.Skip("test requires a non-root uid")
+	}
+	withTempHelperPrefix(t)
+	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
+
+	if _, err := resolveAutoHelperLaunch([]string{"--allow-uid", strconv.Itoa(uid + 1)}, uid, ""); err == nil || !strings.Contains(err.Error(), "different user") {
+		t.Fatalf("foreign --allow-uid without root = %v, want refusal", err)
+	}
+
+	launch, err := resolveAutoHelperLaunch([]string{"--installed", "--allow-uid", strconv.Itoa(uid)}, 0, strconv.Itoa(uid))
+	if err != nil {
+		t.Fatalf("installed non-systemd launch: %v", err)
+	}
+	if launch.endpoint != helperInstalledSocketPath(uid) {
+		t.Fatalf("installed endpoint = %q, want %q", launch.endpoint, helperInstalledSocketPath(uid))
+	}
+	if launch.useSystemd {
+		t.Fatal("non-systemd installed launch reported useSystemd")
+	}
+	if launch.idleLimitSec != 0 {
+		t.Fatalf("non-systemd installed idle = %d, want 0", launch.idleLimitSec)
+	}
+	if launch.opts.AllowedUID == nil || *launch.opts.AllowedUID != uid {
+		t.Fatalf("AllowedUID = %v, want %d", launch.opts.AllowedUID, uid)
+	}
+
+	launch, err = resolveAutoHelperLaunch([]string{"--systemd", "--installed", "--allow-uid", strconv.Itoa(uid)}, 0, strconv.Itoa(uid))
+	if err != nil {
+		t.Fatalf("systemd installed launch: %v", err)
+	}
+	if !launch.useSystemd {
+		t.Fatal("systemd flag was not preserved")
+	}
+	if launch.endpoint != helperInstalledSocketPath(uid) {
+		t.Fatalf("systemd endpoint = %q, want %q", launch.endpoint, helperInstalledSocketPath(uid))
+	}
+	if launch.idleLimitSec != autoHelperElevatedIdleSec {
+		t.Fatalf("systemd idle = %d, want %d", launch.idleLimitSec, autoHelperElevatedIdleSec)
 	}
 }
 
@@ -150,15 +196,10 @@ func TestElevateTunHelperWithPkexec_CancelledAndReady(t *testing.T) {
 
 		startPkexecHelper = func(_, _ string) (*exec.Cmd, error) {
 			go func() { _ = srv.Serve() }()
-			cmd := exec.Command("/bin/sh", "-c", "sleep 5")
+			cmd := exec.Command("/bin/sh", "-c", "exit 0")
 			if err := cmd.Start(); err != nil {
 				return nil, err
 			}
-			t.Cleanup(func() {
-				if cmd.Process != nil {
-					_ = cmd.Process.Kill()
-				}
-			})
 			return cmd, nil
 		}
 

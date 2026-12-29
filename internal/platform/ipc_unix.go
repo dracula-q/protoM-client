@@ -244,6 +244,9 @@ func helperIPCEndpointCandidatesWith(uid int, env unixIPCPathEnv) []string {
 	if uid == 0 && env.runBase != "" {
 		add(filepath.Join(env.runBase, "protom", "helper.sock"))
 	}
+	if uid > 0 && env.runBase != "" {
+		add(filepath.Join(env.runBase, "protom", fmt.Sprintf("helper-%d.sock", uid)))
+	}
 
 	runUserDir := filepath.Join(env.runUserBase, strconv.Itoa(uid))
 	runUserSock := filepath.Join(runUserDir, "protom", "helper.sock")
@@ -266,8 +269,46 @@ func helperIPCEndpointCandidatesWith(uid int, env unixIPCPathEnv) []string {
 	return out
 }
 
+// isSharedMultiUserHelperDir reports whether dir is the shared runtime
+// directory that holds per-UID helper sockets (.../run/protom). That directory
+// must stay root-owned and traversable; handing it to one user would lock out
+// every other local account.
+func isSharedMultiUserHelperDir(dir string) bool {
+	clean := filepath.Clean(dir)
+	return filepath.Base(clean) == "protom" && filepath.Base(filepath.Dir(clean)) == "run"
+}
+
+func keepSharedMultiUserHelperDir(dir string, myUID uint32) error {
+	fd, st, err := openDirNoFollow(dir)
+	if err != nil {
+		return fmt.Errorf("platform: refusing unsafe IPC parent directory %s (symlink or non-directory): %w", dir, err)
+	}
+	defer unix.Close(fd)
+	if myUID != 0 {
+		return nil
+	}
+	// Reclaim a directory left owned by a single user, then keep it root:root
+	// 0755 so other UIDs can still reach helper-<uid>.sock. Never chown it to
+	// the allowed desktop user.
+	if os.Geteuid() == 0 && st.Uid != 0 {
+		if err := unix.Fchown(fd, 0, 0); err != nil {
+			return err
+		}
+	}
+	if err := unix.Fchmod(fd, 0o755); err != nil {
+		return err
+	}
+	return nil
+}
+
 func ensureAllowedSocketParentDir(dir string, allowedUID int, myUID uint32, chown func(path string, uid, gid int) error) error {
-	if myUID != 0 || allowedUID <= 0 {
+	if allowedUID <= 0 {
+		return nil
+	}
+	if isSharedMultiUserHelperDir(dir) {
+		return keepSharedMultiUserHelperDir(dir, myUID)
+	}
+	if myUID != 0 {
 		return nil
 	}
 	base := filepath.Base(dir)
@@ -326,8 +367,149 @@ type unixIPCListener struct {
 	extraUID    *uint32
 }
 
+// InstalledHelperSocketPath returns the systemd/on-demand helper socket for uid.
+func InstalledHelperSocketPath(uid int) string {
+	if uid <= 0 {
+		return ""
+	}
+	return filepath.Join("/run/protom", fmt.Sprintf("helper-%d.sock", uid))
+}
+
 func listenIPC(endpoint string) (ipcListener, error) {
 	return listenIPCWithOptions(endpoint, IPCServerOptions{})
+}
+
+const systemdListenFDStart = 3
+
+// SystemdListenFDs reports how many sockets systemd passed to this process.
+// It implements the sd_listen_fds protocol without linking libsystemd.
+func SystemdListenFDs() (int, error) {
+	pidStr := strings.TrimSpace(os.Getenv("LISTEN_PID"))
+	fdsStr := strings.TrimSpace(os.Getenv("LISTEN_FDS"))
+	if pidStr == "" || fdsStr == "" {
+		return 0, nil
+	}
+	pid, err := strconv.Atoi(pidStr)
+	if err != nil || pid != os.Getpid() {
+		return 0, nil
+	}
+	if pidfd := strings.TrimSpace(os.Getenv("LISTEN_PIDFDID")); pidfd != "" {
+		// Optional systemd 259+ check: ignore mismatch rather than adopting foreign FDs.
+		if id, ierr := strconv.ParseUint(pidfd, 10, 64); ierr == nil {
+			if self, serr := selfPIDFDID(); serr == nil && self != 0 && self != id {
+				return 0, nil
+			}
+		}
+	}
+	n, err := strconv.Atoi(fdsStr)
+	if err != nil || n < 0 {
+		return 0, fmt.Errorf("platform: invalid LISTEN_FDS %q", fdsStr)
+	}
+	for i := 0; i < n; i++ {
+		fd := systemdListenFDStart + i
+		if _, err := unix.FcntlInt(uintptr(fd), unix.F_SETFD, unix.FD_CLOEXEC); err != nil {
+			return 0, fmt.Errorf("platform: systemd fd %d: %w", fd, err)
+		}
+	}
+	return n, nil
+}
+
+func selfPIDFDID() (uint64, error) {
+	fd, err := unix.PidfdOpen(os.Getpid(), 0)
+	if err != nil {
+		return 0, err
+	}
+	defer unix.Close(fd)
+	var st unix.Stat_t
+	if err := unix.Fstat(fd, &st); err != nil {
+		return 0, err
+	}
+	return st.Ino, nil
+}
+
+// UnsetSystemdListenEnv removes socket-activation environment so children do not
+// inherit stale LISTEN_* values.
+func UnsetSystemdListenEnv() {
+	_ = os.Unsetenv("LISTEN_PID")
+	_ = os.Unsetenv("LISTEN_PIDFDID")
+	_ = os.Unsetenv("LISTEN_FDS")
+	_ = os.Unsetenv("LISTEN_FDNAMES")
+}
+
+func unixSocketPathFromFD(fd int) (string, error) {
+	sa, err := unix.Getsockname(fd)
+	if err != nil {
+		return "", err
+	}
+	u, ok := sa.(*unix.SockaddrUnix)
+	if !ok {
+		return "", errors.New("platform: inherited socket is not a Unix socket")
+	}
+	name := u.Name
+	if i := strings.IndexByte(name, 0); i >= 0 {
+		name = name[:i]
+	}
+	return name, nil
+}
+
+func verifyInheritedUnixSocketPath(fd int, endpoint string) error {
+	got, err := unixSocketPathFromFD(fd)
+	if err != nil {
+		return fmt.Errorf("platform: inherited socket address: %w", err)
+	}
+	if filepath.Clean(got) != filepath.Clean(endpoint) {
+		return fmt.Errorf("platform: inherited socket path %q does not match expected endpoint %q", got, endpoint)
+	}
+	return nil
+}
+
+func listenInheritedIPC(endpoint string, opts IPCServerOptions) (ipcListener, error) {
+	n, err := SystemdListenFDs()
+	if err != nil {
+		return nil, err
+	}
+	if n < 1 {
+		return nil, errors.New("platform: no systemd listening socket inherited")
+	}
+	fd := systemdListenFDStart
+	sockType, err := unix.GetsockoptInt(fd, unix.SOL_SOCKET, unix.SO_TYPE)
+	if err != nil {
+		return nil, fmt.Errorf("platform: inherited fd %d is not a socket: %w", fd, err)
+	}
+	if sockType != unix.SOCK_STREAM {
+		return nil, fmt.Errorf("platform: inherited fd %d is not a stream socket", fd)
+	}
+	if err := verifyInheritedUnixSocketPath(fd, endpoint); err != nil {
+		return nil, err
+	}
+	file := os.NewFile(uintptr(fd), "systemd-helper-socket")
+	if file == nil {
+		return nil, errors.New("platform: inherited systemd socket fd is invalid")
+	}
+	lnAny, err := net.FileListener(file)
+	_ = file.Close()
+	if err != nil {
+		return nil, fmt.Errorf("platform: adopt systemd socket: %w", err)
+	}
+	ln, ok := lnAny.(*net.UnixListener)
+	if !ok {
+		_ = lnAny.Close()
+		return nil, errors.New("platform: inherited systemd socket is not a Unix listener")
+	}
+	ln.SetUnlinkOnClose(false)
+
+	myUID := uint32(os.Geteuid())
+	var extraUID *uint32
+	if opts.AllowedUID != nil && *opts.AllowedUID >= 0 {
+		u := uint32(*opts.AllowedUID)
+		extraUID = &u
+	}
+	return &unixIPCListener{
+		ln:          ln,
+		path:        endpoint,
+		expectedUID: myUID,
+		extraUID:    extraUID,
+	}, nil
 }
 
 func listenIPCWithOptions(endpoint string, opts IPCServerOptions) (ipcListener, error) {
@@ -337,7 +519,11 @@ func listenIPCWithOptions(endpoint string, opts IPCServerOptions) (ipcListener, 
 			return nil, fmt.Errorf("platform: IPC parent path %s is a symlink or not a directory", dir)
 		}
 	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	dirMode := os.FileMode(0o700)
+	if isSharedMultiUserHelperDir(dir) {
+		dirMode = 0o755
+	}
+	if err := os.MkdirAll(dir, dirMode); err != nil {
 		return nil, err
 	}
 	myUID := uint32(os.Geteuid())

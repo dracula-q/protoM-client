@@ -52,14 +52,34 @@ Actual DNS scheme: inside TUN (including Android VPN) the virtual DNS is `198.18
 
 ## 3. Privileged TUN Helper (`protom-desktop helper`)
 
-Run the minimal privileged helper instead of running `protom-gui` as `root` / Administrator:
+Run the minimal privileged helper instead of running `protom-gui` as `root` / Administrator.
+
+On Linux the GUI and `protom-desktop start tun` ask for administrator authorization **once** to install a protected helper. Later TUN launches reuse that helper and do not ask again unless the helper binary changed, the protected files were replaced or became writable, the recorded user no longer matches, or the helper privileges were lost. If the client binary changed, the next TUN start after the active session and Kill Switch have stopped asks once to refresh the protected helper and then starts the updated helper. An unchanged client does not ask again. A denied or cancelled Polkit prompt is not treated as success, even if the previous helper is still running. If systemd units are present but the socket does not answer, the client asks once to re-enable or reinstall the helper. The installer copies the already authorized running executable and does not reopen a user-writable path after authorization. When `protom-gui` and `protom-desktop` are installed in the same directory, both use the `protom-desktop` helper binary so switching between GUI and CLI does not ask again. Local, system-proxy, Windows, and Android modes are unchanged. The GUI itself is never given setuid bits or file capabilities.
+
+What the one-time authorization installs:
+
+- root-owned helper binary `/usr/lib/protom/protom-tun-helper` (`0755`, not group/world writable)
+- trust record `/usr/lib/protom/trust.<uid>` with the helper SHA-256 and allowed user ID; no passwords are stored
+- on systemd: units `protom-tun-helper@.socket` and `protom-tun-helper@.service`, plus socket `/run/protom/helper-<uid>.sock` (`0600`, owned by that user). systemd starts the protected helper on demand, including after the idle helper exits
+- without systemd: the same protected helper is started and kept for the current boot; after reboot, starting the already installed helper may need one authorization. After a later authorized refresh, the idle helper is stopped before the protected binary is replaced and the updated helper is started
+- `/run/protom` stays a root-owned `0755` directory shared by every local user; each `/run/protom/helper-<uid>.sock` remains `0600` and owned by that UID. The directory is not handed to the first user who installs the helper
 
 ```bash
+# First TUN use can install automatically after the Polkit prompt.
+protom-desktop helper status
+protom-desktop helper install
+# Revoke this user's helper authorization. Refuses while a TUN session is active.
+protom-desktop helper uninstall
+
+# Manual helper, including hosts without Polkit:
 sudo protom-desktop helper --allow-uid "$(id -u)"
 ```
 
+`helper uninstall` stops this user's socket/service, removes `trust.<uid>`, and deletes the shared helper binary and units only when no other user still has a trust record. Cancelling the Polkit prompt leaves the previous state unchanged.
+
 - Stores no profiles, keys, `protom://` links, or traffic payloads; accepts only `tun.up`, `tun.down`, `tun.status`, `tun.update_bypass`, and `tun.kill_switch` over authenticated local IPC (`0600` Unix socket + `SO_PEERCRED` on Linux; SDDL Named Pipe on Windows).
 - Passes the TUN fd + kernel lease fd (`SCM_RIGHTS`) on Linux, or serves a dedicated Named Pipe data channel on Windows; tears down TUN, routes, and DNS immediately on client EOF/`SIGKILL`.
+- After install, the unprivileged GUI talks only to the helper socket. It does not execute the protected helper and does not receive extra privileges.
 
 ---
 
@@ -69,20 +89,21 @@ sudo protom-desktop helper --allow-uid "$(id -u)"
 - **Instant zero-loss theme switching**: Select `Dark` or `Light` (`Тёмная` / `Светлая`) in `Settings -> General -> Appearance -> Theme` on Desktop or `More -> Settings -> Appearance -> Theme` on Android. The saved palette applies before the first frame (no dark flash in Light mode) and switches live during active VPN sessions without reconnecting or losing session ID, counters, scroll position, dock layout, or unsaved drafts. In `--memory-only` mode, theme changes stay strictly in RAM.
 - **Desktop (`protom-gui`)**: Frameless window (`1440×900` default, `38dp` drag strip + `3 × 46×38dp` window buttons with Wayland/X11 SSD guard and dynamic Windows DWM dark/light sync) and left sidebar (`240dp` full, `72dp` compact, drawer below `960dp`, responsive controls and tabs down to `440×680`).
 - **4-Panel Overview Workspace**: Persisted binary split/tab dock (`Charts`, `Statistics`, `Connections`, `Logs`) with `≥ 8dp` draggable splitters, drag-and-drop side/tab docking, `...` menu actions, and non-destructive narrow auto-tabbing. Grouped panels (including Charts / Logs) share one unified inline pill tab switcher in the header (same style as Statistics / Connections, single drag grip, no duplicate title or separate underline strip); on narrow panes panel tools wrap below while tabs stay accessible. Connections show `—` until a UDP flow's exit server is confirmed, preventing cross-flow server bleed.
-- **Android**: strictly three bottom tabs on phones — **Overview**, **Routing rules**, **More** (on tablets a `NavigationRail` with dual-pane layouts on `≥ 600dp` / `≥ 840dp`), with dynamic `enableEdgeToEdge` system bar styling. **More** is a compact list of Profiles, Servers, Subscriptions, Diagnostics and Settings; system Back returns from nested screens to the More list and from Routing rules to Overview. Frequent actions, status and errors stay visible; secondary settings and technical details open on demand.
+- **Android**: strictly three bottom tabs on phones — **Overview**, **Routing rules**, **More** (on tablets a `NavigationRail` with dual-pane layouts on `≥ 600dp` / `≥ 840dp`), with dynamic `enableEdgeToEdge` system bar styling. **More** is a compact list of Profiles, Servers, Subscriptions, Diagnostics and Settings; system Back returns from nested screens to the More list and from Routing rules to Overview. Frequent actions, status and errors stay visible; secondary settings and technical details open on demand. The Overview profile picker is a compact popup centered on the name/chevron trigger (or the safe window center for centered menus), stays inside system insets, scrolls long lists, and toggles on repeated taps. Open/close, settings disclosure, chevrons and switches use short motion that follows the system animator scale and does not delay the action.
 
 ### Routing & Profiles (Desktop and Android)
 
 - **One three-tab structure**: **Personal rules**, **Domains & sets**, **Apps** — matching on Desktop and Android. The **Domains & sets** tab combines domains/CIDR, the profile selector, ready-set checkboxes, quick templates/layers, the download mirror and the set editor. On Desktop the catalog refreshes via **Refresh** with a separate context caption; on Android the non-functional country/catalog updater block is omitted, while searchable catalog entries, quick templates/layers, sources and per-set updates remain.
 - **No duplicated editor in Profiles**: ready-set checkboxes live only in **Domains & sets** (they account for `RuleSetLinks`, legacy `RuleSetIDs` and enabled `RoutingLayers`, keep per-link Action/ServerName and never touch other profiles). Profiles keep a routing summary and one **Open rules** transition to the selected profile; there is no second routing editor or duplicate checkbox in Profiles. On Android the profile list mirrors Desktop: tapping opens the editor, Back returns to the list, selection and drafts survive, and unsaved changes are marked **Unsaved**.
 - **Clear traffic flow**: personal rules, ready sets and apps are distinct; matches and all other traffic have explicit actions. With one server the meaningless server picker is hidden while existing pins are preserved; with several servers a concrete server can be chosen. Conflicts are shown before saving, shared sets warn about affected profiles, and editor details open on demand.
+- **Android Save / Saved**: after a successful write, persistent editors (personal rules, domains/CIDR, apps, an existing profile, MTU) keep an inactive **Saved** / **Сохранено** button until the next edit. A click, a rejected write, or a late reply after newer edits does not show success. If the user edits again before that write finishes, including back to the previous saved value, the latest draft stays until the write settles. A failed MTU write keeps the typed value so the button returns to **Save**. Create forms, import, and closing rename/rule-set editors keep their own actions. Dropdown menus use the same language as the screen.
 
 ### Lossless Profiles, Throne-Style Presets, 100+ Rule Editor, GeoIP/GeoSite Rule Sets & Per-App Split
 - **Lossless Profile & Route persistence (`F02`)**: Partial edits update only modified fields under optimistic revision concurrency checks (`ErrProfileConflict`), preserving `active=0` (`All`), `DefaultRouteAction`, `block_quic`, `disable_udp`, `idle_reap_sec`, `idle_junk_sec`, `rotation`, proxy listeners/encrypted `socks5_auth`, `failover`, multi-set `rule_set_ids` order, disabled/strict/commented rules, `AppSplit`, and `ServerID` across server renames. Desktop upgrades from `v1.0.5` to the current `v1.0.8` layout preserve top-level settings, mascot/workspace/dock layout and active tabs (including `compact_active_panel`, defaulting to Charts), chart preferences, profiles/layers/rules, RuleSet metadata (`GloballyDisabled`, `LocalEdited`, source metadata) across ordinary saves, restarts, installer/reinstall/uninstall and the stock updater; mixed legacy `RuleSetIDs`/`RuleSetLinks` migration keeps existing link order/metadata, never enables disabled/globally-disabled sets, and never resurrects deleted RuleSets. Without a resolvable user config directory persistent mode fails explicitly asking for `-state-dir` instead of silently using an ephemeral temp directory (`--memory-only` keeps its volatile fallback).
 - **Throne-Style 1-Click Presets, Domain Zones & Scrollable 100+ Rule Editor (`F03`)**:
   - **Ready-set templates**: Built-in ready sets are attached to the selected profile with simple checkboxes in **Domains & sets** (Desktop and Android); actions for matches and all other traffic are explicit, conflicting ready-set catch-all actions are resolved before saving, and personal rules are preserved.
   - **Quick Domain-Zone Chips & IDN Punycode**: One-tap `.ru`, `.рф`, `.ir`, `.cn`, `.by`, `.kz` chips plus Throne/Clash shorthand (`domain:`, `full:`, `suffix:`, `keyword:`, `ip:`, `cidr:`, `+.`, `*.`) with automatic UTS #46 Punycode normalization (`.рф` → `xn--p1ai`).
-  - **Virtualized 100+ Rule List & Catch-All Selector**: Smooth scrolling at `440×680`, drag-to-reorder + Move Up/Down, searchable Match Type & Target dropdowns, `#1..#N` priority badges, `Shadowed by #1` warnings, switchable **`Other traffic`** catch-all row (`Via VPN`, `Direct`, or `Block`), and **Route Check** compiled via `routingcompile.BuildCoreRoutingConfig` (matching live runtime routing 100%, including `Domains & sets` and `AppSplit`).
+  - **Virtualized 100+ Rule List & Catch-All Selector**: Smooth scrolling at `440×680`, drag-to-reorder + Move Up/Down, searchable Match Type & Target dropdowns, `#1..#N` priority badges, `Shadowed by #1` warnings, switchable **`Other traffic`** catch-all row (`Via VPN`, `Direct`, or `Block` on one slider; a concrete server remains available only when the profile has several servers), and **Route Check** compiled via `routingcompile.BuildCoreRoutingConfig` (matching live runtime routing 100%, including `Domains & sets` and `AppSplit`).
 - **Synchronized Reusable & Multi-URL Remote Rule Sets (`F03`)**:
   - **3-State Synchronized Status**: Clearly distinguishes `Active` (attached to active profile and enabled), `Attached (off)` (in profile `RuleSetIDs` but `Enabled == false` — never routes traffic), and `Not attached`; attaching and enabling use the single set checkbox in **Domains & sets** (no duplicate buttons or second editor in Profiles), and disabled/legacy links are preserved.
   - **Built-in Catalog, Mirrors & `.txt`/`.lst`/`.json`/`.srs` Decoding**: Includes `Bypass LAN / Private` (enabled) plus default-disabled `Bypass Russia`, `Proxy AntiZapret / Re:filter`, `Proxy Russia Blocked (RunetFreedom)`, `Bypass Iran`, `Bypass China`, and `Block Ads`. Each regional set clearly labels its offline starter domain suffixes (`0` bundled GeoIP CIDRs) and supports 1-click multi-URL HTTPS updates via **`GitHub`**, **`jsDelivr Fastly`**, or **`jsDelivr CF`** mirrors (decoding plain-text/Re:filter lists, MetaCubeX sing-box JSON, and binary `.srs` v1..v4 up to `16 MiB`/file & `500,000` entries with diff preview and atomic last-known-good fallback).
@@ -180,6 +201,9 @@ protom-desktop update apply
 # 6. Control running session or surviving Kill Switch via local IPC
 protom-desktop status
 protom-desktop stop
+protom-desktop helper status
+protom-desktop helper install
+protom-desktop helper uninstall
 protom-desktop kill-switch status
 protom-desktop kill-switch disengage
 
@@ -232,6 +256,8 @@ go test -race -count=1 ./...
 # Android JVM tests after android/app/libs/protom.aar has been built
 cd android && ./gradlew :app:testDebugUnitTest
 ```
+
+Instrumented Compose tests pin English or Russian instead of the device locale, scroll a lazy list before choosing an off-screen row, and force the requested viewport when a layout breakpoint is wider than the phone window. Android 17 instrumented runs use Espresso 3.7.0 and the matching AndroidX Test artifacts.
 
 After a successful Android build, verify the signature and optionally install the debug APK on a connected device:
 

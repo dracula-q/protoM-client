@@ -570,6 +570,20 @@ func (c *Controller) GetTrafficHistoryJSON() string {
 	return mustMarshalJSON(formatMobileTrafficSamples(c.throughput.Samples()))
 }
 
+// GetTrafficHistoryWindowJSON returns retained throughput samples inside the
+// trailing windowSec seconds. windowSec <= 0 returns the full retained history.
+// Android charts request only the visible period so the 1 Hz UI tick does not
+// marshal and parse all 3600 points on every refresh.
+func (c *Controller) GetTrafficHistoryWindowJSON(windowSec int32) string {
+	if c == nil || c.throughput == nil {
+		return "[]"
+	}
+	if windowSec <= 0 {
+		return c.GetTrafficHistoryJSON()
+	}
+	return mustMarshalJSON(formatMobileTrafficSamples(c.throughput.SamplesWindow(time.Duration(windowSec)*time.Second, "")))
+}
+
 // GetTrafficHistoryForServerJSON returns retained throughput samples projected
 // onto serverName (or aggregate samples when serverName is empty).
 func (c *Controller) GetTrafficHistoryForServerJSON(serverName string) string {

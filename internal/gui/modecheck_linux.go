@@ -27,7 +27,7 @@ func checkPlatformTunAvailability(_, helperIPC string) ModeAvailability {
 		if strings.Contains(msg, "/dev/net/tun") {
 			return ModeAvailability{Available: false, Reason: "/dev/net/tun missing"}
 		}
-		if isHelperAvailable(helperIPC) || desktopshared.CanAutoElevateTunHelper() {
+		if isHelperAvailable(helperIPC) || desktopshared.LinuxTunHelperUsable() {
 			return ModeAvailability{Available: true}
 		}
 		return ModeAvailability{Available: false, Reason: "helper not installed"}

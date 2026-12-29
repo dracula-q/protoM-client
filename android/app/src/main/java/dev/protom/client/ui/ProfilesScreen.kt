@@ -24,7 +24,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -536,6 +535,23 @@ private fun ProfileEditorBody(
             draft.serverIds != sourceServerIds ||
             draft.serverNames != sourceServerNames
         )
+    val profileFingerprint = listOf(
+        draft.name,
+        draft.balanceMode,
+        draft.activeCount,
+        draft.failover,
+        draft.serverIds,
+        draft.serverNames,
+    )
+    val profileSaveSession = rememberSaveCommitSession(
+        key = if (creatingNew) "profile:new" else selectedId,
+        dirty = isDirty,
+        fingerprint = profileFingerprint,
+        ack = uiState.persistAckFor(SaveCommitLogic.profileChannel(selectedId)),
+        channel = SaveCommitLogic.profileChannel(selectedId),
+    )
+    val profileCanSubmit = draft.name.trim().isNotEmpty() &&
+        (draft.serverIds.isNotEmpty() || draft.serverNames.isNotEmpty())
 
     // Profile name input + quick Duplicate / Delete / Set active row.
     Text(
@@ -678,11 +694,9 @@ private fun ProfileEditorBody(
                 },
                 iconSize = 22.dp,
             )
-            DropdownMenu(
+            PmDropdownMenu(
                 expanded = showAddServerMenu,
                 onDismissRequest = { showAddServerMenu = false },
-                containerColor = PmColor.SurfacePopover,
-                shape = RoundedCornerShape(PmRadius.Md),
             ) {
                 availableServers.forEach { srv: ServerLibraryItemUi ->
                     DropdownMenuItem(
@@ -836,33 +850,62 @@ private fun ProfileEditorBody(
                 onClick = onCancelCreate,
             )
         }
-        PmPrimaryButton(
-            label = stringResource(R.string.action_save),
-            enabled = draft.name.trim().isNotEmpty() &&
-                (draft.serverIds.isNotEmpty() || draft.serverNames.isNotEmpty()),
-            fillWidth = !(creatingNew && showCancelButton),
-            modifier = (if (creatingNew && showCancelButton) Modifier.weight(1f) else Modifier)
-                .testTag("profile_save"),
-            onClick = {
-                val detail = ProfileDetailUi(
-                    id = if (creatingNew) "" else selectedId,
-                    name = draft.name.trim(),
-                    revision = if (creatingNew) 0L else (loadedDetail?.revision ?: 0L),
-                    subscriptionId = if (creatingNew) "" else (loadedDetail?.subscriptionId ?: meta?.subscriptionId ?: ""),
-                    serverIds = draft.serverIds,
-                    serverNames = draft.serverNames,
-                    balanceMode = draft.balanceMode,
-                    activeCount = draft.activeCount,
-                    failover = draft.failover,
-                    ruleSetIds = sourceRuleSetIds,
-                    routing = loadedDetail?.routing ?: RoutingConfigUi(),
-                    allowExternalListen = if (creatingNew) false else (loadedDetail?.allowExternalListen ?: meta?.allowExternalListen ?: false),
-                    hasAuth = if (creatingNew) false else (loadedDetail?.hasAuth ?: meta?.hasAuth ?: false),
-                )
-                callbacks.onSaveProfileDetail(detail)
-                if (creatingNew) onSavedNew()
-            },
-        )
+        if (creatingNew) {
+            PmPrimaryButton(
+                label = stringResource(R.string.action_save),
+                enabled = profileCanSubmit,
+                fillWidth = !showCancelButton,
+                modifier = (if (showCancelButton) Modifier.weight(1f) else Modifier)
+                    .testTag("profile_save"),
+                onClick = {
+                    val detail = ProfileDetailUi(
+                        id = "",
+                        name = draft.name.trim(),
+                        revision = 0L,
+                        subscriptionId = "",
+                        serverIds = draft.serverIds,
+                        serverNames = draft.serverNames,
+                        balanceMode = draft.balanceMode,
+                        activeCount = draft.activeCount,
+                        failover = draft.failover,
+                        ruleSetIds = sourceRuleSetIds,
+                        routing = loadedDetail?.routing ?: RoutingConfigUi(),
+                        allowExternalListen = false,
+                        hasAuth = false,
+                    )
+                    callbacks.onSaveProfileDetail(detail)
+                    onSavedNew()
+                },
+            )
+        } else {
+            SaveCommitPrimaryButton(
+                dirty = isDirty || !profileCanSubmit,
+                saving = profileSaveSession.saving,
+                canSubmit = profileCanSubmit,
+                fillWidth = true,
+                modifier = Modifier.testTag("profile_save"),
+                onSave = {
+                    if (!profileSaveSession.begin(profileFingerprint)) return@SaveCommitPrimaryButton
+                    callbacks.onSaveProfileDetail(
+                        ProfileDetailUi(
+                            id = selectedId,
+                            name = draft.name.trim(),
+                            revision = loadedDetail?.revision ?: 0L,
+                            subscriptionId = loadedDetail?.subscriptionId ?: meta?.subscriptionId ?: "",
+                            serverIds = draft.serverIds,
+                            serverNames = draft.serverNames,
+                            balanceMode = draft.balanceMode,
+                            activeCount = draft.activeCount,
+                            failover = draft.failover,
+                            ruleSetIds = sourceRuleSetIds,
+                            routing = loadedDetail?.routing ?: RoutingConfigUi(),
+                            allowExternalListen = loadedDetail?.allowExternalListen ?: meta?.allowExternalListen ?: false,
+                            hasAuth = loadedDetail?.hasAuth ?: meta?.hasAuth ?: false,
+                        ),
+                    )
+                },
+            )
+        }
     }
 }
 
@@ -904,11 +947,9 @@ private fun ProfileServerOrderRow(
                 onClick = { menuExpanded = true },
                 iconSize = 20.dp,
             )
-            DropdownMenu(
+            PmDropdownMenu(
                 expanded = menuExpanded,
                 onDismissRequest = { menuExpanded = false },
-                containerColor = PmColor.SurfacePopover,
-                shape = RoundedCornerShape(PmRadius.Md),
             ) {
                 if (canMoveUp) {
                     DropdownMenuItem(

@@ -752,6 +752,13 @@ data class RouteDraftUi(
     val suggestedAction: String = "direct",
 )
 
+/** Completion signal for an explicit persist action. UI must not treat a click as success. */
+data class PersistAck(
+    val seq: Long,
+    val channel: String,
+    val ok: Boolean,
+)
+
 data class ClientUiState(
     val profiles: List<ProfileMetaUi> = emptyList(),
     val serversLibrary: List<ServerLibraryItemUi> = emptyList(),
@@ -816,7 +823,19 @@ data class ClientUiState(
     val versionLabel: String = "v1.0.0",
     val abiLabel: String = "arm64-v8a",
     val vpnPermissionGranted: Boolean = false,
+    /**
+     * True while Overview shows charts together with Connections/Logs
+     * (expanded width and wide split). Compact phone tabs show one panel,
+     * so the 1 Hz tick can skip hidden telemetry. Default stays true until
+     * UI reports the live layout, preserving tablet freshness.
+     */
+    val overviewSplitLayout: Boolean = true,
+    val persistAck: PersistAck? = null,
+    val persistAcks: Map<String, PersistAck> = emptyMap(),
 ) {
+    fun persistAckFor(channel: String): PersistAck? =
+        persistAcks[channel] ?: persistAck?.takeIf { it.channel == channel }
+
     val activeProfile: ProfileMetaUi?
         get() = profiles.firstOrNull { it.id == activeProfileId } ?: profiles.firstOrNull()
 

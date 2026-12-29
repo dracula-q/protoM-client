@@ -2,6 +2,7 @@ package dev.protom.client.ui
 
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -38,6 +39,14 @@ fun SplitDomainsDraft.matches(persisted: SplitTunnelUi): Boolean =
 
 fun SplitAppsDraft.matches(persisted: SplitTunnelUi): Boolean =
     mode == persisted.mode && apps == persisted.apps
+
+/**
+ * A draft that matches the snapshot currently on disk is still the user's latest
+ * value while a different write is outstanding. Dropping it would let the late
+ * persisted result replace that edit and show Saved.
+ */
+fun shouldKeepExplicitDraft(matchesPersisted: Boolean, submittedOutstanding: Boolean): Boolean =
+    submittedOutstanding || !matchesPersisted
 
 fun RoutingConfigUi.toDraft(): RouteRulesDraft =
     RouteRulesDraft(rules = rules, defaultAction = defaultAction.ifEmpty { "proxy" })
@@ -109,6 +118,12 @@ class RoutesScreenState {
     val rulesDrafts = mutableStateMapOf<String, RouteRulesDraft>()
     var domainsDraft by mutableStateOf<SplitDomainsDraft?>(null)
     var appsDraft by mutableStateOf<SplitAppsDraft?>(null)
+    val rulesSubmitted = mutableStateMapOf<String, RouteRulesDraft>()
+    val rulesSubmittedAckSeq = mutableStateMapOf<String, Long>()
+    var domainsSubmitted by mutableStateOf<SplitDomainsDraft?>(null)
+    var domainsSubmittedAckSeq by mutableLongStateOf(0L)
+    var appsSubmitted by mutableStateOf<SplitAppsDraft?>(null)
+    var appsSubmittedAckSeq by mutableLongStateOf(0L)
 }
 
 /**
@@ -126,6 +141,18 @@ object RoutesScreenLogic {
     }
 
     /**
+     * Clean saved state is shown only by the inactive commit button.
+     * The banner keeps the unsaved-changes caption.
+     */
+    fun showsUnsavedBannerCaption(hasUnsaved: Boolean): Boolean = hasUnsaved
+
+    /**
+     * The profile badge still reports unsaved, active, and pending-apply states.
+     * A clean saved badge would repeat the Saved button.
+     */
+    fun showsProfileStatusBadge(badge: StatusBadge): Boolean = badge != StatusBadge.SAVED
+
+    /**
      * Per-rule outbound actions. Single-server profiles must not show a meaningless
      * per-server pin; multi-server profiles keep the explicit server choices.
      */
@@ -140,6 +167,41 @@ object RoutesScreenLogic {
 
     fun singleServerName(serverNames: List<String>): String? =
         serverNames.map { it.trim() }.filter { it.isNotEmpty() }.distinct().singleOrNull()
+
+    fun isVpnCatchAll(action: String): Boolean {
+        val norm = action.trim().lowercase()
+        return norm.isEmpty() || norm == "proxy" || norm == "server" || norm.startsWith("server:")
+    }
+
+    /** Slider index for Other traffic: VPN / Direct / Block. Server pins stay on VPN. */
+    fun catchAllSliderIndex(action: String): Int = when (action.trim().lowercase()) {
+        "direct" -> 1
+        "block" -> 2
+        else -> 0
+    }
+
+    /**
+     * Unique catch-all choices that the VPN/Direct/Block slider does not cover:
+     * profile balancer plus each server, only when the profile has several servers.
+     */
+    fun catchAllServerChoices(serverNames: List<String>): List<String> {
+        val distinct = serverNames.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        if (distinct.size <= 1) return emptyList()
+        return listOf("proxy") + distinct.map { "server:$it" }
+    }
+
+    fun catchAllActionAfterSlider(index: Int, current: String, serverNames: List<String>): String = when (index) {
+        1 -> "direct"
+        2 -> "block"
+        else -> if (isVpnCatchAll(current)) current.trim().ifEmpty { "proxy" } else "proxy"
+    }.let { next ->
+        if (next.startsWith("server:", ignoreCase = true)) {
+            val choices = catchAllServerChoices(serverNames)
+            if (choices.isEmpty() || choices.any { it.equals(next, ignoreCase = true) }) next else "proxy"
+        } else {
+            next
+        }
+    }
 
     fun isRuleSetAttached(link: ProfileRuleSetLinkUi?, attachmentStatus: String): Boolean =
         link != null || attachmentStatus == "active" || attachmentStatus == "attached_disabled"

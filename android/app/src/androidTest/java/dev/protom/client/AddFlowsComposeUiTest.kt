@@ -14,6 +14,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -103,6 +104,7 @@ class AddFlowsComposeUiTest {
         var typed = ""
         var cleared = 0
         composeRule.setContent {
+            TestLocale("en") {
             ProtomTheme(theme = THEME_DARK) {
                 ServersScreen(
                     uiState = state,
@@ -127,6 +129,7 @@ class AddFlowsComposeUiTest {
                         },
                     ),
                 )
+            }
             }
         }
         composeRule.waitForIdle()
@@ -156,12 +159,14 @@ class AddFlowsComposeUiTest {
         val state = ClientUiState(activeSection = AppSection.PROFILES)
         var importClicks = 0
         composeRule.setContent {
+            TestLocale("en") {
             ProtomTheme(theme = THEME_DARK) {
                 ProfilesScreen(
                     uiState = state,
                     callbacks = profilesCallbacks(onOpenAddServer = { importClicks++ }),
                     isWide = false,
                 )
+            }
             }
         }
         composeRule.waitForIdle()
@@ -174,7 +179,13 @@ class AddFlowsComposeUiTest {
         composeRule.onNodeWithText("New profile name").assertIsDisplayed()
         composeRule.onNodeWithText("Save").performScrollTo().assertIsNotEnabled()
 
-        composeRule.onNodeWithText("Cancel").performScrollTo().performClick()
+        // Phone create uses Back; the wide editor keeps an explicit Cancel.
+        val cancel = composeRule.onAllNodesWithText("Cancel")
+        if (cancel.fetchSemanticsNodes().isNotEmpty()) {
+            cancel[0].performScrollTo().performClick()
+        } else {
+            composeRule.onNodeWithTag("profile_editor_back").performClick()
+        }
         composeRule.waitForIdle()
         composeRule.onNodeWithText("No profiles yet").assertIsDisplayed()
     }
@@ -204,6 +215,7 @@ class AddFlowsComposeUiTest {
             activeProfileId = "p1",
         )
         composeRule.setContent {
+            TestLocale("en") {
             ProtomTheme(theme = THEME_DARK) {
                 ProfilesScreen(
                     uiState = state,
@@ -214,9 +226,12 @@ class AddFlowsComposeUiTest {
                     isWide = false,
                 )
             }
+            }
         }
         composeRule.waitForIdle()
 
+        composeRule.onNodeWithText("Home").performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithContentDescription("Add server").performScrollTo().performClick()
         composeRule.waitForIdle()
         // Already-attached Warsaw must not be offered again; Amsterdam is free.
@@ -273,6 +288,7 @@ class AddFlowsComposeUiTest {
             activeProfileId = "p1",
         )
         composeRule.setContent {
+            TestLocale("en") {
             ProtomTheme(theme = THEME_DARK) {
                 ProfilesScreen(
                     uiState = state,
@@ -285,9 +301,12 @@ class AddFlowsComposeUiTest {
                     isWide = false,
                 )
             }
+            }
         }
         composeRule.waitForIdle()
 
+        composeRule.onNodeWithText("Home").performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithContentDescription("More").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Remove").performClick()
@@ -311,6 +330,7 @@ class AddFlowsComposeUiTest {
         )
         var cleared = 0
         composeRule.setContent {
+            TestLocale("en") {
             ProtomTheme(theme = THEME_DARK) {
                 ServersScreen(
                     uiState = state,
@@ -333,6 +353,7 @@ class AddFlowsComposeUiTest {
                         },
                     ),
                 )
+            }
             }
         }
         composeRule.waitForIdle()

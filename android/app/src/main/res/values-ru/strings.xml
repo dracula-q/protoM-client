@@ -58,6 +58,7 @@
     <string name="action_cancel">Отмена</string>
     <string name="action_delete">Удалить</string>
     <string name="action_save">Сохранить</string>
+    <string name="action_saved">Сохранено</string>
     <string name="action_rename">Переименовать</string>
     <string name="action_set_active">Сделать активным</string>
     <string name="action_retry">Повторить</string>
@@ -512,6 +513,7 @@
     <string name="routes_presets_caption">Региональные шаблоны в 1 клик. Личные правила сохраняются.</string>
     <string name="routes_zone_chips_label">Быстрые доменные зоны</string>
     <string name="routes_catch_all_vpn">VPN</string>
+    <string name="routes_catch_all_server_label">Сервер VPN</string>
     <string name="ruleset_status_active">Активен</string>
     <string name="ruleset_status_attached_disabled">Подключён (выкл)</string>
     <string name="ruleset_status_not_attached">Не подключён</string>

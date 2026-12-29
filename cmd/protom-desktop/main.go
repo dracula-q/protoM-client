@@ -63,8 +63,8 @@ func defaultRunner() *appRunner {
 }
 
 func main() {
-	if len(os.Args) == 2 && os.Args[1] == desktopshared.AutoHelperCommand {
-		if err := desktopshared.RunAutoHelper(); err != nil {
+	if handled, err := desktopshared.DispatchPrivilegedOSArgs(os.Args[1:]); handled {
+		if err != nil {
 			fmt.Fprintln(os.Stderr, profiles.RedactError(err))
 			os.Exit(1)
 		}
@@ -165,7 +165,7 @@ Commands:
   probe       Run a lightweight reachability probe against a profile server
   diagnose    Run an explicit cancellable full diagnostic against a profile server
   kill-switch Query or release a surviving helper block (status | disengage)
-  helper      Run the minimal privileged TUN helper over local IPC
+  helper      Run the minimal privileged TUN helper, or helper install|status|uninstall
   version     Print protoM version`)
 }
 

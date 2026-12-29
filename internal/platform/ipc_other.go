@@ -48,6 +48,13 @@ func listenIPCWithOptions(string, IPCServerOptions) (ipcListener, error) {
 	return nil, ErrUnsupported
 }
 
+func listenInheritedIPC(string, IPCServerOptions) (ipcListener, error) {
+	return nil, ErrUnsupported
+}
+
+// InstalledHelperSocketPath is Linux-specific.
+func InstalledHelperSocketPath(int) string { return "" }
+
 func dialIPC(context.Context, string) (net.Conn, error) {
 	return nil, ErrUnsupported
 }

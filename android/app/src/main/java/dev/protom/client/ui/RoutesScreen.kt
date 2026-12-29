@@ -333,7 +333,8 @@ object RouteRuleEditorLogic {
         killSwitchEnabled: Boolean,
     ): List<RoutingConflictUi> {
         val out = mutableListOf<RoutingConflictUi>()
-        val hasServerPin = rules.any { it.enabled && it.action.startsWith("server:", ignoreCase = true) }
+        val hasServerPin = defaultAction.startsWith("server:", ignoreCase = true) ||
+            rules.any { it.enabled && it.action.startsWith("server:", ignoreCase = true) }
         val hasOsExcludedApps = (splitTunnel.mode == SplitTunnelMode.EXCLUDE && splitTunnel.apps.isNotEmpty()) ||
             (splitTunnel.mode == SplitTunnelMode.INCLUDE && splitTunnel.apps.isNotEmpty())
         if (hasServerPin && hasOsExcludedApps) {
@@ -516,12 +517,29 @@ fun RoutesScreen(
             screenState.addRequestKey++
         }
     }
-    LaunchedEffect(uiState.settings.splitTunnel) {
+    LaunchedEffect(uiState.settings.splitTunnel, uiState.persistAck, uiState.persistAcks) {
         val persisted = uiState.settings.splitTunnel
+        val splitAck = uiState.persistAckFor(SaveCommitLogic.CHANNEL_SPLIT)
+        var domainsSubmitted = screenState.domainsSubmitted
+        val domainsFailed = splitAck != null && !splitAck.ok && splitAck.seq > screenState.domainsSubmittedAckSeq
+        if (domainsSubmitted != null && (domainsSubmitted.matches(persisted) || domainsFailed)) {
+            screenState.domainsSubmitted = null
+            domainsSubmitted = null
+        }
+        var appsSubmitted = screenState.appsSubmitted
+        val appsFailed = splitAck != null && !splitAck.ok && splitAck.seq > screenState.appsSubmittedAckSeq
+        if (appsSubmitted != null && (appsSubmitted.matches(persisted) || appsFailed)) {
+            screenState.appsSubmitted = null
+            appsSubmitted = null
+        }
         val d = screenState.domainsDraft
-        if (d != null && d.matches(persisted)) screenState.domainsDraft = null
+        if (d != null && d.matches(persisted) && domainsSubmitted == null) {
+            screenState.domainsDraft = null
+        }
         val a = screenState.appsDraft
-        if (a != null && a.matches(persisted)) screenState.appsDraft = null
+        if (a != null && a.matches(persisted) && appsSubmitted == null) {
+            screenState.appsDraft = null
+        }
     }
 
     val density = LocalDensity.current
@@ -631,8 +649,20 @@ fun RoutesScreen(
                     showNewRuleEditor = screenState.showNewRuleEditor,
                     newRuleDraft = screenState.newRuleDraft,
                     rulesDrafts = screenState.rulesDrafts,
+                    rulesSubmitted = screenState.rulesSubmitted,
+                    rulesSubmittedAckSeq = screenState.rulesSubmittedAckSeq,
                     onRulesDraftChange = { pid, draft ->
                         if (draft == null) screenState.rulesDrafts.remove(pid) else screenState.rulesDrafts[pid] = draft
+                    },
+                    onRulesSubmitted = { pid, draft ->
+                        if (draft == null) {
+                            screenState.rulesSubmitted.remove(pid)
+                            screenState.rulesSubmittedAckSeq.remove(pid)
+                        } else {
+                            screenState.rulesSubmitted[pid] = draft
+                            screenState.rulesSubmittedAckSeq[pid] =
+                                uiState.persistAckFor(SaveCommitLogic.routesChannel(pid))?.seq ?: 0L
+                        }
                     },
                     addRequestKey = screenState.addRequestKey,
                     onDismissNewRule = {
@@ -654,7 +684,13 @@ fun RoutesScreen(
                     onDismissNewSet = { screenState.showNewSetEditor = false },
                     addRequestKey = screenState.addRequestKey,
                     domainsDraft = screenState.domainsDraft,
+                    domainsSubmitted = screenState.domainsSubmitted,
                     onDomainsDraftChange = { screenState.domainsDraft = it },
+                    onDomainsSubmitted = { draft ->
+                        screenState.domainsSubmitted = draft
+                        screenState.domainsSubmittedAckSeq =
+                            uiState.persistAckFor(SaveCommitLogic.CHANNEL_SPLIT)?.seq ?: 0L
+                    },
                     modifier = Modifier.weight(1f),
                 )
                 RulesTab.APPS -> AppsSplitPane(
@@ -663,7 +699,13 @@ fun RoutesScreen(
                     gutter = gutter,
                     imeVisible = imeVisible,
                     appsDraft = screenState.appsDraft,
+                    appsSubmitted = screenState.appsSubmitted,
                     onAppsDraftChange = { screenState.appsDraft = it },
+                    onAppsSubmitted = { draft ->
+                        screenState.appsSubmitted = draft
+                        screenState.appsSubmittedAckSeq =
+                            uiState.persistAckFor(SaveCommitLogic.CHANNEL_SPLIT)?.seq ?: 0L
+                    },
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -678,7 +720,10 @@ private fun ProfileRulesPane(
     showNewRuleEditor: Boolean,
     newRuleDraft: NewRuleDraftHolder,
     rulesDrafts: Map<String, RouteRulesDraft>,
+    rulesSubmitted: Map<String, RouteRulesDraft>,
+    rulesSubmittedAckSeq: Map<String, Long>,
     onRulesDraftChange: (String, RouteRulesDraft?) -> Unit,
+    onRulesSubmitted: (String, RouteRulesDraft?) -> Unit,
     addRequestKey: Int,
     onDismissNewRule: () -> Unit,
     callbacks: RoutesScreenCallbacks,
@@ -696,21 +741,47 @@ private fun ProfileRulesPane(
     val draftRules = storedDraft?.rules ?: persistedRouting.rules
     val draftDefaultAction = storedDraft?.defaultAction ?: persistedDefault
     val hasUnsaved = draftRules != persistedRouting.rules || draftDefaultAction != persistedDefault
+    val rulesFingerprint = RouteRulesDraft(draftRules, draftDefaultAction)
+    val saveSession = rememberSaveCommitSession(
+        key = profileId,
+        dirty = hasUnsaved,
+        fingerprint = rulesFingerprint,
+        ack = uiState.persistAckFor(SaveCommitLogic.routesChannel(profileId)),
+        channel = SaveCommitLogic.routesChannel(profileId),
+    )
     val isRussian = RouteRuleEditorLogic.isRussianLocale(uiState.settings.language)
 
     fun updateDraft(newRules: List<RouteRuleUi> = draftRules, newDefault: String = draftDefaultAction) {
         if (profileId.isBlank()) return
         val cleanDefault = newDefault.ifEmpty { "proxy" }
-        if (newRules == persistedRouting.rules && cleanDefault == persistedDefault) {
-            onRulesDraftChange(profileId, null)
+        val next = RouteRulesDraft(newRules, cleanDefault)
+        val matchesPersisted = newRules == persistedRouting.rules && cleanDefault == persistedDefault
+        if (shouldKeepExplicitDraft(matchesPersisted, rulesSubmitted[profileId] != null)) {
+            onRulesDraftChange(profileId, next)
         } else {
-            onRulesDraftChange(profileId, RouteRulesDraft(newRules, cleanDefault))
+            onRulesDraftChange(profileId, null)
         }
     }
 
-    LaunchedEffect(profileId, persistedRouting.rules, persistedDefault) {
+    LaunchedEffect(profileId, persistedRouting.rules, persistedDefault, uiState.persistAck, uiState.persistAcks) {
+        val channel = SaveCommitLogic.routesChannel(profileId)
+        val ack = uiState.persistAckFor(channel)
+        val submitted = rulesSubmitted[profileId]
+        val submittedSeq = rulesSubmittedAckSeq[profileId] ?: 0L
+        val submittedSettled = submitted != null &&
+            submitted.rules == persistedRouting.rules &&
+            submitted.defaultAction == persistedDefault
+        val submittedFailed = submitted != null && ack != null && !ack.ok && ack.seq > submittedSeq
+        if (submittedSettled || submittedFailed) {
+            onRulesSubmitted(profileId, null)
+        }
         val current = rulesDrafts[profileId]
-        if (current != null && current.rules == persistedRouting.rules && current.defaultAction == persistedDefault) {
+        val outstanding = submitted != null && !submittedSettled && !submittedFailed
+        if (current != null &&
+            current.rules == persistedRouting.rules &&
+            current.defaultAction == persistedDefault &&
+            !outstanding
+        ) {
             onRulesDraftChange(profileId, null)
         }
     }
@@ -805,45 +876,53 @@ private fun ProfileRulesPane(
     }
 
     Column(modifier = modifier.fillMaxWidth()) {
-        if (hasUnsaved) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(PmColor.SurfaceS2)
-                    .padding(horizontal = gutter, vertical = PmSpace.s2),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(PmSpace.s2),
-            ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(PmColor.SurfaceS2)
+                .padding(horizontal = gutter, vertical = PmSpace.s2),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(PmSpace.s2),
+        ) {
+            if (RoutesScreenLogic.showsUnsavedBannerCaption(hasUnsaved)) {
                 Text(
                     text = stringResource(R.string.routes_unsaved_changes),
                     style = PmType.Caption.copy(color = PmColor.AccentBase),
                     modifier = Modifier.weight(1f),
                 )
+            } else {
+                Spacer(modifier = Modifier.weight(1f))
+            }
+            if (hasUnsaved && !saveSession.saving) {
                 PmGhostButton(
                     label = stringResource(R.string.routes_discard_changes),
                     onClick = { onRulesDraftChange(profileId, null) },
                 )
-                PmPrimaryButton(
-                    label = stringResource(R.string.action_save),
-                    modifier = Modifier.testTag("routes_save_banner"),
-                    onClick = {
-                        if (profileId.isNotBlank()) {
-                            callbacks.onSaveProfileRouting(
-                                profileId,
-                                RoutingConfigUi(rules = draftRules, defaultAction = draftDefaultAction),
-                            )
-                        }
-                    },
-                )
             }
-            PmHairlineDivider()
+            SaveCommitPrimaryButton(
+                dirty = hasUnsaved,
+                saving = saveSession.saving,
+                canSubmit = hasUnsaved && profileId.isNotBlank(),
+                modifier = Modifier.testTag("routes_save_banner"),
+                onSave = {
+                    if (profileId.isNotBlank() && saveSession.begin(rulesFingerprint)) {
+                        onRulesSubmitted(profileId, rulesFingerprint)
+                        callbacks.onSaveProfileRouting(
+                            profileId,
+                            RoutingConfigUi(rules = draftRules, defaultAction = draftDefaultAction),
+                        )
+                    }
+                },
+            )
         }
+        PmHairlineDivider()
 
         LazyColumn(
             state = listState,
             modifier = Modifier
                 .weight(1f)
-                .fillMaxWidth(),
+                .fillMaxWidth()
+                .testTag("routes_rules_list"),
             contentPadding = PaddingValues(
                 start = gutter,
                 end = gutter,
@@ -996,23 +1075,25 @@ private fun ProfileRulesPane(
                                 onSelect = { idx -> callbacks.onSelectProfile(uiState.profiles[idx].id) },
                             )
                         }
-                        val statusBadgeText = when (badge) {
-                            RoutesScreenLogic.StatusBadge.UNSAVED -> stringResource(R.string.routes_status_unsaved)
-                            RoutesScreenLogic.StatusBadge.ACTIVE -> stringResource(R.string.routes_status_active)
-                            RoutesScreenLogic.StatusBadge.PENDING_APPLY -> stringResource(R.string.routes_status_pending)
-                            RoutesScreenLogic.StatusBadge.SAVED -> stringResource(R.string.routes_status_saved)
+                        if (RoutesScreenLogic.showsProfileStatusBadge(badge)) {
+                            val statusBadgeText = when (badge) {
+                                RoutesScreenLogic.StatusBadge.UNSAVED -> stringResource(R.string.routes_status_unsaved)
+                                RoutesScreenLogic.StatusBadge.ACTIVE -> stringResource(R.string.routes_status_active)
+                                RoutesScreenLogic.StatusBadge.PENDING_APPLY -> stringResource(R.string.routes_status_pending)
+                                RoutesScreenLogic.StatusBadge.SAVED -> stringResource(R.string.routes_status_saved)
+                            }
+                            val statusBadgeColor = when (badge) {
+                                RoutesScreenLogic.StatusBadge.UNSAVED -> PmColor.LevelWarn
+                                RoutesScreenLogic.StatusBadge.ACTIVE -> PmColor.LevelInfo
+                                RoutesScreenLogic.StatusBadge.PENDING_APPLY -> PmColor.LevelWarn
+                                RoutesScreenLogic.StatusBadge.SAVED -> PmColor.TextSecondary
+                            }
+                            PmMonoBadge(
+                                text = statusBadgeText,
+                                color = statusBadgeColor,
+                                modifier = Modifier.testTag("routes_status_badge"),
+                            )
                         }
-                        val statusBadgeColor = when (badge) {
-                            RoutesScreenLogic.StatusBadge.UNSAVED -> PmColor.LevelWarn
-                            RoutesScreenLogic.StatusBadge.ACTIVE -> PmColor.LevelInfo
-                            RoutesScreenLogic.StatusBadge.PENDING_APPLY -> PmColor.LevelWarn
-                            RoutesScreenLogic.StatusBadge.SAVED -> PmColor.TextSecondary
-                        }
-                        PmMonoBadge(
-                            text = statusBadgeText,
-                            color = statusBadgeColor,
-                            modifier = Modifier.testTag("routes_status_badge"),
-                        )
                     }
                     if (activeSessionProfile != null) {
                         Spacer(modifier = Modifier.height(PmSpace.s2))
@@ -1058,14 +1139,15 @@ private fun ProfileRulesPane(
                         backgroundColor = PmColor.SurfaceS2,
                         borderColor = PmColor.LevelWarn,
                         padding = PmSpace.s4,
-                        modifier = Modifier.clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = { conflictsExpanded = !conflictsExpanded },
-                        ),
                     ) {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                    onClick = { conflictsExpanded = !conflictsExpanded },
+                                ),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
@@ -1080,41 +1162,42 @@ private fun ProfileRulesPane(
                                 )
                                 Spacer(modifier = Modifier.width(PmSpace.s2))
                             }
-                            PmIcon(
-                                resId = if (conflictsExpanded) R.drawable.ic_pm_down else R.drawable.ic_pm_right,
-                                contentDescription = null,
+                            PmExpandChevron(
+                                expanded = conflictsExpanded,
                                 tint = PmColor.LevelWarn,
                                 size = 18.dp,
                             )
                         }
-                        if (conflictsExpanded) {
-                            Spacer(modifier = Modifier.height(PmSpace.s3))
-                            PmHairlineDivider()
-                            Spacer(modifier = Modifier.height(PmSpace.s3))
-                            localConflicts.forEach { c ->
-                                val text = when (c.code) {
-                                    "os_excluded_vs_server_pin" -> stringResource(R.string.routes_conflict_os_excluded)
-                                    "kill_switch_vs_direct" -> stringResource(R.string.routes_conflict_kill_switch_direct)
-                                    else -> c.message
+                        PmAnimatedExpand(visible = conflictsExpanded) {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                Spacer(modifier = Modifier.height(PmSpace.s3))
+                                PmHairlineDivider()
+                                Spacer(modifier = Modifier.height(PmSpace.s3))
+                                localConflicts.forEach { c ->
+                                    val text = when (c.code) {
+                                        "os_excluded_vs_server_pin" -> stringResource(R.string.routes_conflict_os_excluded)
+                                        "kill_switch_vs_direct" -> stringResource(R.string.routes_conflict_kill_switch_direct)
+                                        else -> c.message
+                                    }
+                                    if (text.isNotBlank()) {
+                                        Text(
+                                            text = "• $text",
+                                            style = PmType.Caption.copy(color = PmColor.TextPrimary),
+                                        )
+                                        Spacer(modifier = Modifier.height(PmSpace.s1))
+                                    }
                                 }
-                                if (text.isNotBlank()) {
-                                    Text(
-                                        text = "• $text",
-                                        style = PmType.Caption.copy(color = PmColor.TextPrimary),
-                                    )
-                                    Spacer(modifier = Modifier.height(PmSpace.s1))
-                                }
-                            }
-                            backendConflicts.forEach { c ->
-                                val msg = c.localizedMessage(isRussian)
-                                if (msg.isNotBlank()) {
-                                    Text(
-                                        text = "• $msg",
-                                        style = PmType.Caption.copy(
-                                            color = if (c.severity == "error") PmColor.LevelError else PmColor.TextPrimary,
-                                        ),
-                                    )
-                                    Spacer(modifier = Modifier.height(PmSpace.s1))
+                                backendConflicts.forEach { c ->
+                                    val msg = c.localizedMessage(isRussian)
+                                    if (msg.isNotBlank()) {
+                                        Text(
+                                            text = "• $msg",
+                                            style = PmType.Caption.copy(
+                                                color = if (c.severity == "error") PmColor.LevelError else PmColor.TextPrimary,
+                                            ),
+                                        )
+                                        Spacer(modifier = Modifier.height(PmSpace.s1))
+                                    }
                                 }
                             }
                         }
@@ -1433,15 +1516,17 @@ private fun ProfileRulesPane(
 
             // Always-last editable "Other traffic" card.
             item(key = "footer-catch-all") {
-                PmPanelCard(
-                    modifier = Modifier.clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = { catchAllExpanded = !catchAllExpanded },
-                    ),
-                ) {
+                PmPanelCard {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                role = Role.Button,
+                                onClick = { catchAllExpanded = !catchAllExpanded },
+                            )
+                            .testTag("routes_catch_all_toggle"),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         PmIcon(
@@ -1462,54 +1547,64 @@ private fun ProfileRulesPane(
                                 style = PmType.BodySmall.copy(color = PmColor.TextSecondary),
                             )
                         }
-                        PmIcon(
-                            resId = if (catchAllExpanded) R.drawable.ic_pm_down else R.drawable.ic_pm_right,
-                            contentDescription = null,
+                        PmExpandChevron(
+                            expanded = catchAllExpanded,
                             tint = PmColor.AccentBase,
                             size = 20.dp,
                         )
                     }
-                    if (catchAllExpanded) {
-                        Spacer(modifier = Modifier.height(PmSpace.s3))
-                        PmHairlineDivider()
-                        Spacer(modifier = Modifier.height(PmSpace.s3))
-                        Text(
-                            text = stringResource(R.string.routes_other_traffic_hint),
-                            style = PmType.CaptionSmall,
-                        )
-                        Spacer(modifier = Modifier.height(PmSpace.s2))
-                        val quickCatchAllKeys = listOf("proxy", "direct", "block")
-                        val quickCatchAllIndex = quickCatchAllKeys.indexOf(draftDefaultAction).coerceAtLeast(0)
-                        PmSegmentedTrack(
-                            options = listOf(
-                                stringResource(R.string.routes_catch_all_vpn),
-                                stringResource(R.string.route_direct),
-                                stringResource(R.string.route_block),
-                            ),
-                            selectedIndex = quickCatchAllIndex,
-                            onSelect = { idx ->
-                                updateDraft(newDefault = quickCatchAllKeys[idx])
-                            },
-                        )
-                        Spacer(modifier = Modifier.height(PmSpace.s3))
-                        val catchAllKeys = listOf("proxy", "direct", "block")
-                        val catchAllOptions = catchAllKeys.map { key -> key to outboundActionLabel(key, singleServer) }
-                        val selectedCatchAll = catchAllOptions.firstOrNull { it.first == draftDefaultAction }?.second
-                            ?: outboundActionLabel(draftDefaultAction, singleServer)
-                        PmSearchableDropdownField(
-                            label = stringResource(R.string.routes_catch_all_edit_hint),
-                            selectedText = selectedCatchAll,
-                            options = catchAllOptions.map { it.second },
-                            searchPlaceholder = stringResource(R.string.routes_search_target_placeholder),
-                            onSelect = { idx -> updateDraft(newDefault = catchAllKeys[idx]) },
-                        )
-                        if (selectedProfile != null) {
-                            Spacer(modifier = Modifier.height(PmSpace.s2))
-                            PmGhostButton(
-                                label = stringResource(R.string.routes_open_profile_settings),
-                                tint = PmColor.AccentBase,
-                                onClick = { callbacks.onOpenProfileSettings(selectedProfile.id) },
+                    PmAnimatedExpand(visible = catchAllExpanded) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            Spacer(modifier = Modifier.height(PmSpace.s3))
+                            PmHairlineDivider()
+                            Spacer(modifier = Modifier.height(PmSpace.s3))
+                            Text(
+                                text = stringResource(R.string.routes_other_traffic_hint),
+                                style = PmType.CaptionSmall,
                             )
+                            Spacer(modifier = Modifier.height(PmSpace.s2))
+                            PmSegmentedTrack(
+                                options = listOf(
+                                    stringResource(R.string.routes_catch_all_vpn),
+                                    stringResource(R.string.route_direct),
+                                    stringResource(R.string.route_block),
+                                ),
+                                selectedIndex = RoutesScreenLogic.catchAllSliderIndex(draftDefaultAction),
+                                onSelect = { idx ->
+                                    updateDraft(
+                                        newDefault = RoutesScreenLogic.catchAllActionAfterSlider(
+                                            idx,
+                                            draftDefaultAction,
+                                            serverNames,
+                                        ),
+                                    )
+                                },
+                                modifier = Modifier.testTag("routes_catch_all_slider"),
+                            )
+                            val serverChoices = RoutesScreenLogic.catchAllServerChoices(serverNames)
+                            if (serverChoices.isNotEmpty() && RoutesScreenLogic.isVpnCatchAll(draftDefaultAction)) {
+                                Spacer(modifier = Modifier.height(PmSpace.s3))
+                                val serverPairs = serverChoices.map { key -> key to outboundActionLabel(key, singleServer) }
+                                val selectedServer = serverPairs.firstOrNull {
+                                    it.first.equals(draftDefaultAction, ignoreCase = true)
+                                }?.second ?: outboundActionLabel(draftDefaultAction, singleServer)
+                                PmSearchableDropdownField(
+                                    label = stringResource(R.string.routes_catch_all_server_label),
+                                    selectedText = selectedServer,
+                                    options = serverPairs.map { it.second },
+                                    searchPlaceholder = stringResource(R.string.routes_search_target_placeholder),
+                                    onSelect = { idx -> updateDraft(newDefault = serverChoices[idx]) },
+                                    modifier = Modifier.testTag("routes_catch_all_server"),
+                                )
+                            }
+                            if (selectedProfile != null) {
+                                Spacer(modifier = Modifier.height(PmSpace.s2))
+                                PmGhostButton(
+                                    label = stringResource(R.string.routes_open_profile_settings),
+                                    tint = PmColor.AccentBase,
+                                    onClick = { callbacks.onOpenProfileSettings(selectedProfile.id) },
+                                )
+                            }
                         }
                     }
                 }
@@ -1536,14 +1631,14 @@ private fun ProfileRulesPane(
                             style = PmType.Body,
                             modifier = Modifier.weight(1f),
                         )
-                        PmIcon(
-                            resId = if (routeCheckExpanded) R.drawable.ic_pm_down else R.drawable.ic_pm_right,
-                            contentDescription = null,
+                        PmExpandChevron(
+                            expanded = routeCheckExpanded,
                             tint = PmColor.AccentBase,
                             size = 18.dp,
                         )
                     }
-                    if (routeCheckExpanded) {
+                    PmAnimatedExpand(visible = routeCheckExpanded) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
                         Spacer(modifier = Modifier.height(PmSpace.s3))
                         PmHairlineDivider()
                         Spacer(modifier = Modifier.height(PmSpace.s3))
@@ -1630,6 +1725,7 @@ private fun ProfileRulesPane(
                                     )
                                 }
                             }
+                        }
                         }
                     }
                 }

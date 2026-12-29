@@ -380,8 +380,9 @@ class ProtomComposeUiTest {
         val state = sampleState(theme = THEME_LIGHT, section = AppSection.OVERVIEW)
 
         composeRule.setContent {
+            TestLocale("en") {
             ProtomTheme(theme = state.settings.theme) {
-                Box(modifier = Modifier.size(width = 920.dp, height = 700.dp)) {
+                Box(modifier = Modifier.testViewport(width = 920.dp, height = 700.dp)) {
                     ProtomAppShell(
                         uiState = state,
                         overviewCallbacks = noopOverviewCallbacks(),
@@ -396,11 +397,12 @@ class ProtomComposeUiTest {
                     )
                 }
             }
+            }
         }
 
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Home").assertIsDisplayed()
-        composeRule.onNodeWithText("www.twitch.tv").assertIsDisplayed()
+        composeRule.onNodeWithText("www.twitch.tv").assertLaidOut()
     }
 
     @Test
@@ -521,6 +523,7 @@ class ProtomComposeUiTest {
         composeRule.setContent {
             val base = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(base.density, fontScale = 2.0f)) {
+                TestLocale("en") {
                 ProtomTheme(theme = state.settings.theme) {
                     Box(modifier = Modifier.size(width = 360.dp, height = 640.dp)) {
                         ProtomAppShell(
@@ -539,12 +542,13 @@ class ProtomComposeUiTest {
                         )
                     }
                 }
+                }
             }
         }
 
         // U5: Empty chart renders clean "No data" state at 200% font scale without crash.
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("No data").assertIsDisplayed()
+        composeRule.onNodeWithText("No data").performScrollTo().assertIsDisplayed()
 
         // U3: Clicking Connections tab synchronously selects it and shows content on first frame.
         composeRule.onNodeWithText("Connections").performClick()

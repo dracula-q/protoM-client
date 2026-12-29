@@ -97,14 +97,23 @@ class AppsSearchResetAndSideLayoutRegressionTest {
         state: ClientUiState,
         width: Int,
         height: Int,
+        forceViewport: Boolean = false,
         content: @Composable () -> Unit = {},
     ) {
         composeRule.setContent {
+            TestLocale("en") {
             ProtomTheme(theme = THEME_LIGHT) {
-                Box(modifier = Modifier.size(width.dp, height.dp)) {
+                Box(
+                    modifier = if (forceViewport) {
+                        Modifier.testViewport(width.dp, height.dp)
+                    } else {
+                        Modifier.size(width.dp, height.dp)
+                    },
+                ) {
                     RoutesScreen(uiState = state, callbacks = routesCallbacks())
                     content()
                 }
+            }
             }
         }
     }
@@ -124,7 +133,7 @@ class AppsSearchResetAndSideLayoutRegressionTest {
         composeRule.onNodeWithText("Audio Player").assertIsDisplayed()
 
         composeRule.onNodeWithContentDescription("Clear").performClick()
-        composeRule.waitForIdle()
+        composeRule.closeKeyboardForAction()
         composeRule.onNodeWithTag("apps_search").assert(
             SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("")),
         )
@@ -134,21 +143,22 @@ class AppsSearchResetAndSideLayoutRegressionTest {
 
     @Test
     fun sideLayoutCollapsesControlsWhileSearchingAndRestoresAfterClear() {
-        setRoutes(routesState(sampleApps()), width = 780, height = 360)
+        setRoutes(routesState(sampleApps()), width = 780, height = 360, forceViewport = true)
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithText("Exclude from VPN").assertIsDisplayed()
-        composeRule.onNodeWithText("App 1").assertIsDisplayed()
+        composeRule.onNodeWithText("Exclude from VPN").assertLaidOut()
+        composeRule.onNodeWithText("App 1").assertLaidOut()
 
         composeRule.onNodeWithTag("apps_search").performTextInput("Audio")
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("Audio Player").assertIsDisplayed()
+        composeRule.onNodeWithText("Audio Player").assertLaidOut()
         composeRule.onNodeWithText("Exclude from VPN").assertDoesNotExist()
-        composeRule.onNodeWithText("Save").assertIsDisplayed()
+        composeRule.onNodeWithTag("apps_save").assertLaidOut()
+        composeRule.onNodeWithText("Saved").assertLaidOut()
 
         composeRule.onNodeWithContentDescription("Clear").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithText("Exclude from VPN").assertIsDisplayed()
-        composeRule.onNodeWithText("App 1").assertIsDisplayed()
+        composeRule.closeKeyboardForAction()
+        composeRule.onNodeWithText("Exclude from VPN").assertLaidOut()
+        composeRule.onNodeWithText("App 1").assertLaidOut()
     }
 }

@@ -158,6 +158,13 @@ func listenIPC(endpoint string) (ipcListener, error) {
 	return listenIPCWithOptions(endpoint, IPCServerOptions{})
 }
 
+func listenInheritedIPC(string, IPCServerOptions) (ipcListener, error) {
+	return nil, ErrUnsupported
+}
+
+// InstalledHelperSocketPath is Linux-specific.
+func InstalledHelperSocketPath(int) string { return "" }
+
 func listenIPCWithOptions(endpoint string, _ IPCServerOptions) (ipcListener, error) {
 	if !strings.HasPrefix(endpoint, `\\.\pipe\`) {
 		return nil, fmt.Errorf("platform: Windows IPC endpoint must start with \\\\.\\pipe\\ (got %q)", endpoint)

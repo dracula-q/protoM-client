@@ -1,7 +1,11 @@
 package dev.protom.client.ui
 
+import android.database.ContentObserver
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import androidx.annotation.DrawableRes
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -12,6 +16,10 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -56,6 +64,8 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -78,8 +88,10 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -95,7 +107,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.protom.client.R
 import dev.protom.client.state.BannerTone
 import dev.protom.client.state.BannerUi
@@ -539,13 +555,14 @@ fun PmConnectKey(
     val a11yLabel = stringResource(R.string.a11y_connect_key, label, stateDesc)
 
     val reducedMotion = rememberReducedMotion()
+    val animationsActive = rememberUiAnimationsActive()
     val pressOffset by animateDpAsState(
         targetValue = if (pressed && enabled) 1.dp else 0.dp,
         animationSpec = tween(durationMillis = if (reducedMotion) 0 else PmMotion.PressMs),
         label = "connectKeyPressOffset",
     )
 
-    val sweepProgress = if (isTransitioning && !reducedMotion) {
+    val sweepProgress = if (isTransitioning && !reducedMotion && animationsActive) {
         val transition = rememberInfiniteTransition(label = "connectSweep")
         val progress by transition.animateFloat(
             initialValue = -0.30f,
@@ -923,6 +940,37 @@ fun PmUnderlineTabs(
 }
 
 /**
+ * Dropdown menus are composed in a popup window. That window otherwise resolves
+ * strings from the activity context, which can disagree with the screen locale.
+ * Capture the screen locale here and restore it inside the menu.
+ */
+@Composable
+fun PmDropdownMenu(
+    expanded: Boolean,
+    onDismissRequest: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val menuContext = LocalContext.current
+    val menuConfiguration = LocalConfiguration.current
+    DropdownMenu(
+        expanded = expanded,
+        onDismissRequest = onDismissRequest,
+        modifier = modifier,
+        containerColor = PmColor.SurfacePopover,
+        shape = RoundedCornerShape(PmRadius.Md),
+    ) {
+        val menuScope = this
+        CompositionLocalProvider(
+            LocalContext provides menuContext,
+            LocalConfiguration provides menuConfiguration,
+        ) {
+            menuScope.content()
+        }
+    }
+}
+
+/**
  * Select/Dropdown field matching android-profile.png, android-routes.png, android-apps.png:
  * 44dp sunken input (#060606, border #3A3A3A, radius 12dp) with cream chevron down.
  */
@@ -999,11 +1047,9 @@ fun PmDropdownField(
                 )
             }
 
-            DropdownMenu(
+            PmDropdownMenu(
                 expanded = expanded,
                 onDismissRequest = { expanded = false },
-                containerColor = PmColor.SurfacePopover,
-                shape = RoundedCornerShape(PmRadius.Md),
             ) {
                 options.forEachIndexed { idx, opt ->
                     DropdownMenuItem(
@@ -1118,14 +1164,12 @@ fun PmSearchableDropdownField(
                 )
             }
 
-            DropdownMenu(
+            PmDropdownMenu(
                 expanded = expanded,
                 onDismissRequest = {
                     expanded = false
                     filterQuery = ""
                 },
-                containerColor = PmColor.SurfacePopover,
-                shape = RoundedCornerShape(PmRadius.Md),
             ) {
                 if (options.size >= searchThreshold) {
                     Box(
@@ -1231,11 +1275,9 @@ fun PmCompactDropdown(
                 )
             }
         }
-        DropdownMenu(
+        PmDropdownMenu(
             expanded = expanded,
             onDismissRequest = { expanded = false },
-            containerColor = PmColor.SurfacePopover,
-            shape = RoundedCornerShape(PmRadius.Md),
         ) {
             options.forEachIndexed { idx, opt ->
                 DropdownMenuItem(
@@ -1418,15 +1460,102 @@ fun PmProgressBar(
     }
 }
 
-/** True when the system animator scale is 0 (reduced motion). */
+private fun readAnimatorDurationScale(context: android.content.Context): Float =
+    runCatching {
+        Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
+    }.getOrDefault(1f)
+
+/** True when the system animator scale is 0 (reduced motion). Observes live scale changes. */
 @Composable
 fun rememberReducedMotion(): Boolean {
     val context = LocalContext.current
-    return remember(context) {
+    var reduced by remember(context) { mutableStateOf(readAnimatorDurationScale(context) == 0f) }
+    DisposableEffect(context) {
+        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) {
+                reduced = readAnimatorDurationScale(context) == 0f
+            }
+        }
         runCatching {
-            Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
-        }.getOrDefault(false)
+            context.contentResolver.registerContentObserver(
+                Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE),
+                false,
+                observer,
+            )
+        }
+        onDispose {
+            runCatching { context.contentResolver.unregisterContentObserver(observer) }
+        }
     }
+    return reduced
+}
+
+/** False while the host lifecycle is below RESUMED, so cyclic UI motion can pause in background. */
+@Composable
+fun rememberUiAnimationsActive(): Boolean {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var active by remember(lifecycleOwner) {
+        mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+    }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, _ ->
+            active = lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    return active
+}
+
+/** Short fade + expand/shrink used by settings and routing disclosure rows. */
+@Composable
+fun PmAnimatedExpand(
+    visible: Boolean,
+    content: @Composable () -> Unit,
+) {
+    val reducedMotion = rememberReducedMotion()
+    val enterMs = if (reducedMotion) 0 else 150
+    val exitMs = if (reducedMotion) 0 else 120
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(tween(enterMs, easing = FastOutSlowInEasing)) +
+            expandVertically(
+                animationSpec = tween(enterMs, easing = FastOutSlowInEasing),
+                expandFrom = Alignment.Top,
+            ),
+        exit = fadeOut(tween(exitMs, easing = FastOutSlowInEasing)) +
+            shrinkVertically(
+                animationSpec = tween(exitMs, easing = FastOutSlowInEasing),
+                shrinkTowards = Alignment.Top,
+            ),
+    ) {
+        content()
+    }
+}
+
+/** Chevron that rotates between the collapsed and expanded directions without swapping icons. */
+@Composable
+fun PmExpandChevron(
+    expanded: Boolean,
+    tint: Color,
+    size: Dp = 18.dp,
+    contentDescription: String? = null,
+) {
+    val reducedMotion = rememberReducedMotion()
+    val layoutDirection = LocalLayoutDirection.current
+    val collapsedDeg = if (layoutDirection == LayoutDirection.Rtl) 90f else -90f
+    val rotation by animateFloatAsState(
+        targetValue = if (expanded) 0f else collapsedDeg,
+        animationSpec = tween(durationMillis = if (reducedMotion) 0 else PmMotion.DropdownMs, easing = FastOutSlowInEasing),
+        label = "expandChevron",
+    )
+    PmIcon(
+        resId = R.drawable.ic_pm_down,
+        contentDescription = contentDescription,
+        tint = tint,
+        size = size,
+        modifier = Modifier.rotate(rotation),
+    )
 }
 
 /** Section overline header. */

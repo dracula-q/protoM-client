@@ -19,6 +19,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
@@ -111,11 +112,13 @@ class RoutesRefactorRegressionTest {
         content: @Composable () -> Unit = {},
     ) {
         composeRule.setContent {
+            TestLocale("en") {
             ProtomTheme(theme = THEME_LIGHT) {
                 Box(modifier = Modifier.size(360.dp, 640.dp)) {
                     RoutesScreen(uiState = state, callbacks = cb)
                     content()
                 }
+            }
             }
         }
     }
@@ -138,9 +141,12 @@ class RoutesRefactorRegressionTest {
         composeRule.onNodeWithTag("routes_new_rule_matcher").assertIsDisplayed().assertIsFocused()
         composeRule.onNodeWithTag("routes_new_rule_matcher").performTextInput("example.org")
         composeRule.waitForIdle()
+        composeRule.closeKeyboardForAction()
 
-        composeRule.onNodeWithText("Add").performClick()
+        composeRule.onNodeWithText("Add").performScrollTo().performClick()
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("routes_new_rule_matcher").assertDoesNotExist()
+        composeRule.onNodeWithText("example.org").performScrollTo().assertIsDisplayed()
 
         // Draft is now unsaved: badge must switch away from "Saved".
         composeRule.onNodeWithText("Unsaved").assertIsDisplayed()
@@ -263,6 +269,7 @@ class RoutesRefactorRegressionTest {
         var visible by mutableStateOf(true)
         val state = baseState(tab = RulesTab.RULES)
         composeRule.setContent {
+            TestLocale("en") {
             ProtomTheme(theme = THEME_LIGHT) {
                 Box(modifier = Modifier.size(360.dp, 640.dp)) {
                     if (visible) {
@@ -275,6 +282,7 @@ class RoutesRefactorRegressionTest {
                         androidx.compose.material3.Text("elsewhere")
                     }
                 }
+            }
             }
         }
         composeRule.waitForIdle()

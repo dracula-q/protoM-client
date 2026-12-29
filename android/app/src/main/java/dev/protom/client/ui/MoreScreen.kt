@@ -1232,18 +1232,19 @@ private fun SettingsSectionCard(
                 }
             }
             Spacer(modifier = Modifier.width(PmSpace.s2))
-            PmIcon(
-                resId = if (expanded) R.drawable.ic_pm_down else R.drawable.ic_pm_right,
-                contentDescription = null,
+            PmExpandChevron(
+                expanded = expanded,
                 tint = PmColor.AccentBase,
                 size = 18.dp,
             )
         }
-        if (expanded) {
-            Spacer(modifier = Modifier.height(PmSpace.s3))
-            PmHairlineDivider()
-            Spacer(modifier = Modifier.height(PmSpace.s3))
-            content()
+        PmAnimatedExpand(visible = expanded) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Spacer(modifier = Modifier.height(PmSpace.s3))
+                PmHairlineDivider()
+                Spacer(modifier = Modifier.height(PmSpace.s3))
+                content()
+            }
         }
     }
 }
@@ -1259,11 +1260,37 @@ private fun FullSettingsPage(
     val settings = uiState.settings
     val update = uiState.updateState
     val killSwitchActive = uiState.killSwitchActive || uiState.snapshot.killSwitchActive
-    var mtuInput by remember(settings.mtu) { mutableStateOf(settings.mtu.toString()) }
+    var mtuInput by remember { mutableStateOf(settings.mtu.toString()) }
+    var mtuEdited by remember { mutableStateOf(false) }
     val parsedMtu = MtuRules.parseInput(mtuInput)
     val mtuValid = parsedMtu != null && MtuRules.isValid(parsedMtu)
     val mtuError = mtuInput.isNotBlank() && !mtuValid
     val mtuChanged = mtuValid && parsedMtu != settings.mtu
+    val mtuDirty = mtuInput != settings.mtu.toString()
+    val mtuSaveSession = rememberSaveCommitSession(
+        key = "mtu",
+        dirty = mtuDirty,
+        fingerprint = mtuInput,
+        ack = uiState.persistAckFor(SaveCommitLogic.CHANNEL_MTU),
+        channel = SaveCommitLogic.CHANNEL_MTU,
+    )
+    LaunchedEffect(settings.mtu, mtuSaveSession.saving, mtuEdited, mtuInput) {
+        if (SaveCommitLogic.shouldAdoptPersistedMtu(mtuEdited, mtuSaveSession.saving) &&
+            !SaveCommitLogic.mtuDraftMatchesPersisted(mtuInput, settings.mtu)
+        ) {
+            mtuInput = settings.mtu.toString()
+        } else if (!mtuSaveSession.saving &&
+            mtuEdited &&
+            SaveCommitLogic.mtuDraftMatchesPersisted(mtuInput, settings.mtu)
+        ) {
+            mtuEdited = false
+        }
+    }
+    val saveMtu: () -> Unit = {
+        if (mtuChanged && parsedMtu != null && mtuSaveSession.begin(mtuInput)) {
+            actions.onSetMtu(parsedMtu)
+        }
+    }
     var expandedSection by remember { mutableStateOf<SettingsSection?>(null) }
 
     val languageLabel = stringResource(
@@ -1443,6 +1470,7 @@ private fun FullSettingsPage(
                 PmTextInput(
                     value = mtuInput,
                     onValueChange = { raw ->
+                        mtuEdited = true
                         mtuInput = raw.filter { it.isDigit() }
                     },
                     placeholder = MtuRules.DEFAULT.toString(),
@@ -1450,7 +1478,7 @@ private fun FullSettingsPage(
                     mono = true,
                     keyboardType = KeyboardType.Number,
                     imeAction = ImeAction.Done,
-                    onImeAction = { if (mtuChanged) parsedMtu?.let { actions.onSetMtu(it) } },
+                    onImeAction = saveMtu,
                 )
                 Spacer(modifier = Modifier.height(PmSpace.s2))
                 Text(
@@ -1468,10 +1496,12 @@ private fun FullSettingsPage(
                     ),
                 )
                 Spacer(modifier = Modifier.height(PmSpace.s3))
-                PmSecondaryButton(
-                    label = stringResource(R.string.action_save),
-                    enabled = mtuChanged,
-                    onClick = { parsedMtu?.let { actions.onSetMtu(it) } },
+                SaveCommitSecondaryButton(
+                    dirty = mtuDirty,
+                    saving = mtuSaveSession.saving,
+                    canSubmit = mtuChanged,
+                    onSave = saveMtu,
+                    modifier = Modifier.testTag("mtu_save"),
                 )
             }
             PmHairlineDivider()

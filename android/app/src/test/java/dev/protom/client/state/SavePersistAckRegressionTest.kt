@@ -1,0 +1,157 @@
+package dev.protom.client.state
+
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class SavePersistAckRegressionTest {
+
+    private class AckGateway : ControllerGateway {
+        var storedMtu = MtuRules.DEFAULT
+        var failMtu = false
+        var failSplit = false
+        var failProfile = false
+        var failRouting = false
+        var failRuleSet = false
+        var split = SplitTunnelUi()
+
+        override fun listProfiles(): List<ProfileMetaUi> = emptyList()
+        override fun validateProfile(raw: ByteArray, allowExternal: Boolean): ValidationResultUi =
+            ValidationResultUi(valid = false)
+        override fun importProfile(name: String, raw: ByteArray, allowExternal: Boolean): ImportCallResult =
+            ImportCallResult(ok = false)
+        override fun renameProfile(id: String, newName: String) {}
+        override fun deleteProfile(id: String) {}
+        override fun snapshot(): SnapshotUi = SnapshotUi()
+        override fun probe(profileId: String, serverIndex: Int): ProbeResultUi =
+            ProbeResultUi(serverIndex, "", false, 0L)
+        override fun diagnose(
+            profileId: String,
+            serverIndex: Int,
+            onProgress: (step: Int, total: Int, label: String) -> Unit,
+        ): DiagnoseResultUi = DiagnoseResultUi(serverIndex, "", false, 0L, 0.0, "")
+        override fun cancelDiagnose() {}
+        override fun inMemoryOnly(): Boolean = false
+        override fun storageMode(): String = "keystore"
+        override fun retrySecureStorage(): Boolean = true
+        override fun version(): String = "1.0.0"
+        override fun getSettings(): SettingsUi = SettingsUi(mtu = storedMtu, splitTunnel = split)
+        override fun updateSettingsPatch(patchJson: String) {
+            if (failMtu) throw IllegalStateException("storage write failed")
+            storedMtu = org.json.JSONObject(patchJson).getInt("mtu")
+        }
+        override fun setSplitTunnel(splitTunnel: SplitTunnelUi) {
+            if (failSplit) throw IllegalStateException("split write failed")
+            split = splitTunnel
+        }
+        override fun saveProfileDetail(detail: ProfileDetailUi): ProfileSaveResult =
+            if (failProfile) ProfileSaveResult(ok = false, error = "profile write failed")
+            else ProfileSaveResult(
+                ok = true,
+                profile = ProfileMetaUi(
+                    id = detail.id,
+                    name = detail.name,
+                    serverCount = 0,
+                    serverNames = emptyList(),
+                    balanceMode = "single",
+                    hasAuth = false,
+                    allowExternalListen = false,
+                ),
+            )
+        override fun getProfileDetail(profileId: String): ProfileDetailUi =
+            ProfileDetailUi(id = profileId, name = "Home")
+        override fun setProfileRouting(profileId: String, routing: RoutingConfigUi, expectedRevision: Long) {
+            if (failRouting) throw IllegalStateException("routing write failed")
+        }
+        override fun saveRuleSet(ruleSet: RuleSetUi): RuleSetOpResult =
+            if (failRuleSet) RuleSetOpResult(ok = false, error = "rule set write failed")
+            else RuleSetOpResult(ok = true, ruleSet = ruleSet)
+    }
+
+    @Test
+    fun successfulAndFailedWritesEmitPersistAck() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val gw = AckGateway()
+        val ctrl = ClientStateController(gateway = gw, scope = this, ioDispatcher = dispatcher)
+        ctrl.refreshAll()
+        runCurrent()
+
+        ctrl.setMtu(1400)
+        runCurrent()
+        val mtuOk = ctrl.state.value.persistAck
+        assertNotNull(mtuOk)
+        assertEquals("mtu", mtuOk!!.channel)
+        assertTrue(mtuOk.ok)
+
+        gw.failMtu = true
+        ctrl.setMtu(1280)
+        runCurrent()
+        val mtuFail = ctrl.state.value.persistAck
+        assertNotNull(mtuFail)
+        assertEquals("mtu", mtuFail!!.channel)
+        assertFalse(mtuFail.ok)
+        assertTrue(mtuFail.seq > mtuOk.seq)
+
+        gw.failMtu = false
+        ctrl.saveSplitTunnel(SplitTunnelUi(mode = SplitTunnelMode.EXCLUDE, apps = listOf("org.example.app")))
+        runCurrent()
+        val splitOk = ctrl.state.value.persistAck
+        assertEquals("split", splitOk!!.channel)
+        assertTrue(splitOk.ok)
+
+        gw.failSplit = true
+        ctrl.saveSplitTunnel(SplitTunnelUi(mode = SplitTunnelMode.INCLUDE, apps = listOf("org.example.other")))
+        runCurrent()
+        val splitFail = ctrl.state.value.persistAck
+        assertEquals("split", splitFail!!.channel)
+        assertFalse(splitFail.ok)
+        assertEquals(false, ctrl.state.value.persistAcks["split"]?.ok)
+        assertEquals(mtuFail.seq, ctrl.state.value.persistAcks["mtu"]?.seq)
+        assertEquals(false, ctrl.state.value.persistAcks["mtu"]?.ok)
+    }
+
+    @Test
+    fun profileRoutingAndRuleSetWritesKeepTheirOwnAcks() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val gw = AckGateway()
+        val ctrl = ClientStateController(gateway = gw, scope = this, ioDispatcher = dispatcher)
+        ctrl.refreshAll()
+        runCurrent()
+
+        ctrl.saveProfileDetail(ProfileDetailUi(id = "p1", name = "Home"))
+        runCurrent()
+        assertEquals("profile:p1", ctrl.state.value.persistAcks["profile:p1"]?.channel)
+        assertEquals(true, ctrl.state.value.persistAcks["profile:p1"]?.ok)
+
+        gw.failProfile = true
+        ctrl.saveProfileDetail(ProfileDetailUi(id = "p1", name = "Home 2"))
+        runCurrent()
+        assertEquals(false, ctrl.state.value.persistAcks["profile:p1"]?.ok)
+
+        ctrl.saveProfileRouting("p1", RoutingConfigUi(defaultAction = "direct"))
+        runCurrent()
+        assertEquals(true, ctrl.state.value.persistAcks["routes:p1"]?.ok)
+
+        gw.failRouting = true
+        ctrl.saveProfileRouting("p1", RoutingConfigUi(defaultAction = "proxy"))
+        runCurrent()
+        assertEquals(false, ctrl.state.value.persistAcks["routes:p1"]?.ok)
+
+        ctrl.saveRuleSet(RuleSetUi(id = "rs1", name = "Mine"))
+        runCurrent()
+        assertEquals(true, ctrl.state.value.persistAcks["ruleset:rs1"]?.ok)
+
+        gw.failRuleSet = true
+        ctrl.saveRuleSet(RuleSetUi(id = "rs1", name = "Mine 2"))
+        runCurrent()
+        assertEquals(false, ctrl.state.value.persistAcks["ruleset:rs1"]?.ok)
+        assertEquals(false, ctrl.state.value.persistAcks["profile:p1"]?.ok)
+    }
+}

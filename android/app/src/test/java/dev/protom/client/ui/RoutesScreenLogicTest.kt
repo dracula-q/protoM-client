@@ -57,6 +57,42 @@ class RoutesScreenLogicTest {
     }
 
     @Test
+    fun catchAllSliderKeepsUniqueServerPinsAndHidesDuplicateActions() {
+        assertEquals(0, RoutesScreenLogic.catchAllSliderIndex("proxy"))
+        assertEquals(0, RoutesScreenLogic.catchAllSliderIndex("server:Warsaw"))
+        assertEquals(1, RoutesScreenLogic.catchAllSliderIndex("direct"))
+        assertEquals(2, RoutesScreenLogic.catchAllSliderIndex("block"))
+        assertTrue(RoutesScreenLogic.isVpnCatchAll("server:Amsterdam"))
+
+        assertEquals(emptyList<String>(), RoutesScreenLogic.catchAllServerChoices(listOf("Warsaw")))
+        assertEquals(
+            listOf("proxy", "server:Warsaw", "server:Amsterdam"),
+            RoutesScreenLogic.catchAllServerChoices(listOf("Warsaw", "Amsterdam", "Warsaw")),
+        )
+
+        assertEquals(
+            "server:Warsaw",
+            RoutesScreenLogic.catchAllActionAfterSlider(0, "server:Warsaw", listOf("Warsaw", "Amsterdam")),
+        )
+        assertEquals(
+            "proxy",
+            RoutesScreenLogic.catchAllActionAfterSlider(0, "direct", listOf("Warsaw", "Amsterdam")),
+        )
+        assertEquals(
+            "direct",
+            RoutesScreenLogic.catchAllActionAfterSlider(1, "server:Warsaw", listOf("Warsaw", "Amsterdam")),
+        )
+        assertEquals(
+            "server:Warsaw",
+            RoutesScreenLogic.catchAllActionAfterSlider(0, "server:Warsaw", listOf("Warsaw")),
+        )
+        assertEquals(
+            "proxy",
+            RoutesScreenLogic.catchAllActionAfterSlider(0, "server:Gone", listOf("Warsaw", "Amsterdam")),
+        )
+    }
+
+    @Test
     fun ruleSetCheckboxReflectsProfileAttachmentInsteadOfGlobalEnabledFlag() {
         val rs = RuleSetUi(id = "set-1", name = "RU", enabled = true, attachmentStatus = "not_attached")
         // Globally enabled but not attached to the selected profile -> must stay unchecked.

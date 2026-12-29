@@ -62,6 +62,7 @@ interface ControllerGateway {
 
     // Live throughput history, connections, redacted logs, and diagnostic bundle export
     fun getTrafficHistory(): List<TrafficSampleUi> = emptyList()
+    fun getTrafficHistoryWindow(windowSeconds: Int): List<TrafficSampleUi> = getTrafficHistory()
     fun getTrafficHistoryForServer(serverName: String): List<TrafficSampleUi> = getTrafficHistory()
     fun getConnections(): ConnectionsSnapshotUi = ConnectionsSnapshotUi()
     fun clearClosedConnections() {}
@@ -1403,6 +1404,13 @@ class MobileControllerGateway(
 
     override fun getTrafficHistory(): List<TrafficSampleUi> =
         MobileJsonParser.parseTrafficHistory(ctrl().getTrafficHistoryJSON())
+
+    override fun getTrafficHistoryWindow(windowSeconds: Int): List<TrafficSampleUi> {
+        if (windowSeconds <= 0 || windowSeconds >= TelemetryRefreshPolicy.FULL_HISTORY_SECONDS) {
+            return getTrafficHistory()
+        }
+        return MobileJsonParser.parseTrafficHistory(ctrl().getTrafficHistoryWindowJSON(windowSeconds))
+    }
 
     override fun getTrafficHistoryForServer(serverName: String): List<TrafficSampleUi> =
         MobileJsonParser.parseTrafficHistory(ctrl().getTrafficHistoryForServerJSON(serverName))

@@ -598,6 +598,7 @@ class MainActivity : ComponentActivity() {
                     onSelectSection = { section -> stateController.selectSection(section) },
                     onSelectMorePage = { page -> stateController.selectMorePage(page) },
                     onHandleBack = { stateController.handleSystemBack() },
+                    onOverviewSplitLayout = { enabled -> stateController.setOverviewSplitLayout(enabled) },
                 )
             }
         }

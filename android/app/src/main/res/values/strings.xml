@@ -62,6 +62,7 @@
     <string name="action_cancel">Cancel</string>
     <string name="action_delete">Delete</string>
     <string name="action_save">Save</string>
+    <string name="action_saved">Saved</string>
     <string name="action_rename">Rename</string>
     <string name="action_set_active">Set active</string>
     <string name="action_retry">Retry</string>
@@ -505,6 +506,7 @@
     <string name="routes_presets_caption">1-click regional templates. Your custom rules are preserved.</string>
     <string name="routes_zone_chips_label">Quick domain zones</string>
     <string name="routes_catch_all_vpn">VPN</string>
+    <string name="routes_catch_all_server_label">VPN server</string>
     <string name="ruleset_status_active">Active</string>
     <string name="ruleset_status_attached_disabled">Attached (off)</string>
     <string name="ruleset_status_not_attached">Not attached</string>

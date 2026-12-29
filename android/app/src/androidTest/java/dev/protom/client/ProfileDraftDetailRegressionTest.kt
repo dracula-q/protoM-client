@@ -110,12 +110,14 @@ class ProfileDraftDetailRegressionTest {
             )
         )
         composeRule.setContent {
+            TestLocale("en") {
             ProtomTheme(theme = THEME_DARK) {
                 ProfilesScreen(
                     uiState = state,
                     callbacks = callbacks(onSaveProfileDetail = { saved = it }),
                     isWide = false,
                 )
+            }
             }
         }
         composeRule.waitForIdle()
@@ -162,12 +164,14 @@ class ProfileDraftDetailRegressionTest {
             )
         )
         composeRule.setContent {
+            TestLocale("en") {
             ProtomTheme(theme = THEME_DARK) {
                 ProfilesScreen(
                     uiState = state,
                     callbacks = callbacks(),
                     isWide = false,
                 )
+            }
             }
         }
         composeRule.waitForIdle()
@@ -176,6 +180,9 @@ class ProfileDraftDetailRegressionTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithContentDescription("More").performScrollTo().performClick()
         composeRule.waitForIdle()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithText("Remove").fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.onNodeWithText("Remove").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText("No servers assigned yet.").assertExists()
@@ -215,12 +222,14 @@ class ProfileDraftDetailRegressionTest {
             )
         )
         composeRule.setContent {
+            TestLocale("en") {
             ProtomTheme(theme = THEME_DARK) {
                 ProfilesScreen(
                     uiState = state,
                     callbacks = callbacks(onSaveProfileDetail = { saved = it }),
                     isWide = true,
                 )
+            }
             }
         }
         composeRule.waitForIdle()
@@ -273,12 +282,14 @@ class ProfileDraftDetailRegressionTest {
             activeProfileId = "p1",
         )
         composeRule.setContent {
+            TestLocale("en") {
             ProtomTheme(theme = THEME_DARK) {
                 ProfilesScreen(
                     uiState = state,
                     callbacks = callbacks(onSaveProfileDetail = { saved = it }),
                     isWide = false,
                 )
+            }
             }
         }
         composeRule.waitForIdle()
@@ -323,6 +334,7 @@ class ProfileDraftDetailRegressionTest {
             activeProfileId = "p1",
         )
         composeRule.setContent {
+            TestLocale("en") {
             ProtomTheme(theme = THEME_DARK) {
                 if (visible) {
                     ProfilesScreen(
@@ -334,6 +346,7 @@ class ProfileDraftDetailRegressionTest {
                 } else {
                     androidx.compose.material3.Text("elsewhere")
                 }
+            }
             }
         }
         composeRule.waitForIdle()
@@ -369,12 +382,14 @@ class ProfileDraftDetailRegressionTest {
             activeProfileId = "p1",
         )
         composeRule.setContent {
+            TestLocale("en") {
             ProtomTheme(theme = THEME_DARK) {
                 ProfilesScreen(
                     uiState = state,
                     callbacks = callbacks(),
                     isWide = false,
                 )
+            }
             }
         }
         composeRule.waitForIdle()
@@ -494,7 +509,8 @@ class ProfileDraftDetailRegressionTest {
         composeRule.onNodeWithTag("profile_name_input").assertIsDisplayed()
 
         // The scrollable editor keeps its content reachable while the header stays fixed and intact.
-        composeRule.onNodeWithTag("profile_save").performScrollTo().assertIsDisplayed().assertHasClickAction()
+        composeRule.onNodeWithTag("profile_save").performScrollTo().assertIsDisplayed().assertIsNotEnabled()
+        composeRule.onNodeWithText("Сохранено").assertIsDisplayed()
         composeRule.onNodeWithTag("profile_editor_back").assertIsDisplayed()
         composeRule.onNodeWithTag("profile_editor_back").performClick()
         composeRule.waitForIdle()

@@ -91,8 +91,8 @@ func parseGUIArgs(args []string, stderr io.Writer) (guiCLIOptions, int, bool) {
 }
 
 func main() {
-	if len(os.Args) == 2 && os.Args[1] == desktopshared.AutoHelperCommand {
-		if err := desktopshared.RunAutoHelper(); err != nil {
+	if handled, err := desktopshared.DispatchPrivilegedOSArgs(os.Args[1:]); handled {
+		if err != nil {
 			fmt.Fprintln(os.Stderr, profiles.RedactError(err))
 			os.Exit(1)
 		}

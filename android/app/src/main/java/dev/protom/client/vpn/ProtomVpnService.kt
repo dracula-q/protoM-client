@@ -19,6 +19,7 @@ import android.os.Build
 import android.os.IBinder
 import android.os.ParcelFileDescriptor
 import android.os.PowerManager
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
@@ -86,6 +87,7 @@ class ProtomVpnService : VpnService() {
     private val availablePhysicalNetworks = LinkedHashSet<Network>()
     private val callbackRegistered = AtomicBoolean(false)
     private val powerReceiverRegistered = AtomicBoolean(false)
+    private val screenOffAtElapsedMs = AtomicLong(0L)
     private val stopping = AtomicBoolean(false)
     private val stopGeneration = AtomicLong(0L)
     // True only while protoM owns an established normal VPN interface. Diagnostics
@@ -234,9 +236,26 @@ class ProtomVpnService : VpnService() {
                         }
                     }
                 }
+                Intent.ACTION_SCREEN_OFF -> {
+                    screenOffAtElapsedMs.set(SystemClock.elapsedRealtime())
+                    if (notifTickerJob?.isActive == true) {
+                        startNotificationTicker()
+                    }
+                }
                 Intent.ACTION_SCREEN_ON -> {
-                    serviceScope.launch {
-                        runCatching { controller?.notifyPowerResume() }
+                    val idle = powerManager?.isDeviceIdleMode ?: false
+                    if (VpnPowerResumePolicy.shouldNotifyPowerResumeOnScreenOn(
+                            screenOffAtElapsedMs = screenOffAtElapsedMs.get(),
+                            nowElapsedMs = SystemClock.elapsedRealtime(),
+                            deviceIdle = idle,
+                        )
+                    ) {
+                        serviceScope.launch {
+                            runCatching { controller?.notifyPowerResume() }
+                        }
+                    }
+                    if (notifTickerJob?.isActive == true) {
+                        startNotificationTicker()
                     }
                 }
             }
@@ -249,7 +268,9 @@ class ProtomVpnService : VpnService() {
         powerManager = getSystemService(Context.POWER_SERVICE) as? PowerManager
         ensureNotificationChannel()
         ensureController()
-        startSubscriptionSyncWorker()
+        if (VpnBackgroundWorkPolicy.USE_ANDROID_SUBSCRIPTION_WORKER) {
+            startSubscriptionSyncWorker()
+        }
     }
 
     override fun onBind(intent: Intent?): IBinder? {
@@ -882,6 +903,7 @@ class ProtomVpnService : VpnService() {
         val filter = IntentFilter().apply {
             addAction(PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED)
             addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_SCREEN_OFF)
         }
         runCatching {
             ContextCompat.registerReceiver(
@@ -890,6 +912,9 @@ class ProtomVpnService : VpnService() {
                 filter,
                 ContextCompat.RECEIVER_NOT_EXPORTED,
             )
+            if (powerManager?.isInteractive == false) {
+                screenOffAtElapsedMs.compareAndSet(0L, SystemClock.elapsedRealtime())
+            }
         }.onFailure {
             powerReceiverRegistered.set(false)
         }
@@ -908,30 +933,41 @@ class ProtomVpnService : VpnService() {
         notifTickerJob?.cancel()
         notifTickerJob = serviceScope.launch {
             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return@launch
+            var lastTitle = ""
+            var lastText = ""
             while (isActive) {
-                val snapJson = runCatching { controller?.snapshotJSON() }.getOrNull()
-                if (snapJson != null) {
-                    val snap = MobileJsonParser.parseSnapshot(snapJson)
-                    if (snap.state == SessionState.IDLE || snap.state == SessionState.FAILED) {
-                        break
+                val interactive = powerManager?.isInteractive ?: true
+                if (VpnNotificationPolicy.shouldRefreshTraffic(interactive)) {
+                    val snapJson = runCatching { controller?.snapshotJSON() }.getOrNull()
+                    if (snapJson != null) {
+                        val snap = MobileJsonParser.parseSnapshot(snapJson)
+                        if (snap.state == SessionState.IDLE || snap.state == SessionState.FAILED) {
+                            break
+                        }
+                        val ctx = localizedContext()
+                        val title = when (snap.state) {
+                            SessionState.RUNNING -> ctx.getString(R.string.notif_title_connected)
+                            SessionState.STARTING -> ctx.getString(R.string.notif_title_connecting)
+                            SessionState.STOPPING -> ctx.getString(R.string.notif_title_disconnecting)
+                            else -> ctx.getString(R.string.app_name)
+                        }
+                        // Never include hostnames, keys, or links in notification text.
+                        val tx = Formatters.formatBytesInline(snap.counters.payloadTxBytes)
+                        val rx = Formatters.formatBytesInline(snap.counters.payloadRxBytes)
+                        val text = ctx.getString(R.string.notif_text_traffic, tx, rx)
+                        if (!isActive || stopping.get() || killSwitchManager.isActive || _killSwitchActive.value) {
+                            break
+                        }
+                        if (VpnNotificationPolicy.shouldPublish(title, text, lastTitle, lastText)) {
+                            nm.notify(NOTIFICATION_ID, buildNotification(title, text, killSwitchMode = false))
+                            lastTitle = title
+                            lastText = text
+                        }
                     }
-                    val ctx = localizedContext()
-                    val title = when (snap.state) {
-                        SessionState.RUNNING -> ctx.getString(R.string.notif_title_connected)
-                        SessionState.STARTING -> ctx.getString(R.string.notif_title_connecting)
-                        SessionState.STOPPING -> ctx.getString(R.string.notif_title_disconnecting)
-                        else -> ctx.getString(R.string.app_name)
-                    }
-                    // Never include hostnames, keys, or links in notification text.
-                    val tx = Formatters.formatBytesInline(snap.counters.payloadTxBytes)
-                    val rx = Formatters.formatBytesInline(snap.counters.payloadRxBytes)
-                    val text = ctx.getString(R.string.notif_text_traffic, tx, rx)
-                    if (!isActive || stopping.get() || killSwitchManager.isActive || _killSwitchActive.value) {
-                        break
-                    }
-                    nm.notify(NOTIFICATION_ID, buildNotification(title, text, killSwitchMode = false))
+                } else if (stopping.get() || killSwitchManager.isActive || _killSwitchActive.value) {
+                    break
                 }
-                delay(1_000L)
+                delay(VpnNotificationPolicy.intervalMs(interactive))
             }
         }
     }

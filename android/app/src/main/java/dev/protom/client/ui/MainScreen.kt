@@ -30,6 +30,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -82,6 +83,7 @@ fun ProtomAppShell(
     onSelectMorePage: (MorePage) -> Unit,
     onHandleBack: () -> Boolean,
     modifier: Modifier = Modifier,
+    onOverviewSplitLayout: (Boolean) -> Unit = {},
 ) {
     val canHandleBack = uiState.fullscreenMonitorTab != null ||
         uiState.pendingSwitchProfileId != null ||
@@ -110,6 +112,11 @@ fun ProtomAppShell(
         val isWide = isMedium || isExpanded
         val gutter = PmSpace.s5
         val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+        // Charts stay composed beside Connections/Logs only on expanded split layout.
+        val overviewSplitLayout = isExpanded && uiState.settings.wideSplitPanels
+        LaunchedEffect(overviewSplitLayout) {
+            onOverviewSplitLayout(overviewSplitLayout)
+        }
 
         if (isWide) {
             Row(

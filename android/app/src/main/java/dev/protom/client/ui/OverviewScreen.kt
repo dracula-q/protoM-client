@@ -1,6 +1,7 @@
 package dev.protom.client.ui
 
 import android.os.Build
+import android.os.SystemClock
 import android.view.HapticFeedbackConstants
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -32,13 +33,13 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -48,6 +49,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -319,6 +321,7 @@ private fun OverviewHeroHeader(
     // Never show a new profile name over an active running session (D1 invariant).
     val displayedProfile = runningProfile ?: uiState.activeProfile
     var profileMenuExpanded by remember { mutableStateOf(false) }
+    var profileMenuDismissedAt by remember { mutableLongStateOf(0L) }
     val reducedMotion = rememberReducedMotion()
     val profileChevronDeg by animateFloatAsState(
         targetValue = if (profileMenuExpanded) 180f else 0f,
@@ -386,26 +389,34 @@ private fun OverviewHeroHeader(
 
             Spacer(modifier = Modifier.height(PmSpace.s4))
 
-            // Profile name + chevron selector (click = list, long-press = quick detail card).
-            // The popup is anchored to the actual name bounds and centered under it,
-            // while remaining inside the window margins on narrow screens.
+            // Profile name + chevron selector (click toggles list, long-press = quick detail card).
+            // The compact popup is centered under the full trigger and stays inside
+            // window margins and system insets on narrow screens.
             var profileAnchorRect by remember { mutableStateOf<IntRect?>(null) }
             BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
                 val availableWidth = maxWidth
-                val maxMenuWidth = (availableWidth - PmSpace.s4 * 2).coerceAtLeast(120.dp)
+                val maxMenuWidth = minOf(
+                    (availableWidth - PmSpace.s4 * 2).coerceAtLeast(120.dp),
+                    280.dp,
+                )
+                val selectedProfileIndex = uiState.profiles.indexOfFirst { it.id == uiState.activeProfileId }
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .defaultMinSize(minHeight = PmSize.TouchTargetMin)
+                        .testTag("overview_profile_picker")
                         .combinedClickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
                             role = Role.Button,
                             onClick = {
-                                if (uiState.profiles.isNotEmpty()) {
-                                    profileMenuExpanded = true
-                                } else {
+                                if (uiState.profiles.isEmpty()) {
                                     onConnectClick()
+                                } else {
+                                    val now = SystemClock.uptimeMillis()
+                                    if (now - profileMenuDismissedAt >= 280L) {
+                                        profileMenuExpanded = !profileMenuExpanded
+                                    }
                                 }
                             },
                             onLongClick = onLongPressProfile,
@@ -413,7 +424,21 @@ private fun OverviewHeroHeader(
                     contentAlignment = Alignment.Center,
                 ) {
                     Row(
-                        modifier = Modifier.widthIn(max = availableWidth),
+                        modifier = Modifier
+                            .widthIn(max = availableWidth)
+                            .onGloballyPositioned { coordinates ->
+                                val pos = coordinates.positionInWindow()
+                                val size = coordinates.size
+                                val next = IntRect(
+                                    left = pos.x.roundToInt(),
+                                    top = pos.y.roundToInt(),
+                                    right = (pos.x + size.width).roundToInt(),
+                                    bottom = (pos.y + size.height).roundToInt(),
+                                )
+                                if (profileAnchorRect != next) {
+                                    profileAnchorRect = next
+                                }
+                            },
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -425,18 +450,7 @@ private fun OverviewHeroHeader(
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                             textAlign = TextAlign.Center,
-                            modifier = Modifier
-                                .weight(1f, fill = false)
-                                .onGloballyPositioned { coordinates ->
-                                    val pos = coordinates.positionInWindow()
-                                    val size = coordinates.size
-                                    profileAnchorRect = IntRect(
-                                        left = pos.x.roundToInt(),
-                                        top = pos.y.roundToInt(),
-                                        right = (pos.x + size.width).roundToInt(),
-                                        bottom = (pos.y + size.height).roundToInt(),
-                                    )
-                                },
+                            modifier = Modifier.weight(1f, fill = false),
                         )
                         Spacer(modifier = Modifier.width(PmSpace.s3))
                         PmIcon(
@@ -451,48 +465,50 @@ private fun OverviewHeroHeader(
 
                 PmAnchoredPopupMenu(
                     expanded = profileMenuExpanded,
-                    onDismissRequest = { profileMenuExpanded = false },
+                    onDismissRequest = {
+                        profileMenuExpanded = false
+                        profileMenuDismissedAt = SystemClock.uptimeMillis()
+                    },
                     anchorRect = profileAnchorRect,
                     maxWidth = maxMenuWidth,
+                    selectedIndex = selectedProfileIndex,
                 ) {
-                    uiState.profiles.forEach { p ->
+                    itemsIndexed(uiState.profiles, key = { _, p -> p.id }) { _, p ->
                         val isRunningThis = uiState.isSessionActive && snap.profileId == p.id
                         val isSelected = p.id == uiState.activeProfileId
-                        DropdownMenuItem(
-                            modifier = Modifier.fillMaxWidth(),
-                            text = {
-                                Column {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(
-                                            text = p.name,
-                                            style = PmType.Body.copy(
-                                                color = if (isRunningThis || isSelected) PmColor.AccentBase else PmColor.TextPrimary,
-                                            ),
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f, fill = false),
-                                        )
-                                        if (isRunningThis) {
-                                            Spacer(modifier = Modifier.width(PmSpace.s2))
-                                            PmMonoBadge(
-                                                text = stringResource(R.string.badge_running),
-                                                color = PmColor.LevelInfo,
-                                            )
-                                        }
-                                    }
-                                    Text(
-                                        text = "${serversLabel(p.serverCount)} · ${p.balanceMode}",
-                                        style = PmType.CaptionSmall,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                            },
+                        PmCompactMenuItem(
+                            selected = isSelected || isRunningThis,
                             onClick = {
                                 profileMenuExpanded = false
                                 onSelectProfile(p.id)
                             },
-                        )
+                            modifier = Modifier.testTag("overview_profile_item_${p.id}"),
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = p.name,
+                                    style = PmType.Body.copy(
+                                        color = if (isRunningThis || isSelected) PmColor.AccentBase else PmColor.TextPrimary,
+                                    ),
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false),
+                                )
+                                if (isRunningThis) {
+                                    Spacer(modifier = Modifier.width(PmSpace.s2))
+                                    PmMonoBadge(
+                                        text = stringResource(R.string.badge_running),
+                                        color = PmColor.LevelInfo,
+                                    )
+                                }
+                            }
+                            Text(
+                                text = "${serversLabel(p.serverCount)} · ${p.balanceMode}",
+                                style = PmType.CaptionSmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
             }
@@ -799,11 +815,9 @@ private fun OverviewMonitorTabbedArea(
                     onClick = { tabMenuExpanded = true },
                     iconSize = 18.dp,
                 )
-                DropdownMenu(
+                PmDropdownMenu(
                     expanded = tabMenuExpanded,
                     onDismissRequest = { tabMenuExpanded = false },
-                    containerColor = PmColor.SurfacePopover,
-                    shape = RoundedCornerShape(PmRadius.Md),
                 ) {
                     if (selectedIdx > 0) {
                         DropdownMenuItem(
@@ -928,11 +942,9 @@ private fun ChartsPanelCard(
                     onClick = { optionsExpanded = true },
                     iconSize = 18.dp,
                 )
-                DropdownMenu(
+                PmDropdownMenu(
                     expanded = optionsExpanded,
                     onDismissRequest = { optionsExpanded = false },
-                    containerColor = PmColor.SurfacePopover,
-                    shape = RoundedCornerShape(PmRadius.Md),
                 ) {
                     DropdownMenuItem(
                         text = {
@@ -1124,11 +1136,9 @@ private fun ConnectionsPanelCard(
                     onClick = { menuExpanded = true },
                     iconSize = 18.dp,
                 )
-                DropdownMenu(
+                PmDropdownMenu(
                     expanded = menuExpanded,
                     onDismissRequest = { menuExpanded = false },
-                    containerColor = PmColor.SurfacePopover,
-                    shape = RoundedCornerShape(PmRadius.Md),
                 ) {
                     DropdownMenuItem(
                         text = {
@@ -1375,11 +1385,9 @@ private fun LogsPanelCard(
                     onClick = { menuExpanded = true },
                     iconSize = 18.dp,
                 )
-                DropdownMenu(
+                PmDropdownMenu(
                     expanded = menuExpanded,
                     onDismissRequest = { menuExpanded = false },
-                    containerColor = PmColor.SurfacePopover,
-                    shape = RoundedCornerShape(PmRadius.Md),
                 ) {
                     DropdownMenuItem(
                         text = {
