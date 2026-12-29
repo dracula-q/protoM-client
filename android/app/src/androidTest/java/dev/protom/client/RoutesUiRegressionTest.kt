@@ -3,6 +3,9 @@ package dev.protom.client
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
@@ -14,6 +17,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import dev.protom.client.state.AppSection
@@ -42,6 +47,38 @@ class RoutesUiRegressionTest {
 
     @get:Rule
     val composeRule = createComposeRule()
+
+    @Test
+    fun routingSubtabsSwitchByTapAndIgnoreBodySwipes() {
+        var state by mutableStateOf(routesState(RulesTab.RULES))
+        composeRule.setContent {
+            TestLocale("en") {
+                ProtomTheme(theme = THEME_LIGHT) {
+                    Box(Modifier.size(360.dp, 640.dp)) {
+                        RoutesScreen(
+                            uiState = state,
+                            callbacks = routesCallbacks().copy(onSelectTab = { tab ->
+                                state = state.copy(activeRulesTab = tab)
+                            }),
+                        )
+                    }
+                }
+            }
+        }
+
+        composeRule.onNodeWithTag("routes_rules_list").performTouchInput { swipeLeft() }
+        composeRule.onNodeWithTag("routes_rules_list").assertIsDisplayed()
+
+        composeRule.onNodeWithText("Domains & sets").performClick()
+        composeRule.onNodeWithTag("routes_lists_scroll").assertIsDisplayed()
+        composeRule.onNodeWithTag("routes_rules_list").assertDoesNotExist()
+        composeRule.onNodeWithTag("routes_lists_scroll").performTouchInput { swipeLeft() }
+        composeRule.onNodeWithTag("routes_lists_scroll").assertIsDisplayed()
+
+        composeRule.onNodeWithText("Apps").performClick()
+        composeRule.onNodeWithTag("apps_search").assertIsDisplayed().performTextInput("example")
+        assertEquals(RulesTab.APPS, state.activeRulesTab)
+    }
 
     private fun routesState(
         tab: RulesTab,

@@ -3,7 +3,6 @@
 package desktopshared
 
 import (
-	"bytes"
 	"fmt"
 	"os"
 	"os/exec"
@@ -28,30 +27,30 @@ func linuxFinalShortRunDir(t *testing.T) {
 	t.Cleanup(func() { helperRunDir = orig })
 }
 
-func linuxFinalProcAlive(pid int) bool {
-	data, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
-	if err != nil {
-		return false
-	}
-	if i := bytes.LastIndexByte(data, ')'); i >= 0 && i+2 < len(data) {
-		switch data[i+2] {
-		case 'Z', 'X':
-			return false
-		}
-		return true
-	}
-	return false
+// Track the known child with Wait instead of inspecting /proc/<pid>/stat.
+// Sandboxes may deny stat even to the spawning user; treating that error as
+// death made the original tests both fail spuriously and pass spuriously.
+type helperSleeper struct {
+	*exec.Cmd
+	done chan struct{}
 }
 
-func linuxFinalWaitDead(pid int, timeout time.Duration) bool {
-	deadline := time.Now().Add(timeout)
-	for time.Now().Before(deadline) {
-		if !linuxFinalProcAlive(pid) {
-			return true
-		}
-		time.Sleep(50 * time.Millisecond)
+func (s *helperSleeper) alive() bool {
+	select {
+	case <-s.done:
+		return false
+	default:
+		return true
 	}
-	return !linuxFinalProcAlive(pid)
+}
+
+func (s *helperSleeper) waitDead(timeout time.Duration) bool {
+	select {
+	case <-s.done:
+		return true
+	case <-time.After(timeout):
+		return false
+	}
 }
 
 func TestLinuxFinalNonSystemdSleeper(t *testing.T) {
@@ -73,7 +72,7 @@ func TestLinuxFinalNonSystemdSleeper(t *testing.T) {
 	time.Sleep(60 * time.Second)
 }
 
-func linuxFinalStartInstalledSleeper(t *testing.T, uid int, serveSocket bool) *exec.Cmd {
+func linuxFinalStartInstalledSleeper(t *testing.T, uid int, serveSocket bool) *helperSleeper {
 	t.Helper()
 	sock := ""
 	if serveSocket {
@@ -87,10 +86,15 @@ func linuxFinalStartInstalledSleeper(t *testing.T, uid int, serveSocket bool) *e
 	if err := child.Start(); err != nil {
 		t.Fatalf("start installed sleeper: %v", err)
 	}
-	go func() { _ = child.Wait() }()
+	s := &helperSleeper{Cmd: child, done: make(chan struct{})}
+	go func() {
+		_ = child.Wait()
+		close(s.done)
+	}()
 	t.Cleanup(func() {
 		if child.Process != nil {
 			_ = child.Process.Kill()
+			<-s.done
 		}
 	})
 	if serveSocket {
@@ -115,7 +119,7 @@ func linuxFinalStartInstalledSleeper(t *testing.T, uid int, serveSocket bool) *e
 	if strings.TrimSuffix(exe, " (deleted)") != helperBinaryPath() && exe != helperBinaryPath() {
 		t.Fatalf("sleeper exe = %q, want %q", exe, helperBinaryPath())
 	}
-	return child
+	return s
 }
 
 func TestNonSystemdUpdateStopsOldHelperAndStartsUpdated(t *testing.T) {
@@ -154,7 +158,7 @@ func TestNonSystemdUpdateStopsOldHelperAndStartsUpdated(t *testing.T) {
 	if err := RunHelperInstall([]string{"--allow-uid", strconv.Itoa(uid)}); err != nil {
 		t.Fatalf("non-systemd update install: %v", err)
 	}
-	if !linuxFinalWaitDead(child.Process.Pid, 4*time.Second) {
+	if !child.waitDead(4 * time.Second) {
 		exeAfter, _ := os.Readlink(fmt.Sprintf("/proc/%d/exe", child.Process.Pid))
 		t.Fatalf("old idle helper pid %d still running after non-systemd update; exe=%q", child.Process.Pid, exeAfter)
 	}
@@ -213,7 +217,7 @@ func TestStopInstalledHelperMatchesDeletedExeLink(t *testing.T) {
 	if err := stopInstalledHelperIfIdle(uid); err != nil {
 		t.Fatalf("stopInstalledHelperIfIdle: %v", err)
 	}
-	if !linuxFinalWaitDead(child.Process.Pid, 4*time.Second) {
+	if !child.waitDead(4 * time.Second) {
 		t.Fatal("helper with deleted exe link was not stopped")
 	}
 }
@@ -241,7 +245,7 @@ func TestSystemdUpdateStillUsesTryRestart(t *testing.T) {
 	if err := RunHelperInstall([]string{"--allow-uid", strconv.Itoa(uid)}); err != nil {
 		t.Fatalf("systemd update install: %v", err)
 	}
-	if !linuxFinalProcAlive(child.Process.Pid) {
+	if !child.alive() {
 		t.Fatal("systemd update stopped the helper through the non-systemd pid path")
 	}
 	joined := strings.Join(systemctlCalls, "\n")
@@ -277,7 +281,7 @@ func TestNonSystemdUpdateRefusesActiveKillSwitch(t *testing.T) {
 	child := linuxFinalStartInstalledSleeper(t, uid, false)
 
 	_ = RunHelperInstall([]string{"--allow-uid", strconv.Itoa(uid)})
-	if !linuxFinalProcAlive(child.Process.Pid) {
+	if !child.alive() {
 		t.Fatal("active Kill Switch helper was stopped during update")
 	}
 	binAfter, err := fileSHA256(helperBinaryPath())

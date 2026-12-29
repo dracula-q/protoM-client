@@ -134,8 +134,8 @@ func helperAuthorizedCopySource() (string, error) {
 	return helperAuthorizedExe, nil
 }
 
-// HelperPkexecTarget is the user-side pkexec target. A sibling protom-desktop
-// next to the GUI keeps GUI and CLI on the same helper binary.
+// HelperPkexecTarget is the user-side pkexec target. Prefer the headless
+// companion only when it matches the build of the calling GUI.
 func HelperPkexecTarget() (string, error) {
 	return helperInstallSource()
 }
@@ -394,14 +394,7 @@ func helperInstallSource() (string, error) {
 	if resolved, rerr := filepath.EvalSymlinks(exe); rerr == nil && resolved != "" {
 		exe = resolved
 	}
-	sibling := filepath.Join(filepath.Dir(exe), "protom-desktop")
-	if fi, err := os.Lstat(sibling); err == nil && fi.Mode().IsRegular() {
-		if resolved, rerr := filepath.EvalSymlinks(sibling); rerr == nil && resolved != "" {
-			return resolved, nil
-		}
-		return sibling, nil
-	}
-	return exe, nil
+	return releaseHelperSource(exe, bundledHelperSHA256, fileSHA256), nil
 }
 
 func currentHelperSourceHash() (string, string, error) {

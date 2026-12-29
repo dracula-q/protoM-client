@@ -373,3 +373,27 @@ func TestExplicitHelperEndpointStillPreserved(t *testing.T) {
 		t.Fatalf("explicit endpoint %q was replaced with %q", explicit, ep)
 	}
 }
+
+func TestWaitPkexecClassifiesRealChildExit(t *testing.T) {
+	for _, tc := range []struct{ line, exit, want string }{
+		{"error: unknown subcommand _tun-helper-install", "2", "installer subcommand is missing"},
+		{"fatal error: sensitive-data", "2", "crashed before startup"},
+		{"unrecognized sensitive-data", "2", "exit status 2"},
+		{"error: unknown subcommand _tun-helper-install", "126", "126"},
+	} {
+		cmd := exec.Command("sh", "-c", `printf '%s\n' "$1" >&2; exit "$2"`, "test-child", tc.line, tc.exit)
+		cmd.Stderr = &helperStderr{}
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		_, err := waitPkexecHelperReady(ctx, cmd, filepath.Join(t.TempDir(), "unused.sock"), true)
+		cancel()
+		if err == nil || !strings.Contains(err.Error(), tc.want) || strings.Contains(err.Error(), "sensitive-data") {
+			t.Fatalf("child exit %s: %v; want %q without raw child output", tc.exit, err, tc.want)
+		}
+		if errors.Is(err, ErrElevationCancelled) != (tc.exit == "126") {
+			t.Fatalf("cancel classification for %s: %v", tc.exit, err)
+		}
+	}
+}

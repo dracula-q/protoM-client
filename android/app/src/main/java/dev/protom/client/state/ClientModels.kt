@@ -757,6 +757,8 @@ data class PersistAck(
     val seq: Long,
     val channel: String,
     val ok: Boolean,
+    /** Revision read from storage after a successful personal routing write; other saves leave it null. */
+    val routingReadBackRevision: Long? = null,
 )
 
 data class ClientUiState(

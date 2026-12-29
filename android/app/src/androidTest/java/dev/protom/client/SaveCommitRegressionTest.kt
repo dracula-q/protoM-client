@@ -45,6 +45,7 @@ import dev.protom.client.ui.RoutesScreenCallbacks
 import dev.protom.client.ui.SaveCommitLogic
 import dev.protom.client.ui.THEME_LIGHT
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -196,6 +197,7 @@ class SaveCommitRegressionTest {
     fun domainsAndPersonalRulesUseTheSameSaveCommitRules() {
         var domainSaves = 0
         var routeSaves = 0
+        var submittedRouting: RoutingConfigUi? = null
         var state by mutableStateOf(
             routesState(
                 tab = RulesTab.DOMAINS,
@@ -204,17 +206,20 @@ class SaveCommitRegressionTest {
         )
         composeRule.setContent {
             TestLocale("en") {
-            ProtomTheme(theme = THEME_LIGHT) {
-                Box(modifier = Modifier.size(360.dp, 640.dp)) {
-                    RoutesScreen(
-                        uiState = state,
-                        callbacks = routesCallbacks(
-                            onSaveSplit = { domainSaves++ },
-                            onSaveRouting = { _, _ -> routeSaves++ },
-                        ),
-                    )
+                ProtomTheme(theme = THEME_LIGHT) {
+                    Box(modifier = Modifier.size(360.dp, 640.dp)) {
+                        RoutesScreen(
+                            uiState = state,
+                            callbacks = routesCallbacks(
+                                onSaveSplit = { domainSaves++ },
+                                onSaveRouting = { _, routing ->
+                                    routeSaves++
+                                    submittedRouting = routing
+                                },
+                            ),
+                        )
+                    }
                 }
-            }
             }
         }
         composeRule.onNodeWithTag("routes_domains_section_toggle").performScrollTo().performClick()
@@ -243,22 +248,60 @@ class SaveCommitRegressionTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("domains_save").assertIsNotEnabled()
 
-        state = state.copy(activeRulesTab = RulesTab.RULES)
+        val loadedDetail = checkNotNull(state.editingProfileDetail)
+        state = state.copy(
+            activeRulesTab = RulesTab.RULES,
+            editingProfileDetail = loadedDetail.copy(revision = 0L),
+        )
+        composeRule.onNodeWithTag("routes_profile_loading").assertIsDisplayed()
+        composeRule.onNodeWithTag("routes_header_add").assertDoesNotExist()
+        composeRule.onNodeWithTag("routes_save_banner").assertDoesNotExist()
+
+        state = state.copy(editingProfileDetail = loadedDetail)
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("routes_save_banner").assertIsNotEnabled()
+        composeRule.onNodeWithTag("routes_save_banner").assertDoesNotExist()
+        composeRule.onNodeWithText("Saved").assertDoesNotExist()
         composeRule.onNodeWithTag("routes_header_add").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("routes_new_rule_matcher").performScrollTo().performTextReplacement("rules.example")
+        composeRule.onNodeWithTag("routes_new_rule_matcher").performScrollTo().performTextReplacement("Rules.EXAMPLE")
         composeRule.closeKeyboardForAction()
         composeRule.onNodeWithText("Add").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("routes_new_rule_matcher").assertDoesNotExist()
         composeRule.onNodeWithTag("routes_save_banner").assertIsEnabled()
+        val listBounds = composeRule.onNodeWithTag("routes_rules_list").fetchSemanticsNode().boundsInRoot
+        val saveBounds = composeRule.onNodeWithTag("routes_save_banner").fetchSemanticsNode().boundsInRoot
+        assertTrue("Save is below the scrollable editor", saveBounds.top >= listBounds.bottom - 1f)
         composeRule.onNodeWithTag("routes_save_banner").performClick()
         composeRule.waitForIdle()
         assertEquals(1, routeSaves)
         composeRule.onNodeWithTag("routes_save_banner").assertIsNotEnabled()
         composeRule.onNodeWithText("Save").assertIsDisplayed()
+
+        val submitted = checkNotNull(submittedRouting)
+        val readBack = submitted.copy(
+            rules = submitted.rules.map { it.copy(comment = it.name, domainSuffixes = listOf("rules.example")) },
+        )
+
+        // An ACK on its own still does not clear a draft awaiting canonical read-back.
+        state = state.copy(
+            persistAck = PersistAck(
+                seq = 2L,
+                channel = SaveCommitLogic.routesChannel("p1"),
+                ok = true,
+                routingReadBackRevision = 2L,
+            ),
+        )
+        composeRule.onNodeWithTag("routes_save_banner").assertIsNotEnabled()
+        composeRule.onNodeWithText("Save").assertIsDisplayed()
+        composeRule.onNodeWithText("Saved").assertDoesNotExist()
+
+        // Once the matched revision is visible, the footer leaves without changing its label.
+        state = state.copy(
+            editingProfileDetail = checkNotNull(state.editingProfileDetail).copy(revision = 2L, routing = readBack),
+        )
+        composeRule.onNodeWithTag("routes_save_banner").assertDoesNotExist()
+        composeRule.onNodeWithText("Saved").assertDoesNotExist()
     }
 
     @Test

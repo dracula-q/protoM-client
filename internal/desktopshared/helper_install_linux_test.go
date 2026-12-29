@@ -15,9 +15,25 @@ import (
 	"github.com/dracula-q/protoM-client/internal/platform"
 )
 
+// Linux limits filesystem Unix socket names to 107 bytes. t.TempDir embeds
+// the entire test name, which leaves no space for sockets in nested build sandboxes.
+func shortHelperTestDir(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("", "ph")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	absolute, err := filepath.Abs(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return absolute
+}
+
 func withTempHelperPrefix(t *testing.T) {
 	t.Helper()
-	base := t.TempDir()
+	base := shortHelperTestDir(t)
 	origLib, origSys, origRun := helperLibDir, helperSystemdDir, helperRunDir
 	origOwner, origEUID := helperTrustOwner, helperGeteuid
 	origSystemd, origSystemctl := helperSystemdPresent, helperRunSystemctl

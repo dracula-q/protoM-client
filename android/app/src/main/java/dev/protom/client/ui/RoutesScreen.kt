@@ -2,6 +2,7 @@ package dev.protom.client.ui
 
 import android.view.HapticFeedbackConstants
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -46,6 +47,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -482,6 +484,10 @@ object RouteRuleEditorLogic {
         )
     }
 }
+// Until a versioned snapshot for this exact profile loads, the empty fallback is not editable.
+private fun ClientUiState.loadedPersonalRulesDetail() =
+    editingProfileDetail?.takeIf { it.id == editingRoutesProfile?.id && it.revision > 0L }
+
 /**
  * Android Routing screen: personal rules, combined Domains & Sets tab, and per-app split tunnel.
  * Keeps personal rules distinct from ready rule sets and clearly labels where matches and
@@ -496,17 +502,15 @@ fun RoutesScreen(
     state: RoutesScreenState? = null,
 ) {
     val screenState = state ?: remember { RoutesScreenState() }
-    val tabs = listOf(RulesTab.RULES, RulesTab.DOMAINS, RulesTab.APPS)
     val tabLabels = listOf(
         stringResource(R.string.routes_tab_rules_personal),
         stringResource(R.string.routes_tab_lists),
         stringResource(R.string.routes_tab_apps),
     )
     val combinedTab = uiState.activeRulesTab == RulesTab.DOMAINS || uiState.activeRulesTab == RulesTab.SETS
-    val selectedTabIndex = when (uiState.activeRulesTab) {
-        RulesTab.RULES -> 0
-        RulesTab.DOMAINS, RulesTab.SETS -> 1
-        RulesTab.APPS -> 2
+    val selectedTabIndex = RoutingTabs.index(uiState.activeRulesTab)
+    val selectRoutingTab: (Int) -> Unit = { index ->
+        RoutingTabs.at(index)?.let(callbacks.onSelectTab)
     }
 
     LaunchedEffect(uiState.pendingRouteDraft) {
@@ -557,7 +561,8 @@ fun RoutesScreen(
             RulesTab.APPS -> Unit
         }
     }
-    val showAddButton = uiState.activeRulesTab == RulesTab.RULES || combinedTab
+    val showAddButton = combinedTab ||
+        (uiState.activeRulesTab == RulesTab.RULES && uiState.loadedPersonalRulesDetail() != null)
 
     BoxWithConstraints(
         modifier = modifier
@@ -599,15 +604,7 @@ fun RoutesScreen(
                 PmUnderlineTabs(
                     tabs = tabLabels,
                     selectedIndex = selectedTabIndex,
-                    onSelect = { idx ->
-                        callbacks.onSelectTab(
-                            when (idx) {
-                                0 -> RulesTab.RULES
-                                1 -> RulesTab.SETS
-                                else -> RulesTab.APPS
-                            }
-                        )
-                    },
+                    onSelect = selectRoutingTab,
                     modifier = Modifier.padding(horizontal = gutter),
                 )
             } else if (!hideTabsForIme) {
@@ -620,15 +617,7 @@ fun RoutesScreen(
                     PmUnderlineTabs(
                         tabs = tabLabels,
                         selectedIndex = selectedTabIndex,
-                        onSelect = { idx ->
-                            callbacks.onSelectTab(
-                                when (idx) {
-                                    0 -> RulesTab.RULES
-                                    1 -> RulesTab.SETS
-                                    else -> RulesTab.APPS
-                                }
-                            )
-                        },
+                        onSelect = selectRoutingTab,
                         modifier = Modifier.weight(1f),
                     )
                     if (showAddButton) {
@@ -643,71 +632,81 @@ fun RoutesScreen(
                 }
             }
 
-            when (uiState.activeRulesTab) {
-                RulesTab.RULES -> ProfileRulesPane(
-                    uiState = uiState,
-                    showNewRuleEditor = screenState.showNewRuleEditor,
-                    newRuleDraft = screenState.newRuleDraft,
-                    rulesDrafts = screenState.rulesDrafts,
-                    rulesSubmitted = screenState.rulesSubmitted,
-                    rulesSubmittedAckSeq = screenState.rulesSubmittedAckSeq,
-                    onRulesDraftChange = { pid, draft ->
-                        if (draft == null) screenState.rulesDrafts.remove(pid) else screenState.rulesDrafts[pid] = draft
-                    },
-                    onRulesSubmitted = { pid, draft ->
-                        if (draft == null) {
-                            screenState.rulesSubmitted.remove(pid)
-                            screenState.rulesSubmittedAckSeq.remove(pid)
-                        } else {
-                            screenState.rulesSubmitted[pid] = draft
-                            screenState.rulesSubmittedAckSeq[pid] =
-                                uiState.persistAckFor(SaveCommitLogic.routesChannel(pid))?.seq ?: 0L
-                        }
-                    },
-                    addRequestKey = screenState.addRequestKey,
-                    onDismissNewRule = {
-                        screenState.showNewRuleEditor = false
-                        callbacks.onConsumePendingDraft()
-                    },
-                    callbacks = callbacks,
-                    gutter = gutter,
-                    modifier = Modifier.weight(1f),
+            if (!imeVisible) {
+                // This empty sibling is reserved for navigation between the app's main sections.
+                // Routing subtabs themselves switch only through their tab buttons.
+                Spacer(
+                    modifier = Modifier.fillMaxWidth()
+                        .padding(horizontal = gutter)
+                        .height(if (compactHeader) PmSpace.s5 else PmSpace.s7)
+                        .mainSectionSwipeSpace("main_swipe_rules_blank"),
                 )
-                RulesTab.DOMAINS, RulesTab.SETS -> RoutesListsPane(
-                    uiState = uiState,
-                    callbacks = callbacks,
-                    gutter = gutter,
-                    imeVisible = imeVisible,
-                    showNewSetEditor = screenState.showNewSetEditor,
-                    newSetDraft = screenState.newSetDraft,
-                    setEditDraft = screenState.ruleSetEditDraft,
-                    onDismissNewSet = { screenState.showNewSetEditor = false },
-                    addRequestKey = screenState.addRequestKey,
-                    domainsDraft = screenState.domainsDraft,
-                    domainsSubmitted = screenState.domainsSubmitted,
-                    onDomainsDraftChange = { screenState.domainsDraft = it },
-                    onDomainsSubmitted = { draft ->
-                        screenState.domainsSubmitted = draft
-                        screenState.domainsSubmittedAckSeq =
-                            uiState.persistAckFor(SaveCommitLogic.CHANNEL_SPLIT)?.seq ?: 0L
-                    },
-                    modifier = Modifier.weight(1f),
-                )
-                RulesTab.APPS -> AppsSplitPane(
-                    uiState = uiState,
-                    callbacks = callbacks,
-                    gutter = gutter,
-                    imeVisible = imeVisible,
-                    appsDraft = screenState.appsDraft,
-                    appsSubmitted = screenState.appsSubmitted,
-                    onAppsDraftChange = { screenState.appsDraft = it },
-                    onAppsSubmitted = { draft ->
-                        screenState.appsSubmitted = draft
-                        screenState.appsSubmittedAckSeq =
-                            uiState.persistAckFor(SaveCommitLogic.CHANNEL_SPLIT)?.seq ?: 0L
-                    },
-                    modifier = Modifier.weight(1f),
-                )
+            }
+
+            RoutingTabPane(
+                index = selectedTabIndex,
+                animate = !imeVisible,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+            ) {
+                when (uiState.activeRulesTab) {
+                    RulesTab.RULES -> ProfileRulesPane(
+                        uiState = uiState,
+                        showNewRuleEditor = screenState.showNewRuleEditor,
+                        newRuleDraft = screenState.newRuleDraft,
+                        rulesDrafts = screenState.rulesDrafts,
+                        rulesSubmitted = screenState.rulesSubmitted,
+                        onRulesDraftChange = { pid, draft ->
+                            if (draft == null) screenState.rulesDrafts.remove(pid) else screenState.rulesDrafts[pid] = draft
+                        },
+                        onRulesSubmitted = { pid, submission ->
+                            if (submission == null) screenState.rulesSubmitted.remove(pid)
+                            else screenState.rulesSubmitted[pid] = submission
+                        },
+                        addRequestKey = screenState.addRequestKey,
+                        onDismissNewRule = {
+                            screenState.showNewRuleEditor = false
+                            callbacks.onConsumePendingDraft()
+                        },
+                        callbacks = callbacks,
+                        gutter = gutter,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    RulesTab.DOMAINS, RulesTab.SETS -> RoutesListsPane(
+                        uiState = uiState,
+                        callbacks = callbacks,
+                        gutter = gutter,
+                        imeVisible = imeVisible,
+                        showNewSetEditor = screenState.showNewSetEditor,
+                        newSetDraft = screenState.newSetDraft,
+                        setEditDraft = screenState.ruleSetEditDraft,
+                        onDismissNewSet = { screenState.showNewSetEditor = false },
+                        addRequestKey = screenState.addRequestKey,
+                        domainsDraft = screenState.domainsDraft,
+                        domainsSubmitted = screenState.domainsSubmitted,
+                        onDomainsDraftChange = { screenState.domainsDraft = it },
+                        onDomainsSubmitted = { draft ->
+                            screenState.domainsSubmitted = draft
+                            screenState.domainsSubmittedAckSeq =
+                                uiState.persistAckFor(SaveCommitLogic.CHANNEL_SPLIT)?.seq ?: 0L
+                        },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    RulesTab.APPS -> AppsSplitPane(
+                        uiState = uiState,
+                        callbacks = callbacks,
+                        gutter = gutter,
+                        imeVisible = imeVisible,
+                        appsDraft = screenState.appsDraft,
+                        appsSubmitted = screenState.appsSubmitted,
+                        onAppsDraftChange = { screenState.appsDraft = it },
+                        onAppsSubmitted = { draft ->
+                            screenState.appsSubmitted = draft
+                            screenState.appsSubmittedAckSeq =
+                                uiState.persistAckFor(SaveCommitLogic.CHANNEL_SPLIT)?.seq ?: 0L
+                        },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
             }
         }
     }
@@ -720,10 +719,9 @@ private fun ProfileRulesPane(
     showNewRuleEditor: Boolean,
     newRuleDraft: NewRuleDraftHolder,
     rulesDrafts: Map<String, RouteRulesDraft>,
-    rulesSubmitted: Map<String, RouteRulesDraft>,
-    rulesSubmittedAckSeq: Map<String, Long>,
+    rulesSubmitted: Map<String, RouteRulesSubmission>,
     onRulesDraftChange: (String, RouteRulesDraft?) -> Unit,
-    onRulesSubmitted: (String, RouteRulesDraft?) -> Unit,
+    onRulesSubmitted: (String, RouteRulesSubmission?) -> Unit,
     addRequestKey: Int,
     onDismissNewRule: () -> Unit,
     callbacks: RoutesScreenCallbacks,
@@ -733,29 +731,26 @@ private fun ProfileRulesPane(
     val selectedProfile = uiState.editingRoutesProfile ?: uiState.activeProfile ?: uiState.profiles.firstOrNull()
     val activeSessionProfile = uiState.activeSessionProfile
     val editingDiffersFromActive = activeSessionProfile != null && selectedProfile != null && activeSessionProfile.id != selectedProfile.id
-    val detail = uiState.editingProfileDetail?.takeIf { it.id == selectedProfile?.id }
+    val detail = uiState.loadedPersonalRulesDetail()
     val persistedRouting = detail?.routing ?: RoutingConfigUi()
-    val persistedDefault = persistedRouting.defaultAction.ifEmpty { "proxy" }
+    val persistedDraft = persistedRouting.toDraft()
     val profileId = selectedProfile?.id.orEmpty()
     val storedDraft = rulesDrafts[profileId]
-    val draftRules = storedDraft?.rules ?: persistedRouting.rules
-    val draftDefaultAction = storedDraft?.defaultAction ?: persistedDefault
-    val hasUnsaved = draftRules != persistedRouting.rules || draftDefaultAction != persistedDefault
-    val rulesFingerprint = RouteRulesDraft(draftRules, draftDefaultAction)
-    val saveSession = rememberSaveCommitSession(
-        key = profileId,
-        dirty = hasUnsaved,
-        fingerprint = rulesFingerprint,
-        ack = uiState.persistAckFor(SaveCommitLogic.routesChannel(profileId)),
-        channel = SaveCommitLogic.routesChannel(profileId),
-    )
+    val submission = rulesSubmitted[profileId]
+    val ack = uiState.persistAckFor(SaveCommitLogic.routesChannel(profileId))
+    val resolution = submission?.resolve(profileId, storedDraft, persistedDraft, detail?.revision, ack)
+    val draft = if (resolution?.clearDraft == true) persistedDraft else storedDraft ?: persistedDraft
+    val draftRules = draft.rules
+    val draftDefaultAction = draft.defaultAction
+    val hasUnsaved = detail != null && draft != persistedDraft
+    val saving = submission != null && resolution == null
     val isRussian = RouteRuleEditorLogic.isRussianLocale(uiState.settings.language)
 
     fun updateDraft(newRules: List<RouteRuleUi> = draftRules, newDefault: String = draftDefaultAction) {
-        if (profileId.isBlank()) return
+        if (profileId.isBlank() || detail == null) return
         val cleanDefault = newDefault.ifEmpty { "proxy" }
         val next = RouteRulesDraft(newRules, cleanDefault)
-        val matchesPersisted = newRules == persistedRouting.rules && cleanDefault == persistedDefault
+        val matchesPersisted = next == persistedDraft
         if (shouldKeepExplicitDraft(matchesPersisted, rulesSubmitted[profileId] != null)) {
             onRulesDraftChange(profileId, next)
         } else {
@@ -763,32 +758,37 @@ private fun ProfileRulesPane(
         }
     }
 
-    LaunchedEffect(profileId, persistedRouting.rules, persistedDefault, uiState.persistAck, uiState.persistAcks) {
-        val channel = SaveCommitLogic.routesChannel(profileId)
-        val ack = uiState.persistAckFor(channel)
-        val submitted = rulesSubmitted[profileId]
-        val submittedSeq = rulesSubmittedAckSeq[profileId] ?: 0L
-        val submittedSettled = submitted != null &&
-            submitted.rules == persistedRouting.rules &&
-            submitted.defaultAction == persistedDefault
-        val submittedFailed = submitted != null && ack != null && !ack.ok && ack.seq > submittedSeq
-        if (submittedSettled || submittedFailed) {
+    LaunchedEffect(profileId, detail != null, submission, storedDraft, persistedDraft, resolution) {
+        if (detail == null || rulesSubmitted[profileId] != submission) return@LaunchedEffect
+        val latestDraft = rulesDrafts[profileId]
+        val settled = submission?.resolve(profileId, latestDraft, persistedDraft, detail.revision, ack)
+        if (settled != null) {
+            if (settled.clearDraft) onRulesDraftChange(profileId, null)
             onRulesSubmitted(profileId, null)
-        }
-        val current = rulesDrafts[profileId]
-        val outstanding = submitted != null && !submittedSettled && !submittedFailed
-        if (current != null &&
-            current.rules == persistedRouting.rules &&
-            current.defaultAction == persistedDefault &&
-            !outstanding
-        ) {
+        } else if (submission == null && latestDraft != null && latestDraft == persistedDraft) {
             onRulesDraftChange(profileId, null)
         }
     }
 
+    // Keys move with the rule, never with the visible slot. Matchers with no
+    // stored ID still get a stable local key while their immutable draft moves.
+    val ruleKeys = remember(draftRules) {
+        val occurrences = mutableMapOf<String, Int>()
+        draftRules.map { rule ->
+            val base = if (rule.id.isNotBlank()) "rule:${rule.id}" else "legacy-rule:${rule.hashCode()}"
+            val occurrence = occurrences.getOrDefault(base, 0)
+            occurrences[base] = occurrence + 1
+            "$base#$occurrence"
+        }
+    }
+    val ruleIndexByKey = remember(ruleKeys) { ruleKeys.withIndex().associate { it.value to it.index } }
+    val currentReorderRules by rememberUpdatedState(draftRules)
+    val currentRuleIndexByKey by rememberUpdatedState(ruleIndexByKey)
+    val updateReorderDraft by rememberUpdatedState<(List<RouteRuleUi>) -> Unit>({ updateDraft(newRules = it) })
+
     var expandedRuleKey by remember(profileId) { mutableStateOf<String?>(null) }
     var draggingRuleKey by remember(profileId) { mutableStateOf<String?>(null) }
-    var dragOffsetY by remember(profileId) { mutableFloatStateOf(0f) }
+    var draggedRuleTop by remember(profileId) { mutableFloatStateOf(0f) }
     var catchAllExpanded by remember { mutableStateOf(false) }
     var conflictsExpanded by remember { mutableStateOf(false) }
     var routeCheckExpanded by remember { mutableStateOf(false) }
@@ -805,8 +805,8 @@ private fun ProfileRulesPane(
         }
     }
 
-    LaunchedEffect(addRequestKey) {
-        if (addRequestKey > 0 && showNewRuleEditor) {
+    LaunchedEffect(addRequestKey, detail != null) {
+        if (addRequestKey > 0 && showNewRuleEditor && detail != null) {
             listState.scrollToItem(0)
             withFrameNanos { }
             runCatching { matcherFocusRequester.requestFocus() }
@@ -830,8 +830,8 @@ private fun ProfileRulesPane(
     }
 
     // Re-evaluate live route check & conflict preview against UNSAVED draft order (R1/R2).
-    LaunchedEffect(profileId, draftRules, draftDefaultAction) {
-        if (profileId.isNotBlank()) {
+    LaunchedEffect(profileId, detail != null, draftRules, draftDefaultAction) {
+        if (profileId.isNotBlank() && detail != null) {
             callbacks.onPreviewProfileRouting(
                 profileId,
                 RoutingConfigUi(rules = draftRules, defaultAction = draftDefaultAction),
@@ -839,9 +839,9 @@ private fun ProfileRulesPane(
         }
     }
 
-    LaunchedEffect(profileId, draftRules, draftDefaultAction, testDomain) {
+    LaunchedEffect(profileId, detail != null, draftRules, draftDefaultAction, testDomain) {
         val q = testDomain.trim()
-        if (profileId.isNotBlank() && q.isNotEmpty()) {
+        if (profileId.isNotBlank() && detail != null && q.isNotEmpty()) {
             callbacks.onEvaluateDraftRoute(
                 profileId,
                 RoutingConfigUi(rules = draftRules, defaultAction = draftDefaultAction),
@@ -876,47 +876,6 @@ private fun ProfileRulesPane(
     }
 
     Column(modifier = modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(PmColor.SurfaceS2)
-                .padding(horizontal = gutter, vertical = PmSpace.s2),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(PmSpace.s2),
-        ) {
-            if (RoutesScreenLogic.showsUnsavedBannerCaption(hasUnsaved)) {
-                Text(
-                    text = stringResource(R.string.routes_unsaved_changes),
-                    style = PmType.Caption.copy(color = PmColor.AccentBase),
-                    modifier = Modifier.weight(1f),
-                )
-            } else {
-                Spacer(modifier = Modifier.weight(1f))
-            }
-            if (hasUnsaved && !saveSession.saving) {
-                PmGhostButton(
-                    label = stringResource(R.string.routes_discard_changes),
-                    onClick = { onRulesDraftChange(profileId, null) },
-                )
-            }
-            SaveCommitPrimaryButton(
-                dirty = hasUnsaved,
-                saving = saveSession.saving,
-                canSubmit = hasUnsaved && profileId.isNotBlank(),
-                modifier = Modifier.testTag("routes_save_banner"),
-                onSave = {
-                    if (profileId.isNotBlank() && saveSession.begin(rulesFingerprint)) {
-                        onRulesSubmitted(profileId, rulesFingerprint)
-                        callbacks.onSaveProfileRouting(
-                            profileId,
-                            RoutingConfigUi(rules = draftRules, defaultAction = draftDefaultAction),
-                        )
-                    }
-                },
-            )
-        }
-        PmHairlineDivider()
-
         LazyColumn(
             state = listState,
             modifier = Modifier
@@ -931,9 +890,9 @@ private fun ProfileRulesPane(
             ),
             verticalArrangement = Arrangement.spacedBy(PmSpace.s4),
         ) {
-            if (showNewRuleEditor) {
+            if (showNewRuleEditor && detail != null) {
                 item(key = "header-new-rule") {
-                    PmPanelCard(backgroundColor = PmColor.SurfaceS2, borderColor = PmColor.AccentEdge) {
+                    PmPanelCard(modifier = if (reducedMotion) Modifier else Modifier.animateItem(), backgroundColor = PmColor.SurfaceS2, borderColor = PmColor.AccentEdge) {
                         Text(
                             text = stringResource(R.string.routes_add_rule_title),
                             style = PmType.SectionSmall,
@@ -1132,6 +1091,17 @@ private fun ProfileRulesPane(
                 }
             }
 
+            if (detail == null) {
+                item(key = "rules-profile-loading") {
+                    Text(
+                        text = stringResource(R.string.routes_profile_loading),
+                        style = PmType.Caption,
+                        modifier = Modifier.testTag("routes_profile_loading"),
+                    )
+                }
+                return@LazyColumn
+            }
+
             if (localConflicts.isNotEmpty() || backendConflicts.isNotEmpty()) {
                 item(key = "header-routing-conflicts") {
                     val conflictCount = localConflicts.size + backendConflicts.size
@@ -1218,9 +1188,9 @@ private fun ProfileRulesPane(
 
             itemsIndexed(
                 items = draftRules,
-                key = { idx, rule -> rule.id.ifBlank { "rule-fallback-$idx" } },
+                key = { idx, _ -> ruleKeys[idx] },
             ) { idx, rule ->
-                val ruleKey = rule.id.ifBlank { "rule-fallback-$idx" }
+                val ruleKey = ruleKeys[idx]
                 val expanded = expandedRuleKey == ruleKey
                 val isDragging = draggingRuleKey == ruleKey
                 val shadowedBy = remember(draftRules, idx) {
@@ -1246,7 +1216,6 @@ private fun ProfileRulesPane(
                     animationSpec = tween(durationMillis = if (reducedMotion) 0 else 150, easing = FastOutSlowInEasing),
                     label = "ruleExpandChevron",
                 )
-                val swapThresholdPx = with(density) { 64.dp.toPx() }
 
                 PmPanelCard(
                     borderColor = if (isDragging) PmColor.AccentBase else PmColor.LineDefault,
@@ -1254,7 +1223,10 @@ private fun ProfileRulesPane(
                     modifier = Modifier
                         .then(if (isDragging) Modifier.zIndex(10f) else Modifier.animateItem())
                         .graphicsLayer {
-                            translationY = if (isDragging) dragOffsetY else 0f
+                            translationY = if (isDragging) {
+                                val slot = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == ruleKey }
+                                if (slot != null) draggedRuleTop - slot.offset else 0f
+                            } else 0f
                             scaleX = liftScale
                             scaleY = liftScale
                             shadowElevation = liftElevationPx
@@ -1273,35 +1245,45 @@ private fun ProfileRulesPane(
                         Box(
                             modifier = Modifier
                                 .defaultMinSize(minWidth = 36.dp, minHeight = PmSize.TouchTargetMin)
-                                .pointerInput(ruleKey, draftRules.size) {
+                                .testTag("routes_rule_grip_${rule.id.ifBlank { ruleKey }}")
+                                .pointerInput(profileId, ruleKey) {
+                                    // Read the latest rules on every event without restarting the
+                                    // pointer coroutine when the active row changes position.
+                                    var pendingOrder: List<RouteRuleUi>? = null
+                                    fun stopDrag() {
+                                        if (draggingRuleKey == ruleKey) draggingRuleKey = null
+                                        pendingOrder = null
+                                    }
                                     detectVerticalDragGestures(
-                                        onDragStart = {
+                                        onDragStart = start@{
+                                            val item = listState.layoutInfo.visibleItemsInfo.firstOrNull {
+                                                it.key == ruleKey
+                                            } ?: return@start
+                                            if (draggingRuleKey != null) return@start
                                             draggingRuleKey = ruleKey
-                                            dragOffsetY = 0f
+                                            draggedRuleTop = item.offset.toFloat()
                                             view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                                         },
-                                        onDragEnd = {
-                                            draggingRuleKey = null
-                                            dragOffsetY = 0f
-                                        },
-                                        onDragCancel = {
-                                            draggingRuleKey = null
-                                            dragOffsetY = 0f
-                                        },
-                                        onVerticalDrag = { change, dragAmount ->
+                                        onDragEnd = { stopDrag() },
+                                        onDragCancel = { stopDrag() },
+                                        onVerticalDrag = motion@{ change, dy ->
+                                            if (draggingRuleKey != ruleKey) return@motion
                                             change.consume()
-                                            dragOffsetY += dragAmount
-                                            val curIdx = draftRules.indexOfFirst { it.id.ifBlank { "" } == rule.id.ifBlank { "" } }
-                                                .takeIf { it >= 0 } ?: idx
-                                            if (dragOffsetY <= -swapThresholdPx && curIdx > 0) {
-                                                updateDraft(newRules = RouteRuleEditorLogic.moveRule(draftRules, curIdx, curIdx - 1))
-                                                dragOffsetY += swapThresholdPx
-                                                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                                            } else if (dragOffsetY >= swapThresholdPx && curIdx < draftRules.lastIndex) {
-                                                updateDraft(newRules = RouteRuleEditorLogic.moveRule(draftRules, curIdx, curIdx + 1))
-                                                dragOffsetY -= swapThresholdPx
-                                                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                            draggedRuleTop += dy
+                                            val rules = currentReorderRules
+                                            if (pendingOrder != null && pendingOrder != rules) return@motion
+                                            pendingOrder = null
+                                            val visible = listState.layoutInfo.visibleItemsInfo.mapNotNull { item ->
+                                                val key = item.key as? String ?: return@mapNotNull null
+                                                RuleReorderGeometry.Slot(key, item.offset, item.size)
                                             }
+                                            val move = RuleReorderGeometry.moveFor(
+                                                currentRuleIndexByKey, visible, ruleKey, draggedRuleTop,
+                                            ) ?: return@motion
+                                            val reordered = RouteRuleEditorLogic.moveRule(rules, move.fromIndex, move.toIndex)
+                                            pendingOrder = reordered
+                                            updateReorderDraft(reordered)
+                                            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                                         },
                                     )
                                 },
@@ -1729,6 +1711,71 @@ private fun ProfileRulesPane(
                         }
                     }
                 }
+            }
+        }
+        if (detail != null) {
+            PersonalRulesSaveFooter(
+                saving = saving,
+                dirty = hasUnsaved,
+                canSubmit = hasUnsaved && profileId.isNotBlank(),
+                gutter = gutter,
+                onDiscard = { onRulesDraftChange(profileId, null) },
+                onSave = {
+                    if (profileId.isNotBlank() && hasUnsaved && rulesSubmitted[profileId] == null) {
+                        onRulesSubmitted(profileId, RouteRulesSubmission(draft, ack?.seq ?: 0L))
+                        callbacks.onSaveProfileRouting(
+                            profileId,
+                            RoutingConfigUi(rules = draftRules, defaultAction = draftDefaultAction),
+                        )
+                    }
+                },
+            )
+        }
+    }
+}
+
+/** Show editing and pending actions only. The app-level toast owns success feedback. */
+@Composable
+private fun PersonalRulesSaveFooter(
+    saving: Boolean,
+    dirty: Boolean,
+    canSubmit: Boolean,
+    gutter: Dp,
+    onDiscard: () -> Unit,
+    onSave: () -> Unit,
+) {
+    val duration = if (rememberReducedMotion()) 0 else PmMotion.DropdownMs
+    AnimatedVisibility(
+        visible = dirty || saving,
+        enter = expandVertically(tween(duration), expandFrom = Alignment.Bottom) + fadeIn(tween(duration)),
+        exit = ExitTransition.None,
+    ) {
+        Column(modifier = Modifier.fillMaxWidth().background(PmColor.SurfaceS2)) {
+            PmHairlineDivider()
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = gutter, vertical = PmSpace.s1)
+                    .defaultMinSize(minHeight = PmSize.TouchTargetMin),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(PmSpace.s2),
+            ) {
+                if (RoutesScreenLogic.showsUnsavedBannerCaption(dirty)) {
+                    Text(
+                        text = stringResource(R.string.routes_unsaved_changes),
+                        style = PmType.Caption.copy(color = PmColor.AccentBase),
+                        modifier = Modifier.weight(1f),
+                    )
+                } else {
+                    Spacer(modifier = Modifier.weight(1f))
+                }
+                if (dirty && !saving) {
+                    PmGhostButton(label = stringResource(R.string.routes_discard_changes), onClick = onDiscard)
+                }
+                PmPrimaryButton(
+                    label = stringResource(R.string.action_save),
+                    enabled = SaveCommitLogic.buttonEnabled(dirty, saving, canSubmit),
+                    modifier = Modifier.testTag("routes_save_banner"),
+                    onClick = onSave,
+                )
             }
         }
     }

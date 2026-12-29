@@ -417,6 +417,7 @@
     <string name="routes_tab_sets">Sets</string>
     <string name="routes_tab_apps">Apps</string>
     <string name="routes_profile_label">Profile</string>
+    <string name="routes_profile_loading">Loading profile rules…</string>
     <string name="routes_add_rule_title">New routing rule</string>
     <string name="routes_matcher_placeholder">example.com or 10.0.0.0/8</string>
     <string name="routes_target_label">Outbound</string>

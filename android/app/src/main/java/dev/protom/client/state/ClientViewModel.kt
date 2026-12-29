@@ -138,13 +138,35 @@ class ClientStateController(
     private var lastObservedSessionId: Long = 0L
     private val persistAckSeq = AtomicLong(0L)
 
-    private fun emitPersistAck(channel: String, ok: Boolean) {
+    private fun emitPersistAck(channel: String, ok: Boolean, routingReadBack: ProfileDetailUi? = null) {
         val seq = persistAckSeq.incrementAndGet()
-        val ack = PersistAck(seq = seq, channel = channel, ok = ok)
+        val ack = PersistAck(
+            seq = seq,
+            channel = channel,
+            ok = ok,
+            routingReadBackRevision = routingReadBack?.revision,
+        )
         _state.update { cur ->
-            cur.copy(persistAck = ack, persistAcks = cur.persistAcks + (channel to ack))
+            val selectedId = if (cur.activeSection == AppSection.RULES) {
+                cur.editingRoutesProfile?.id
+            } else {
+                cur.editingProfileDetail?.id
+            }
+            val updated = if (routingReadBack != null && routingReadBack.id == selectedId) {
+                cur.withFreshProfileDetail(routingReadBack)
+            } else {
+                cur
+            }
+            updated.copy(persistAck = ack, persistAcks = updated.persistAcks + (channel to ack))
         }
     }
+
+    private fun ClientUiState.withFreshProfileDetail(detail: ProfileDetailUi): ClientUiState {
+        val current = editingProfileDetail
+        return if (current?.id == detail.id && current.revision > detail.revision) this
+        else copy(editingProfileDetail = detail)
+    }
+
     private var toastJob: Job? = null
     private var diagnoseJob: Job? = null
     private val diagnoseGeneration = AtomicLong(0L)
@@ -307,7 +329,7 @@ class ClientStateController(
                 if (detail != null) {
                     _state.update { cur ->
                         if (cur.editingProfileDetail == null || cur.editingProfileDetail.id == pid) {
-                            cur.copy(editingProfileDetail = detail)
+                            cur.withFreshProfileDetail(detail)
                         } else {
                             cur
                         }
@@ -1238,7 +1260,7 @@ class ClientStateController(
             val detail = withContext(ioDispatcher) { runCatching { gateway.getProfileDetail(profileId) }.getOrNull() }
             if (detail != null) {
                 _state.update { cur ->
-                    if (generation == profileDetailGeneration.get()) cur.copy(editingProfileDetail = detail) else cur
+                    if (generation == profileDetailGeneration.get()) cur.withFreshProfileDetail(detail) else cur
                 }
             }
         }
@@ -1764,7 +1786,15 @@ class ClientStateController(
                 runCatching { gateway.setProfileRouting(profileId, routing, expectedRevision) }
             }
             if (res.isSuccess) {
-                loadProfileDetail(profileId)
+                // The store canonicalizes the rules (e.g. labels, DNS names, CIDRs and resolved servers).
+                // Acknowledge the fresh stored revision with its snapshot, not the pre-save draft.
+                val routingReadBack = withContext(ioDispatcher) {
+                    runCatching { gateway.getProfileDetail(profileId) }.getOrNull()?.takeIf {
+                        // PatchProfile increments the expected revision by one; a later writer is not our read-back.
+                        it.id == profileId && it.revision > 0L &&
+                            (expectedRevision == 0L || it.revision - 1L == expectedRevision)
+                    }
+                }
                 val affectsActive = isRunningActiveProfile(profileId)
                 if (affectsActive) {
                     val status = applyRoutingChangeToActive(profileId)
@@ -1781,7 +1811,10 @@ class ClientStateController(
                     }
                     showToast(toastStrings.routesSaved())
                 }
-                emitPersistAck("routes:$profileId", true)
+                emitPersistAck("routes:$profileId", true, routingReadBack)
+                if (routingReadBack == null && _state.value.editingRoutesProfile?.id == profileId) {
+                    loadProfileDetail(profileId)
+                }
             } else {
                 val msg = Formatters.sanitizeText(res.exceptionOrNull()?.message)
                 if (msg.contains("conflict", ignoreCase = true) ||

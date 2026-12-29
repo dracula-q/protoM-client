@@ -21,6 +21,8 @@ class SavePersistAckRegressionTest {
         var failRouting = false
         var failRuleSet = false
         var split = SplitTunnelUi()
+        var profile = ProfileDetailUi(id = "p1", name = "Home", revision = 1L)
+        var failRoutingReadBack = false
 
         override fun listProfiles(): List<ProfileMetaUi> = emptyList()
         override fun validateProfile(raw: ByteArray, allowExternal: Boolean): ValidationResultUi =
@@ -65,10 +67,16 @@ class SavePersistAckRegressionTest {
                     allowExternalListen = false,
                 ),
             )
-        override fun getProfileDetail(profileId: String): ProfileDetailUi =
-            ProfileDetailUi(id = profileId, name = "Home")
+        override fun getProfileDetail(profileId: String): ProfileDetailUi {
+            if (failRoutingReadBack) error("routing detail unavailable")
+            return profile.copy(id = profileId)
+        }
         override fun setProfileRouting(profileId: String, routing: RoutingConfigUi, expectedRevision: Long) {
             if (failRouting) throw IllegalStateException("routing write failed")
+            profile = profile.copy(
+                revision = profile.revision + 1,
+                routing = routing.copy(rules = routing.rules.map { it.copy(comment = it.comment.ifEmpty { it.name }) }),
+            )
         }
         override fun saveRuleSet(ruleSet: RuleSetUi): RuleSetOpResult =
             if (failRuleSet) RuleSetOpResult(ok = false, error = "rule set write failed")
@@ -153,5 +161,33 @@ class SavePersistAckRegressionTest {
         runCurrent()
         assertEquals(false, ctrl.state.value.persistAcks["ruleset:rs1"]?.ok)
         assertEquals(false, ctrl.state.value.persistAcks["profile:p1"]?.ok)
+    }
+
+    @Test
+    fun routingAckCarriesTheCanonicalRevisionReadAfterWrite() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val gw = AckGateway()
+        val ctrl = ClientStateController(gateway = gw, scope = this, ioDispatcher = dispatcher)
+        ctrl.loadProfileDetail("p1")
+        runCurrent()
+
+        val rule = RouteRuleUi(name = "example.invalid", domainSuffixes = listOf("example.invalid"), action = "direct")
+        ctrl.saveProfileRouting("p1", RoutingConfigUi(rules = listOf(rule)))
+        runCurrent()
+
+        val snapshot = ctrl.state.value
+        val ack = checkNotNull(snapshot.persistAckFor("routes:p1"))
+        val detail = checkNotNull(snapshot.editingProfileDetail)
+        assertTrue(ack.ok)
+        assertEquals(2L, ack.routingReadBackRevision)
+        assertEquals(ack.routingReadBackRevision, detail.revision)
+        assertEquals(rule.copy(comment = "example.invalid"), detail.routing.rules.single())
+
+        gw.failRoutingReadBack = true
+        ctrl.saveProfileRouting("p1", RoutingConfigUi(defaultAction = "block"))
+        runCurrent()
+        val writeWithoutReadback = checkNotNull(ctrl.state.value.persistAckFor("routes:p1"))
+        assertTrue(writeWithoutReadback.ok)
+        assertEquals(null, writeWithoutReadback.routingReadBackRevision)
     }
 }

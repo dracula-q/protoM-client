@@ -73,6 +73,7 @@ internal fun RoutesListsPane(
     onDomainsSubmitted: (SplitDomainsDraft?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val reducedMotion = rememberReducedMotion()
     val persistedSplit = uiState.settings.splitTunnel
     val domains = domainsDraft ?: SplitDomainsDraft(
         mode = persistedSplit.mode,
@@ -185,6 +186,7 @@ internal fun RoutesListsPane(
             if (showNewSetEditor) {
                 item(key = "new-set-editor") {
                     NewSetEditorCard(
+                        modifier = if (reducedMotion) Modifier else Modifier.animateItem(),
                         newSetDraft = newSetDraft,
                         nameFocusRequester = newSetNameFocus,
                         callbacks = callbacks,
@@ -250,7 +252,7 @@ internal fun RoutesListsPane(
                             iconSize = 18.dp,
                         )
                     }
-                    if (searchExpanded || catalogSearch.isNotBlank()) {
+                    PmDisclosure(searchExpanded || catalogSearch.isNotBlank()) {
                         Spacer(modifier = Modifier.height(PmSpace.s2))
                         PmTextInput(
                             value = catalogSearch,
@@ -484,14 +486,14 @@ internal fun RoutesListsPane(
                             )
                         }
                         Spacer(modifier = Modifier.width(PmSpace.s2))
-                        PmIcon(
-                            resId = if (domainsExpanded) R.drawable.ic_pm_down else R.drawable.ic_pm_right,
+                        PmExpandChevron(
+                            expanded = domainsExpanded,
                             contentDescription = null,
                             tint = PmColor.AccentBase,
                             size = 18.dp,
                         )
                     }
-                    if (domainsExpanded) {
+                    PmDisclosure(domainsExpanded) {
                         Spacer(modifier = Modifier.height(PmSpace.s3))
                         PmHairlineDivider()
                         Spacer(modifier = Modifier.height(PmSpace.s3))
@@ -538,15 +540,16 @@ internal fun RoutesListsPane(
                             }
                         }
                         Spacer(modifier = Modifier.width(PmSpace.s2))
-                        PmIcon(
-                            resId = if (templatesExpanded) R.drawable.ic_pm_down else R.drawable.ic_pm_right,
+                        PmExpandChevron(
+                            expanded = templatesExpanded,
                             contentDescription = null,
                             tint = PmColor.AccentBase,
                             size = 18.dp,
                         )
                     }
 
-                    if (templatesExpanded && selectedProfile != null) {
+                    PmDisclosure(templatesExpanded && selectedProfile != null) {
+                        if (selectedProfile == null) return@PmDisclosure
                         Spacer(modifier = Modifier.height(PmSpace.s3))
                         PmHairlineDivider()
                         Spacer(modifier = Modifier.height(PmSpace.s3))
@@ -720,11 +723,12 @@ private fun NewSetEditorCard(
     callbacks: RoutesScreenCallbacks,
     onSaved: () -> Unit,
     onCancel: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val report = remember(newSetDraft.name, newSetDraft.lines) {
         RouteRuleEditorLogic.validateRuleSetLines("", newSetDraft.name.trim(), newSetDraft.lines)
     }
-    PmPanelCard(backgroundColor = PmColor.SurfaceS2, borderColor = PmColor.AccentEdge) {
+    PmPanelCard(modifier = modifier, backgroundColor = PmColor.SurfaceS2, borderColor = PmColor.AccentEdge) {
         Text(text = stringResource(R.string.ruleset_create_title), style = PmType.SectionSmall)
         Spacer(modifier = Modifier.height(PmSpace.s3))
         PmTextInput(
@@ -940,7 +944,7 @@ private fun RuleSetCard(
             }
         }
 
-        if (expanded) {
+        PmDisclosure(expanded) {
             Spacer(modifier = Modifier.height(PmSpace.s2))
             PmHairlineDivider(color = PmColor.LineSubtle)
             Spacer(modifier = Modifier.height(PmSpace.s2))

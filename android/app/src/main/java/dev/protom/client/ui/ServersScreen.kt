@@ -273,15 +273,15 @@ private fun ServerLibraryPane(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    PmIcon(
-                        resId = if (expanded) R.drawable.ic_pm_down else R.drawable.ic_pm_right,
+                    PmExpandChevron(
+                        expanded = expanded,
                         contentDescription = null,
                         tint = PmColor.AccentBase,
                         size = 18.dp,
                     )
                 }
 
-                if (expanded) {
+                PmDisclosure(expanded) {
                     Spacer(modifier = Modifier.height(PmSpace.s4))
                     PmHairlineDivider()
                     Spacer(modifier = Modifier.height(PmSpace.s3))

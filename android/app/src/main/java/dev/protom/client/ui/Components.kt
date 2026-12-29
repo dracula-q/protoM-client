@@ -6,15 +6,13 @@ import android.os.Looper
 import android.provider.Settings
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -31,6 +29,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.absolutePadding
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -66,15 +65,17 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -83,6 +84,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -92,6 +94,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -521,8 +524,8 @@ fun PmIconButton(
 
 /**
  * Primary Connect / Disconnect action button matching android-home.png:
- * 48dp height, 14dp radius, cream gradient #F1EBDD -> #EAE3D2, power icon + label,
- * and subtle sweep line while starting/stopping.
+ * Stable action surface with a signal that follows confirmed session transitions.
+ * Neither the glyph nor the label moves when starting, connected, or disconnecting.
  */
 @Composable
 fun PmConnectKey(
@@ -534,7 +537,6 @@ fun PmConnectKey(
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val enabled = state != SessionState.STOPPING
-    val isTransitioning = state == SessionState.STARTING || state == SessionState.STOPPING
 
     val label = when {
         !hasProfile -> stringResource(R.string.connect_import_profile)
@@ -556,57 +558,167 @@ fun PmConnectKey(
 
     val reducedMotion = rememberReducedMotion()
     val animationsActive = rememberUiAnimationsActive()
-    val pressOffset by animateDpAsState(
-        targetValue = if (pressed && enabled) 1.dp else 0.dp,
-        animationSpec = tween(durationMillis = if (reducedMotion) 0 else PmMotion.PressMs),
-        label = "connectKeyPressOffset",
+    val colors = LocalProtomColors.current
+    val colorMs = if (reducedMotion) 0 else 170
+    val fg by animateColorAsState(
+        if (enabled) colors.textOnAccent else colors.textSecondary, tween(colorMs), label = "connectInk",
     )
-
-    val sweepProgress = if (isTransitioning && !reducedMotion && animationsActive) {
-        val transition = rememberInfiniteTransition(label = "connectSweep")
-        val progress by transition.animateFloat(
-            initialValue = -0.30f,
-            targetValue = 1.0f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 1200, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart,
-            ),
-            label = "sweepX",
-        )
-        progress
-    } else {
-        0f
+    val edge by animateColorAsState(
+        if (enabled) colors.accentEdge else colors.lineDefault, tween(colorMs), label = "connectEdge",
+    )
+    val top by animateColorAsState(
+        when { !enabled -> colors.surfaceS2; pressed -> colors.accentPressed; else -> colors.accentHover },
+        tween(colorMs), label = "connectTop",
+    )
+    val bottom by animateColorAsState(
+        when { !enabled -> colors.surfaceS2; pressed -> colors.accentPressed; else -> colors.accentBase },
+        tween(colorMs), label = "connectBottom",
+    )
+    // Only confirmed session changes can launch a cue. No repeating timer keeps
+    // drawing the button while the backend is taking longer to start or stop.
+    val motionAllowed = hasProfile && !reducedMotion && animationsActive
+    val phase = remember { Animatable(1f) }
+    var previousState by remember { mutableStateOf(state) }
+    var signal by remember { mutableStateOf<ConnectKeySignal?>(null) }
+    LaunchedEffect(state, motionAllowed) {
+        val from = previousState
+        previousState = state
+        val next = if (!motionAllowed || from == state) null else when (state) {
+            SessionState.STARTING -> ConnectKeySignal.SEND
+            SessionState.RUNNING -> ConnectKeySignal.ACK
+            SessionState.STOPPING -> ConnectKeySignal.RETRACT
+            SessionState.IDLE -> when (from) {
+                SessionState.STARTING, SessionState.RUNNING -> ConnectKeySignal.RETRACT
+                SessionState.STOPPING -> signal // Continue only if the retract hasn't finished.
+                SessionState.IDLE, SessionState.FAILED -> null
+            }
+            SessionState.FAILED -> null
+        }
+        if (next != null) {
+            // A fast STOPPING -> IDLE confirms the disconnect without restarting its visual cue.
+            val carry = next == ConnectKeySignal.RETRACT &&
+                from == SessionState.STOPPING && signal == next
+            if (!carry) {
+                signal = null
+                phase.snapTo(0f)
+                signal = next
+            }
+            phase.animateTo(
+                1f,
+                tween((next.durationMs * (1f - phase.value)).roundToInt(), easing = LinearEasing),
+            )
+        }
+        signal = null
     }
 
     val shape = RoundedCornerShape(PmRadius.Button)
-    val fg = if (enabled) PmColor.TextOnAccent else PmColor.TextDisabled
-    val borderColor = if (enabled) PmColor.AccentEdge else PmColor.LineDefault
-    val primaryBrush = primaryButtonBrush()
-    val sweepColor = PmColor.TextOnAccent.copy(alpha = 0.45f)
-
     Box(
         modifier = modifier
-            .defaultMinSize(minWidth = 176.dp, minHeight = PmSize.ConnectKeyHeight)
+            // Stable footprint across all labels; the power icon stays anchored.
+            .width(236.dp)
+            .heightIn(min = PmSize.ConnectKeyHeight)
             .clip(shape)
-            .then(
-                when {
-                    !enabled -> Modifier.background(PmColor.SurfaceS2)
-                    pressed -> Modifier.background(PmColor.AccentPressed)
-                    else -> Modifier.background(primaryBrush)
-                }
-            )
-            .border(1.dp, borderColor, shape)
-            .drawWithContent {
-                drawContent()
-                if (isTransitioning) {
-                    val barH = 2.dp.toPx()
-                    val segW = size.width * 0.30f
-                    val startX = sweepProgress * size.width
-                    drawRect(
-                        color = sweepColor,
-                        topLeft = Offset(startX, size.height - barH),
-                        size = Size(segW, barH),
+            .background(Brush.verticalGradient(listOf(top, bottom)))
+            .border(1.dp, edge, shape)
+            .drawWithCache {
+                val middleY = size.height * 0.5f
+                val originX = (PmSpace.s5 + PmSize.IconSize * 0.5f).toPx()
+                val isRtl = layoutDirection == LayoutDirection.Rtl
+                val origin = Offset(if (isRtl) size.width - originX else originX, middleY)
+                val inset = 2.dp.toPx()
+                val radius = (PmRadius.Button.toPx() - inset)
+                    .coerceIn(0f, (size.minDimension * 0.5f - inset).coerceAtLeast(0f))
+                val segments = if (size.minDimension > 2f * inset) {
+                    val startX = if (isRtl) size.width - inset else inset
+                    val endX = if (isRtl) inset else size.width - inset
+                    listOf(
+                        connectSignalTrack(startX, endX, middleY, inset, radius),
+                        connectSignalTrack(startX, endX, middleY, size.height - inset, radius),
                     )
+                } else emptyList()
+                val scratch = Path()
+                val railStroke = Stroke(width = 1.dp.toPx(), cap = StrokeCap.Round)
+                val railHalo = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round)
+                val ringStroke = Stroke(width = 1.dp.toPx())
+                val ringMin = (PmSize.IconSize * 0.55f).toPx()
+                val ringRange = 9.dp.toPx()
+                val recessRadius = 14.dp.toPx()
+                val well = Brush.verticalGradient(
+                    listOf(Color.Black.copy(alpha = if (colors.isLight) 0.24f else 0.14f),
+                        Color.Black.copy(alpha = 0.04f)),
+                    startY = middleY - recessRadius,
+                    endY = middleY + recessRadius,
+                )
+                val lip = Brush.verticalGradient(
+                    listOf(Color.Black.copy(alpha = 0.11f), Color.White.copy(alpha = 0.25f)),
+                    startY = middleY - recessRadius,
+                    endY = middleY + recessRadius,
+                )
+                val bevelStart = minOf(18.dp.toPx(), size.width * 0.2f)
+                val bevelEnd = size.width - bevelStart
+                val highlight = Color.White.copy(alpha = if (!enabled) 0.18f else if (colors.isLight) 0.28f else 0.64f)
+                val bevel = Brush.horizontalGradient(
+                    0f to Color.Transparent, 0.24f to highlight,
+                    0.76f to highlight.copy(alpha = highlight.alpha * 0.55f), 1f to Color.Transparent,
+                    startX = bevelStart, endX = bevelEnd,
+                )
+                val dotInset = 10.dp.toPx()
+                val dotCenter = origin + Offset(if (isRtl) -dotInset else dotInset, dotInset)
+                onDrawWithContent {
+                    // Light along the top edge and a small recessed well; no layout changes.
+                    drawLine(bevel, Offset(bevelStart, inset), Offset(bevelEnd, inset), strokeWidth = 1.dp.toPx())
+                    drawCircle(well, recessRadius, origin)
+                    drawCircle(lip, recessRadius, origin, style = ringStroke)
+                    if (state == SessionState.RUNNING && hasProfile) {
+                        drawCircle(bottom, 3.7.dp.toPx(), dotCenter)
+                        drawCircle(fg.copy(alpha = 0.88f), 2.45.dp.toPx(), dotCenter)
+                    }
+                    val cue = if (motionAllowed) signal else null
+                    if (cue != null) {
+                        val t = phase.value
+                        val ink = fg
+                        val inward = cue == ConnectKeySignal.RETRACT
+
+                        // Two packets along the inside edge. This is directional feedback,
+                        // not a percentage or an indication that the session is connected.
+                        if (cue != ConnectKeySignal.ACK) {
+                            val fade = minOf(t * 7f, (1f - t) * 6f, 1f)
+                            val position = (if (inward) 1f - t else t) * 1.20f
+                            for (track in segments) {
+                                val start = (position - 0.20f).coerceIn(0f, 1f) * track.length
+                                val end = position.coerceIn(0f, 1f) * track.length
+                                scratch.reset()
+                                if (track.getSegment(start, end, scratch, true)) {
+                                    drawPath(scratch, ink.copy(alpha = 0.12f * fade), style = railHalo)
+                                    drawPath(scratch, ink.copy(alpha = 0.48f * fade), style = railStroke)
+                                }
+                            }
+                        }
+
+                        val ripple = when (cue) {
+                            ConnectKeySignal.SEND -> t / 0.56f
+                            ConnectKeySignal.ACK -> t
+                            ConnectKeySignal.RETRACT -> (t - 0.32f) / 0.68f
+                        }
+                        if (ripple > 0f && ripple < 1f) {
+                            val envelope = minOf(ripple * 6f, 1f - ripple)
+                            val travel = FastOutSlowInEasing.transform(ripple)
+                            drawCircle(
+                                color = ink.copy(alpha = 0.39f * envelope),
+                                radius = ringMin + ringRange * (if (inward) 1f - travel else travel),
+                                center = origin, style = ringStroke,
+                            )
+                        }
+                        val echo = (t - 0.22f) / 0.78f
+                        if (cue == ConnectKeySignal.ACK && echo > 0f && echo < 1f) {
+                            drawCircle(
+                                color = ink.copy(alpha = 0.23f * minOf(echo * 5f, 1f - echo)),
+                                radius = ringMin + ringRange * FastOutSlowInEasing.transform(echo),
+                                center = origin, style = ringStroke,
+                            )
+                        }
+                    }
+                    drawContent()
                 }
             }
             .semantics {
@@ -623,26 +735,51 @@ fun PmConnectKey(
             .padding(horizontal = PmSpace.s5, vertical = PmSpace.s3),
         contentAlignment = Alignment.Center,
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center,
-            modifier = Modifier.offset { IntOffset(0, pressOffset.roundToPx()) },
-        ) {
-            PmIcon(
-                resId = R.drawable.ic_pm_power,
-                contentDescription = null,
-                tint = fg,
-                size = PmSize.IconSize,
-            )
-            Spacer(modifier = Modifier.width(PmSpace.s3))
-            Text(
-                text = label,
-                style = PmType.ButtonPrimary.copy(color = fg),
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            PmIcon(R.drawable.ic_pm_power, contentDescription = null, tint = fg, size = PmSize.IconSize)
+            Spacer(Modifier.width(PmSpace.s3))
+            Crossfade(
+                targetState = label,
+                modifier = Modifier.weight(1f),
+                animationSpec = tween(if (reducedMotion) 0 else 150),
+                label = "connectLabel",
+            ) { visibleLabel ->
+                Text(
+                    text = visibleLabel, modifier = Modifier.fillMaxWidth(),
+                    style = PmType.ButtonPrimary.copy(color = fg),
+                    textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
+}
+
+private enum class ConnectKeySignal(val durationMs: Int) {
+    SEND(1050), ACK(570), RETRACT(650),
+}
+
+/** Rounded half of the button's contour, measured from the power glyph end. */
+private fun connectSignalTrack(
+    start: Float,
+    end: Float,
+    middleY: Float,
+    edgeY: Float,
+    radius: Float,
+): PathMeasure {
+    val dx = if (end > start) 1f else -1f
+    val dy = if (edgeY < middleY) 1f else -1f
+    val x = radius * dx
+    val y = radius * dy
+    val corner = 0.44771525f // Cubic control point, measured from the outer corner.
+    val track = Path().apply {
+        moveTo(start, middleY)
+        lineTo(start, edgeY + y)
+        cubicTo(start, edgeY + y * corner, start + x * corner, edgeY, start + x, edgeY)
+        lineTo(end - x, edgeY)
+        cubicTo(end - x * corner, edgeY, end, edgeY + y * corner, end, edgeY + y)
+        lineTo(end, middleY)
+    }
+    return PathMeasure().apply { setPath(track, false) }
 }
 
 /**
@@ -1467,7 +1604,10 @@ private fun readAnimatorDurationScale(context: android.content.Context): Float =
 
 /** True when the system animator scale is 0 (reduced motion). Observes live scale changes. */
 @Composable
-fun rememberReducedMotion(): Boolean {
+fun rememberReducedMotion(): Boolean = LocalPmReducedMotion.current ?: observeSystemReducedMotion()
+
+@Composable
+internal fun observeSystemReducedMotion(): Boolean {
     val context = LocalContext.current
     var reduced by remember(context) { mutableStateOf(readAnimatorDurationScale(context) == 0f) }
     DisposableEffect(context) {
@@ -1514,8 +1654,12 @@ fun PmAnimatedExpand(
     content: @Composable () -> Unit,
 ) {
     val reducedMotion = rememberReducedMotion()
-    val enterMs = if (reducedMotion) 0 else 150
-    val exitMs = if (reducedMotion) 0 else 120
+    if (reducedMotion) {
+        if (visible) content()
+        return
+    }
+    val enterMs = 240
+    val exitMs = 180
     AnimatedVisibility(
         visible = visible,
         enter = fadeIn(tween(enterMs, easing = FastOutSlowInEasing)) +
@@ -1531,6 +1675,12 @@ fun PmAnimatedExpand(
     ) {
         content()
     }
+}
+
+/** Disclosure bodies keep their original vertical layout during the clipped reveal. */
+@Composable
+internal fun PmDisclosure(visible: Boolean, content: @Composable ColumnScope.() -> Unit) {
+    PmAnimatedExpand(visible) { Column(Modifier.fillMaxWidth(), content = content) }
 }
 
 /** Chevron that rotates between the collapsed and expanded directions without swapping icons. */
@@ -2203,6 +2353,21 @@ internal object PmSparklineMath {
         return nice * base
     }
 
+    /** Samples occupy the rightmost slots; this fraction has no plotted history. */
+    fun leadingEmptyFraction(samples: Int, slots: Int): Float {
+        if (samples <= 0) return 1f
+        val slotCount = maxOf(slots, samples)
+        return if (slotCount <= 1) 1f else (slotCount - samples).toFloat() / (slotCount - 1)
+    }
+
+    /** Invert [points] so a tap on a displayed sample selects that sample even with sparse history. */
+    fun sampleIndexAt(x: Float, plotWidth: Float, samples: Int, slots: Int): Int? {
+        if (samples <= 0 || plotWidth <= 0f) return null
+        val slotCount = maxOf(slots, samples)
+        val slot = ((x / plotWidth).coerceIn(0f, 1f) * (slotCount - 1)).roundToInt()
+        return (slot - slotCount + samples).coerceIn(0, samples - 1)
+    }
+
     fun points(series: List<Double>, slots: Int, width: Float, topY: Float, bottomY: Float, scale: Double): List<Offset> {
         val n = series.size
         if (n == 0) return emptyList()
@@ -2234,6 +2399,7 @@ fun PmTrafficChart(
     modifier: Modifier = Modifier,
     chartHeight: Dp = 156.dp,
     onInspectIndex: ((Int?) -> Unit)? = null,
+    allowMainSwipeOnPassiveAreas: Boolean = false,
 ) {
     val primarySeries = remember(samples, showStreams, serverFilter) {
         samples.map { sample ->
@@ -2300,6 +2466,7 @@ fun PmTrafficChart(
         val compactHeight = chartHeight.coerceAtMost(112.dp)
         Box(
             modifier = modifier
+                .then(if (allowMainSwipeOnPassiveAreas) Modifier.mainSectionSwipeSpace("main_swipe_chart_empty") else Modifier)
                 .fillMaxWidth()
                 .heightIn(min = compactHeight)
                 .clip(emptyShape)
@@ -2339,7 +2506,8 @@ fun PmTrafficChart(
                 modifier = Modifier
                     .width(34.dp)
                     .fillMaxHeight()
-                    .padding(end = 6.dp),
+                    .padding(end = 6.dp)
+                    .then(if (allowMainSwipeOnPassiveAreas) Modifier.mainSectionSwipeSpace("main_swipe_chart_value_axis") else Modifier),
                 verticalArrangement = Arrangement.SpaceBetween,
                 horizontalAlignment = Alignment.End,
             ) {
@@ -2350,97 +2518,105 @@ fun PmTrafficChart(
 
             // Plot canvas.
             val chartColors = LocalProtomColors.current
-            Canvas(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .semantics { contentDescription = a11yLabel }
-                    .pointerInput(pUnits.size) {
-                        detectTapGestures { offset ->
-                            if (pUnits.isEmpty() || size.width <= 0) {
-                                inspectedIdx = null
-                                onInspectIndex?.invoke(null)
-                            } else {
-                                val frac = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
-                                val idx = (frac * (pUnits.size - 1)).roundToInt().coerceIn(0, pUnits.lastIndex)
-                                inspectedIdx = if (inspectedIdx == idx) null else idx
+            Box(Modifier.weight(1f).fillMaxHeight()) {
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .testTag("overview_traffic_chart_plot")
+                        .semantics { contentDescription = a11yLabel }
+                        .pointerInput(pUnits.size, slots) {
+                            detectTapGestures { offset ->
+                                val idx = PmSparklineMath.sampleIndexAt(offset.x, size.width - 3.dp.toPx(), pUnits.size, slots)
+                                inspectedIdx = if (idx == inspectedIdx) null else idx
                                 onInspectIndex?.invoke(inspectedIdx)
                             }
                         }
-                    }
-                    .pointerInput(pUnits.size) {
-                        detectHorizontalDragGestures(
-                            onDragEnd = {},
-                            onHorizontalDrag = { change, _ ->
-                                if (pUnits.isNotEmpty() && size.width > 0) {
-                                    val frac = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
-                                    val idx = (frac * (pUnits.size - 1)).roundToInt().coerceIn(0, pUnits.lastIndex)
-                                    inspectedIdx = idx
-                                    onInspectIndex?.invoke(idx)
-                                }
-                            },
+                        .pointerInput(pUnits.size, slots) {
+                            detectHorizontalDragGestures(
+                                onHorizontalDrag = { change, _ ->
+                                    PmSparklineMath.sampleIndexAt(change.position.x, size.width - 3.dp.toPx(), pUnits.size, slots)?.let { idx ->
+                                        inspectedIdx = idx
+                                        onInspectIndex?.invoke(idx)
+                                    }
+                                },
+                            )
+                        },
+                ) {
+                    val padV = 6.dp.toPx()
+                    val topY = padV
+                    val bottomY = size.height - padV
+                    val span = bottomY - topY
+                    val dash = PathEffect.dashPathEffect(floatArrayOf(2.dp.toPx(), 5.dp.toPx()), 0f)
+                    val gridStroke = 1.dp.toPx()
+
+                    for (i in 0..4) {
+                        val y = topY + span * (i / 4f)
+                        drawLine(
+                            color = chartColors.grid,
+                            start = Offset(0f, y),
+                            end = Offset(size.width, y),
+                            strokeWidth = gridStroke,
+                            pathEffect = dash,
                         )
-                    },
-            ) {
-                val padV = 6.dp.toPx()
-                val topY = padV
-                val bottomY = size.height - padV
-                val span = bottomY - topY
-                val dash = PathEffect.dashPathEffect(floatArrayOf(2.dp.toPx(), 5.dp.toPx()), 0f)
-                val gridStroke = 1.dp.toPx()
+                    }
 
-                for (i in 0..4) {
-                    val y = topY + span * (i / 4f)
-                    drawLine(
-                        color = chartColors.grid,
-                        start = Offset(0f, y),
-                        end = Offset(size.width, y),
-                        strokeWidth = gridStroke,
-                        pathEffect = dash,
-                    )
-                }
+                    if (pUnits.isEmpty()) return@Canvas
 
-                if (pUnits.isEmpty()) return@Canvas
+                    val lineW = 1.65.dp.toPx()
+                    val dotRadius = 3.dp.toPx()
+                    val pPts = PmSparklineMath.points(pUnits, slots, size.width - dotRadius, topY, bottomY, yMax)
+                    val sPts = PmSparklineMath.points(sUnits, slots, size.width - dotRadius, topY, bottomY, yMax)
 
-                val lineW = 1.65.dp.toPx()
-                val dotRadius = 3.dp.toPx()
-                val pPts = PmSparklineMath.points(pUnits, slots, size.width - dotRadius, topY, bottomY, yMax)
-                val sPts = PmSparklineMath.points(sUnits, slots, size.width - dotRadius, topY, bottomY, yMax)
-
-                fun drawSeries(pts: List<Offset>, color: Color) {
-                    if (pts.isEmpty()) return
-                    if (pts.size >= 2) {
-                        val path = Path().apply {
-                            moveTo(pts.first().x, pts.first().y)
-                            for (i in 1 until pts.size) lineTo(pts[i].x, pts[i].y)
+                    fun drawSeries(pts: List<Offset>, color: Color) {
+                        if (pts.isEmpty()) return
+                        if (pts.size >= 2) {
+                            val path = Path().apply {
+                                moveTo(pts.first().x, pts.first().y)
+                                for (i in 1 until pts.size) lineTo(pts[i].x, pts[i].y)
+                            }
+                            drawPath(
+                                path = path,
+                                color = color,
+                                style = Stroke(width = lineW, cap = StrokeCap.Round, join = StrokeJoin.Round),
+                            )
                         }
-                        drawPath(
-                            path = path,
-                            color = color,
-                            style = Stroke(width = lineW, cap = StrokeCap.Round, join = StrokeJoin.Round),
-                        )
+                        val last = pts.last()
+                        drawCircle(color = color, radius = dotRadius, center = last)
                     }
-                    val last = pts.last()
-                    drawCircle(color = color, radius = dotRadius, center = last)
+
+                    if (sPts.isNotEmpty()) {
+                        drawSeries(sPts, chartColors.txSeries)
+                    }
+                    drawSeries(pPts, chartColors.rxSeries)
+
+                    val idx = inspectedIdx
+                    if (idx != null && idx in pPts.indices) {
+                        val x = pPts[idx].x
+                        drawLine(
+                            color = chartColors.accentBase.copy(alpha = 0.5f),
+                            start = Offset(x, topY),
+                            end = Offset(x, bottomY),
+                            strokeWidth = 1.dp.toPx(),
+                        )
+                        drawCircle(color = chartColors.rxSeries, radius = 4.dp.toPx(), center = pPts[idx])
+                        if (idx in sPts.indices) {
+                            drawCircle(color = chartColors.txSeries, radius = 4.dp.toPx(), center = sPts[idx])
+                        }
+                    }
                 }
 
-                if (sPts.isNotEmpty()) {
-                    drawSeries(sPts, chartColors.txSeries)
-                }
-                drawSeries(pPts, chartColors.rxSeries)
-
-                val idx = inspectedIdx
-                if (idx != null && idx in pPts.indices) {
-                    val x = pPts[idx].x
-                    drawLine(
-                        color = chartColors.accentBase.copy(alpha = 0.5f),
-                        start = Offset(x, topY),
-                        end = Offset(x, bottomY),
-                        strokeWidth = 1.dp.toPx(),
-                    )
-                    drawCircle(color = chartColors.rxSeries, radius = 4.dp.toPx(), center = pPts[idx])
-                    if (idx in sPts.indices) {
-                        drawCircle(color = chartColors.txSeries, radius = 4.dp.toPx(), center = sPts[idx])
+                if (allowMainSwipeOnPassiveAreas) {
+                    val emptyFraction = PmSparklineMath.leadingEmptyFraction(pUnits.size, slots)
+                    if (emptyFraction >= 0.25f) {
+                        // This transparent sibling is left of the first plotted point, not over data.
+                        // Leave a margin so touching close to the oldest point still selects it.
+                        Spacer(
+                            Modifier.align(AbsoluteAlignment.TopLeft)
+                                .fillMaxWidth(emptyFraction)
+                                .fillMaxHeight()
+                                .absolutePadding(right = 16.dp)
+                                .mainSectionSwipeSpace("main_swipe_chart_history_gap"),
+                        )
                     }
                 }
             }
@@ -2450,7 +2626,8 @@ fun PmTrafficChart(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 34.dp),
+                .padding(start = 34.dp)
+                .then(if (allowMainSwipeOnPassiveAreas) Modifier.mainSectionSwipeSpace("main_swipe_chart_time_axis") else Modifier),
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             xLabels.forEachIndexed { i, text ->

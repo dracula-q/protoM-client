@@ -36,7 +36,7 @@ var (
 		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 		cmd.Stdin = nil
 		cmd.Stdout = nil
-		cmd.Stderr = nil
+		cmd.Stderr = &helperStderr{}
 		if err := cmd.Start(); err != nil {
 			return nil, err
 		}
@@ -47,7 +47,7 @@ var (
 		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 		cmd.Stdin = nil
 		cmd.Stdout = nil
-		cmd.Stderr = nil
+		cmd.Stderr = &helperStderr{}
 		if err := cmd.Start(); err != nil {
 			return nil, err
 		}
@@ -336,7 +336,13 @@ func waitPkexecHelperReady(ctx context.Context, cmd *exec.Cmd, ep string, requir
 		case err := <-done:
 			if err != nil {
 				// A live stale helper must not turn a denied or failed install into success.
-				return "", classifyPkexecExitError(err)
+				cause := classifyPkexecExitError(err)
+				if d, ok := cmd.Stderr.(*helperStderr); ok && !errors.Is(cause, ErrElevationCancelled) {
+					if reason := d.reason(); reason != "" {
+						return "", fmt.Errorf("%w: %s", cause, reason)
+					}
+				}
+				return "", cause
 			}
 			if requireExit {
 				return waitForHelperAfterPkexec(ctx, ep)

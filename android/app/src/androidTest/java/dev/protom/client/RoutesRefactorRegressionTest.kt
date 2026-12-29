@@ -7,6 +7,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.test.SemanticsMatcher
@@ -22,6 +23,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import dev.protom.client.state.AppSection
@@ -29,6 +31,7 @@ import dev.protom.client.state.ClientUiState
 import dev.protom.client.state.ProfileDetailUi
 import dev.protom.client.state.ProfileMetaUi
 import dev.protom.client.state.RouteDraftUi
+import dev.protom.client.state.RouteRuleUi
 import dev.protom.client.state.RoutingConfigUi
 import dev.protom.client.state.RuleSetUi
 import dev.protom.client.state.RulesTab
@@ -121,6 +124,54 @@ class RoutesRefactorRegressionTest {
             }
             }
         }
+    }
+
+    @Test
+    fun sameGripReordersUpThenDownAndWritesOnlyOnExplicitSave() {
+        val state = baseState()
+        val rules = listOf(
+            RouteRuleUi(id = "a", name = "Alpha", domainSuffixes = listOf("alpha.example")),
+            RouteRuleUi(id = "b", name = "Beta", domainSuffixes = listOf("beta.example")),
+        )
+        val saved = mutableListOf<RoutingConfigUi>()
+        setRoutes(
+            state.copy(
+                editingProfileDetail = state.editingProfileDetail!!.copy(
+                    routing = RoutingConfigUi(rules = rules, defaultAction = "proxy"),
+                ),
+            ),
+            callbacks(onSaveProfileRouting = { _, routing -> saved.add(routing) }),
+        )
+        val list = composeRule.onNodeWithTag("routes_rules_list", useUnmergedTree = true)
+        val a = composeRule.onNodeWithTag("routes_rule_grip_a", useUnmergedTree = true)
+        val b = composeRule.onNodeWithTag("routes_rule_grip_b", useUnmergedTree = true)
+        list.performScrollToNode(hasTestTag("routes_rule_grip_b"))
+        a.assertIsDisplayed()
+        b.assertIsDisplayed()
+
+        fun dragBOverA() {
+            val viewport = list.fetchSemanticsNode().boundsInRoot
+            val start = b.fetchSemanticsNode().boundsInRoot.center - viewport.topLeft
+            val aY = a.fetchSemanticsNode().boundsInRoot.center.y - viewport.top
+            val extra = with(composeRule.density) { 22.dp.toPx() }
+            val endY = (aY + if (aY > start.y) extra else -extra).coerceIn(1f, viewport.height - 1f)
+            list.performTouchInput {
+                down(start)
+                repeat(16) { step -> moveTo(Offset(start.x, start.y + (endY - start.y) * (step + 1) / 16f)) }
+                up()
+            }
+            composeRule.waitForIdle()
+        }
+
+        dragBOverA()
+        assertTrue(b.fetchSemanticsNode().boundsInRoot.center.y < a.fetchSemanticsNode().boundsInRoot.center.y)
+        dragBOverA()
+        assertTrue(a.fetchSemanticsNode().boundsInRoot.center.y < b.fetchSemanticsNode().boundsInRoot.center.y)
+        dragBOverA()
+        assertTrue(b.fetchSemanticsNode().boundsInRoot.center.y < a.fetchSemanticsNode().boundsInRoot.center.y)
+        composeRule.runOnIdle { assertTrue(saved.isEmpty()) }
+        composeRule.onNodeWithTag("routes_save_banner").performClick()
+        composeRule.runOnIdle { assertEquals(listOf("b", "a"), saved.single().rules.map { it.id }) }
     }
 
     @Test

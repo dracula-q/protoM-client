@@ -103,7 +103,7 @@ fun MoreScreen(
                     gutter = 0.dp,
                 )
             }
-            Column(modifier = Modifier.weight(0.65f)) {
+            Column(modifier = Modifier.weight(0.65f).pmPageEntrance(activeRight.ordinal, fadeOnly = true)) {
                 MoreSubPageContent(
                     page = activeRight,
                     uiState = uiState,
@@ -116,13 +116,15 @@ fun MoreScreen(
             }
         }
     } else {
+        // More opens and closes its page independently of the already-selected main tab.
+        val pane = modifier.pmPageEntrance(uiState.activeMorePage.ordinal, fadeOnly = true)
         if (uiState.activeMorePage == MorePage.MENU) {
             MoreMenuPane(
                 selectedPage = null,
                 onSelectPage = onSelectPage,
                 onSelectSection = onSelectSection,
                 gutter = gutter,
-                modifier = modifier,
+                modifier = pane,
             )
         } else {
             MoreSubPageContent(
@@ -133,7 +135,7 @@ fun MoreScreen(
                 showBack = true,
                 onBack = { onSelectPage(MorePage.MENU) },
                 gutter = gutter,
-                modifier = modifier,
+                modifier = pane,
             )
         }
     }
@@ -156,7 +158,8 @@ private fun MoreMenuPane(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(PmSize.TopBarHeight),
+                .height(PmSize.TopBarHeight)
+                .mainSectionSwipeSpace("main_swipe_more_heading"),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
@@ -207,6 +210,9 @@ private fun MoreMenuPane(
             onClick = { onSelectPage(MorePage.SETTINGS) },
         )
         PmHairlineDivider()
+        if (selectedPage == null) {
+            Spacer(Modifier.weight(1f).fillMaxWidth().mainSectionSwipeSpace("main_swipe_more_background"))
+        }
     }
 }
 
@@ -390,10 +396,10 @@ private fun FullSubscriptionsPage(
             horizontalArrangement = Arrangement.spacedBy(PmSpace.s2),
             verticalArrangement = Arrangement.spacedBy(PmSpace.s2),
         ) {
-            PmGhostButton(
-                label = stringResource(R.string.sub_add_button),
-                active = showAddForm,
-                tint = PmColor.AccentBase,
+            PmPrimaryButton(
+                label = stringResource(if (showAddForm) R.string.action_cancel else R.string.sub_add_button),
+                iconRes = if (showAddForm) R.drawable.ic_pm_close else R.drawable.ic_pm_add,
+                modifier = Modifier.testTag("subscriptions_add_toggle"),
                 onClick = {
                     showAddForm = !showAddForm
                     urlError = false
@@ -408,7 +414,7 @@ private fun FullSubscriptionsPage(
             }
         }
 
-        if (showAddForm) {
+        PmDisclosure(showAddForm) {
             PmPanelCard {
                 Text(text = stringResource(R.string.sub_add_section), style = PmType.Overline)
                 Spacer(modifier = Modifier.height(PmSpace.s3))
@@ -631,8 +637,8 @@ private fun SubscriptionCardItem(
                     }
                 }
                 Spacer(modifier = Modifier.width(PmSpace.s2))
-                PmIcon(
-                    resId = if (expanded) R.drawable.ic_pm_down else R.drawable.ic_pm_right,
+                PmExpandChevron(
+                    expanded = expanded,
                     contentDescription = null,
                     tint = PmColor.AccentBase,
                     size = 18.dp,
@@ -645,7 +651,7 @@ private fun SubscriptionCardItem(
                     style = PmType.Caption.copy(color = PmColor.LevelError),
                 )
             }
-            if (expanded) {
+            PmDisclosure(expanded) {
                 Spacer(modifier = Modifier.height(PmSpace.s3))
                 PmHairlineDivider()
                 Spacer(modifier = Modifier.height(PmSpace.s3))
@@ -918,14 +924,14 @@ private fun FullDiagnosticsPage(
                             style = PmType.CaptionSmall,
                         )
                     }
-                    PmIcon(
-                        resId = if (serversExpanded) R.drawable.ic_pm_down else R.drawable.ic_pm_right,
+                    PmExpandChevron(
+                        expanded = serversExpanded,
                         contentDescription = null,
                         tint = PmColor.AccentBase,
                         size = 18.dp,
                     )
                 }
-                if (serversExpanded) {
+                PmDisclosure(serversExpanded) {
                     Spacer(modifier = Modifier.height(PmSpace.s3))
                     PmHairlineDivider()
                     Spacer(modifier = Modifier.height(PmSpace.s2))
@@ -1039,14 +1045,14 @@ private fun FullDiagnosticsPage(
                         style = PmType.Body,
                         modifier = Modifier.weight(1f),
                     )
-                    PmIcon(
-                        resId = if (showReport) R.drawable.ic_pm_down else R.drawable.ic_pm_right,
+                    PmExpandChevron(
+                        expanded = showReport,
                         contentDescription = null,
                         tint = PmColor.AccentBase,
                         size = 18.dp,
                     )
                 }
-                if (showReport) {
+                PmDisclosure(showReport) {
                     Spacer(modifier = Modifier.height(PmSpace.s3))
                     if (reportText.isNotEmpty()) {
                         val wellShape = RoundedCornerShape(PmRadius.Md)
@@ -1157,14 +1163,14 @@ private fun FullDiagnosticsPage(
                     style = PmType.Body,
                     modifier = Modifier.weight(1f),
                 )
-                PmIcon(
-                    resId = if (showExport) R.drawable.ic_pm_down else R.drawable.ic_pm_right,
+                PmExpandChevron(
+                    expanded = showExport,
                     contentDescription = null,
                     tint = PmColor.AccentBase,
                     size = 18.dp,
                 )
             }
-            if (showExport) {
+            PmDisclosure(showExport) {
                 Spacer(modifier = Modifier.height(PmSpace.s2))
                 FlowRow(
                     modifier = Modifier.fillMaxWidth(),

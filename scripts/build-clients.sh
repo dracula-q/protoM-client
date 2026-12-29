@@ -40,6 +40,7 @@ LSTAGE="$WORK/protom-desktop-linux-amd64"
 mkdir -p "$LSTAGE/share/applications" "$LSTAGE/share/icons/hicolor/scalable/apps"
 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w -buildid= $APP_VERSION_LD" \
   -o "$LSTAGE/protom-desktop" ./cmd/protom-desktop
+LINUX_HELPER_SHA256=$(sha256sum -- "$LSTAGE/protom-desktop" | cut -d" " -f1)
 
 GUI_LINUX_TAGS=""
 if [ ! -f /usr/include/vulkan/vulkan.h ]; then
@@ -47,7 +48,7 @@ if [ ! -f /usr/include/vulkan/vulkan.h ]; then
 fi
 # shellcheck disable=SC2086
 CGO_ENABLED=1 GOOS=linux GOARCH=amd64 go build $GUI_LINUX_TAGS -trimpath \
-  -ldflags="-s -w -buildid= $APP_VERSION_LD -X gioui.org/app.ID=dev.protom.client" \
+  -ldflags="-s -w -buildid= $APP_VERSION_LD -X gioui.org/app.ID=dev.protom.client -X github.com/dracula-q/protoM-client/internal/desktopshared.bundledHelperSHA256=$LINUX_HELPER_SHA256" \
   -o "$LSTAGE/protom-gui" ./cmd/protom-gui
 
 # Linux launcher identity: AppID = StartupWMClass = desktop file basename;

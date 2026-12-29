@@ -36,6 +36,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -165,6 +166,7 @@ fun ProfilesScreen(
 
     Column(
         modifier = modifier
+            .pmPageEntrance(if (!isWide && (screenState.phoneEditing || screenState.creatingNew)) 1 else 0)
             .fillMaxSize()
             .background(PmColor.BgBase)
             .imePadding(),
@@ -954,6 +956,9 @@ private fun ProfileServerOrderRow(
                 if (canMoveUp) {
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.action_move_up), style = PmType.BodySmall) },
+                        leadingIcon = {
+                            PmIcon(R.drawable.ic_pm_down, null, PmColor.TextSecondary, 18.dp, Modifier.rotate(180f))
+                        },
                         onClick = {
                             menuExpanded = false
                             onMoveUp()
@@ -963,6 +968,9 @@ private fun ProfileServerOrderRow(
                 if (canMoveDown) {
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.action_move_down), style = PmType.BodySmall) },
+                        leadingIcon = {
+                            PmIcon(R.drawable.ic_pm_down, null, PmColor.TextSecondary, 18.dp)
+                        },
                         onClick = {
                             menuExpanded = false
                             onMoveDown()
@@ -970,13 +978,24 @@ private fun ProfileServerOrderRow(
                     )
                 }
                 if (canRemove) {
+                    if (canMoveUp || canMoveDown) {
+                        PmHairlineDivider(
+                            modifier = Modifier.padding(horizontal = PmSpace.s4, vertical = PmSpace.s1),
+                            color = PmColor.LineSubtle,
+                        )
+                    }
                     DropdownMenuItem(
                         text = {
                             Text(
-                                stringResource(R.string.action_remove),
-                                style = PmType.BodySmall.copy(color = PmColor.LevelError),
+                                text = stringResource(R.string.action_remove),
+                                style = PmType.BodySmall.copy(color = PmColor.StatusDanger),
                             )
                         },
+                        leadingIcon = {
+                            // Detach from this profile, not delete from the server library.
+                            PmIcon(R.drawable.ic_pm_close, null, PmColor.StatusDanger, 18.dp)
+                        },
+                        modifier = Modifier.defaultMinSize(minHeight = PmSize.TouchTargetMin),
                         onClick = {
                             menuExpanded = false
                             onRemove()

@@ -179,7 +179,7 @@ func TestElevateTunHelperWithPkexec_CancelledAndReady(t *testing.T) {
 	})
 
 	t.Run("becomes_ready_with_AllowedUID_socket", func(t *testing.T) {
-		sockDir := t.TempDir()
+		sockDir := shortHelperTestDir(t)
 		sockPath := filepath.Join(sockDir, "helper.sock")
 		helperCandidateProvider = func() []string { return []string{sockPath} }
 

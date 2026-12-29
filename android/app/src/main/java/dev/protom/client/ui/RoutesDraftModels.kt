@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import dev.protom.client.state.PersistAck
 import dev.protom.client.state.ProfileRuleSetLinkUi
 import dev.protom.client.state.RouteDraftUi
 import dev.protom.client.state.RouteRuleUi
@@ -20,6 +21,33 @@ data class RouteRulesDraft(
     val rules: List<RouteRuleUi> = emptyList(),
     val defaultAction: String = "proxy",
 )
+
+/** One in-flight write per profile. Edits made while it is saving stay in a separate draft. */
+internal data class RouteRulesSubmission(val draft: RouteRulesDraft, val previousAckSeq: Long) {
+    internal data class Resolution(val clearDraft: Boolean)
+
+    internal fun resolve(
+        profileId: String,
+        current: RouteRulesDraft?,
+        persisted: RouteRulesDraft,
+        persistedRevision: Long?,
+        ack: PersistAck?,
+    ): Resolution? {
+        if (ack == null || ack.channel != SaveCommitLogic.routesChannel(profileId) || ack.seq <= previousAckSeq) {
+            return null
+        }
+        val readBackRevision = ack.routingReadBackRevision
+        // When returning to the editor, its last fetched profile may still be older than the ACK.
+        if (ack.ok && readBackRevision != null && (persistedRevision == null || persistedRevision < readBackRevision)) {
+            return null
+        }
+        // The store may return a canonicalized draft, not exactly the raw values sent by the editor.
+        // If a *later* edit has superseded that confirmed revision, do not treat it as our own.
+        val acknowledgedSnapshot = readBackRevision != null && persistedRevision == readBackRevision
+        val confirmed = ack.ok && (acknowledgedSnapshot || persisted == draft)
+        return Resolution(clearDraft = (confirmed && current == draft) || current == persisted)
+    }
+}
 
 /** Unsaved split-tunnel domain/network draft, shared across route tabs. */
 data class SplitDomainsDraft(
@@ -118,8 +146,7 @@ class RoutesScreenState {
     val rulesDrafts = mutableStateMapOf<String, RouteRulesDraft>()
     var domainsDraft by mutableStateOf<SplitDomainsDraft?>(null)
     var appsDraft by mutableStateOf<SplitAppsDraft?>(null)
-    val rulesSubmitted = mutableStateMapOf<String, RouteRulesDraft>()
-    val rulesSubmittedAckSeq = mutableStateMapOf<String, Long>()
+    internal val rulesSubmitted = mutableStateMapOf<String, RouteRulesSubmission>()
     var domainsSubmitted by mutableStateOf<SplitDomainsDraft?>(null)
     var domainsSubmittedAckSeq by mutableLongStateOf(0L)
     var appsSubmitted by mutableStateOf<SplitAppsDraft?>(null)
@@ -141,14 +168,14 @@ object RoutesScreenLogic {
     }
 
     /**
-     * Clean saved state is shown only by the inactive commit button.
-     * The banner keeps the unsaved-changes caption.
+     * The save footer only uses the unsaved-changes caption for a dirty draft.
+     * The app-level notification is the only success feedback.
      */
     fun showsUnsavedBannerCaption(hasUnsaved: Boolean): Boolean = hasUnsaved
 
     /**
      * The profile badge still reports unsaved, active, and pending-apply states.
-     * A clean saved badge would repeat the Saved button.
+     * Nothing needs to be shown inside the editor for an already-saved profile.
      */
     fun showsProfileStatusBadge(badge: StatusBadge): Boolean = badge != StatusBadge.SAVED
 

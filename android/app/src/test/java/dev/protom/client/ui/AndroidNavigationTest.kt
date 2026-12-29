@@ -3,6 +3,7 @@ package dev.protom.client.ui
 import dev.protom.client.state.AppSection
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.w3c.dom.Element
@@ -30,6 +31,18 @@ class AndroidNavigationTest {
         assertTrue(AndroidNavigation.isNestedUnderMore(AppSection.SERVERS))
         assertTrue(AndroidNavigation.isNestedUnderMore(AppSection.MORE))
         assertFalse(AndroidNavigation.isNestedUnderMore(AppSection.RULES))
+    }
+
+    @Test
+    fun blankSwipeMovesOneMainSectionAndMirrorsInRtl() {
+        assertEquals(AppSection.RULES, AndroidNavigation.swipeDestination(AppSection.OVERVIEW, HorizontalSwipe.Left, rtl = false))
+        assertEquals(AppSection.MORE, AndroidNavigation.swipeDestination(AppSection.RULES, HorizontalSwipe.Left, rtl = false))
+        assertEquals(AppSection.OVERVIEW, AndroidNavigation.swipeDestination(AppSection.RULES, HorizontalSwipe.Right, rtl = false))
+        assertEquals(AppSection.RULES, AndroidNavigation.swipeDestination(AppSection.OVERVIEW, HorizontalSwipe.Right, rtl = true))
+        assertEquals(AppSection.OVERVIEW, AndroidNavigation.swipeDestination(AppSection.RULES, HorizontalSwipe.Left, rtl = true))
+        assertNull(AndroidNavigation.swipeDestination(AppSection.OVERVIEW, HorizontalSwipe.Right, rtl = false))
+        assertNull(AndroidNavigation.swipeDestination(AppSection.MORE, HorizontalSwipe.Left, rtl = false))
+        assertNull(AndroidNavigation.swipeDestination(AppSection.PROFILES, HorizontalSwipe.Right, rtl = false))
     }
 
     @Test

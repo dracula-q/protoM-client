@@ -699,7 +699,7 @@ private fun AppsControls(
             text = caption,
             style = PmType.BodySmall.copy(color = PmColor.TextSecondary),
         )
-        if (showDetails) {
+        PmDisclosure(showDetails) {
             Text(
                 text = detailsNote,
                 style = PmType.CaptionSmall,

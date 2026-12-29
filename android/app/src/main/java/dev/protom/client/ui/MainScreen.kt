@@ -1,5 +1,32 @@
 package dev.protom.client.ui
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.VectorConverter
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
+import kotlin.math.roundToInt
 import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
@@ -35,6 +62,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -63,6 +92,15 @@ private val APP_NAV_TABS = listOf(
     NavTabSpec(AppSection.RULES, R.drawable.ic_pm_routes, R.string.nav_rules),
     NavTabSpec(AppSection.MORE, R.drawable.ic_pm_more, R.string.nav_more),
 )
+
+private val LocalMainSectionSwipe = staticCompositionLocalOf<((HorizontalSwipe) -> Unit)?> { null }
+
+/** Explicit opt-in for a blank spacer only, not for pages, cards or interactive content. */
+@Composable
+internal fun Modifier.mainSectionSwipeSpace(tag: String): Modifier {
+    val swipe = LocalMainSectionSwipe.current ?: return this
+    return testTag(tag).blankPaneSwipe(onSwipe = swipe)
+}
 
 /**
  * Responsive root shell for protoM Android:
@@ -164,6 +202,21 @@ fun ProtomAppShell(
                 }
             }
         } else {
+            val section = uiState.activeSection
+            val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+            val chooseSection by rememberUpdatedState(onSelectSection)
+            val swipe: (HorizontalSwipe) -> Unit = remember(section, rtl) {
+                { direction ->
+                    AndroidNavigation.swipeDestination(section, direction, rtl)?.let { chooseSection(it) }
+                }
+            }
+            val showBottomTabs = uiState.fullscreenMonitorTab == null && !imeVisible
+            val blankSwipe = swipe.takeIf { showBottomTabs && uiState.pendingSwitchProfileId == null }
+            var scrubbing by remember { mutableStateOf(false) }
+            var requestedByScrub by remember { mutableStateOf<AppSection?>(null) }
+            LaunchedEffect(section) {
+                if (requestedByScrub == section) requestedByScrub = null
+            }
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -171,22 +224,25 @@ fun ProtomAppShell(
                     .displayCutoutPadding(),
             ) {
                 Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                    ActiveSectionContent(
-                        uiState = uiState,
-                        overviewCallbacks = overviewCallbacks,
-                        profilesCallbacks = profilesCallbacks,
-                        serversCallbacks = serversCallbacks,
-                        routesCallbacks = routesCallbacks,
-                        settingsActions = settingsActions,
-                        diagnosticsActions = diagnosticsActions,
-                        onSelectSection = onSelectSection,
-                        onSelectMorePage = onSelectMorePage,
-                        isMediumWidth = false,
-                        isExpandedWidth = false,
-                        gutter = gutter,
-                        profilesScreenState = profilesScreenState,
-                        routesScreenState = routesScreenState,
-                    )
+                    CompositionLocalProvider(LocalMainSectionSwipe provides blankSwipe) {
+                        ActiveSectionContent(
+                            uiState = uiState,
+                            overviewCallbacks = overviewCallbacks,
+                            profilesCallbacks = profilesCallbacks,
+                            serversCallbacks = serversCallbacks,
+                            routesCallbacks = routesCallbacks,
+                            settingsActions = settingsActions,
+                            diagnosticsActions = diagnosticsActions,
+                            onSelectSection = onSelectSection,
+                            onSelectMorePage = onSelectMorePage,
+                            isMediumWidth = false,
+                            isExpandedWidth = false,
+                            gutter = gutter,
+                            profilesScreenState = profilesScreenState,
+                            routesScreenState = routesScreenState,
+                            scrubbing = scrubbing || requestedByScrub == section,
+                        )
+                    }
                     if (!uiState.toastMessage.isNullOrEmpty()) {
                         PmToast(
                             message = uiState.toastMessage,
@@ -198,10 +254,18 @@ fun ProtomAppShell(
                 }
 
                 // Let forms and app/domain search use the full height above the keyboard.
-                if (uiState.fullscreenMonitorTab == null && !imeVisible) {
+                if (showBottomTabs) {
                     PmBottomNavigationBar(
                         activeSection = uiState.activeSection,
-                        onSelectSection = onSelectSection,
+                        onSelectSection = { next ->
+                            requestedByScrub = null
+                            onSelectSection(next)
+                        },
+                        onScrubSection = { next ->
+                            requestedByScrub = next
+                            onSelectSection(next)
+                        },
+                        onScrubbingChanged = { scrubbing = it },
                     )
                 }
             }
@@ -235,45 +299,161 @@ private fun ActiveSectionContent(
     gutter: androidx.compose.ui.unit.Dp,
     profilesScreenState: ProfilesScreenState,
     routesScreenState: RoutesScreenState,
+    scrubbing: Boolean = false,
 ) {
     val backToMore = { onSelectSection(AppSection.MORE) }
-    when (uiState.activeSection) {
-        AppSection.OVERVIEW -> OverviewScreen(
-            uiState = uiState,
-            callbacks = overviewCallbacks,
-            isMediumWidth = isMediumWidth,
-            isExpandedWidth = isExpandedWidth,
-            gutter = gutter,
-        )
-        AppSection.PROFILES -> ProfilesScreen(
-            uiState = uiState,
-            callbacks = profilesCallbacks,
-            isWide = isMediumWidth || isExpandedWidth,
-            gutter = gutter,
-            state = profilesScreenState,
-            onBack = backToMore,
-        )
-        AppSection.SERVERS -> ServersScreen(
-            uiState = uiState,
-            callbacks = serversCallbacks,
-            gutter = gutter,
-            onBack = backToMore,
-        )
-        AppSection.RULES -> RoutesScreen(
-            uiState = uiState,
-            callbacks = routesCallbacks,
-            gutter = gutter,
-            state = routesScreenState,
-        )
-        AppSection.MORE -> MoreScreen(
-            uiState = uiState,
-            settingsActions = settingsActions,
-            diagnosticsActions = diagnosticsActions,
-            onSelectPage = onSelectMorePage,
-            onSelectSection = onSelectSection,
-            isWide = isMediumWidth || isExpandedWidth,
-            gutter = gutter,
-        )
+    PmPrimaryScene(uiState, scrubbing) { scene ->
+        when (scene.activeSection) {
+            AppSection.OVERVIEW -> OverviewScreen(
+                uiState = scene,
+                callbacks = overviewCallbacks,
+                isMediumWidth = isMediumWidth,
+                isExpandedWidth = isExpandedWidth,
+                gutter = gutter,
+            )
+            AppSection.PROFILES -> ProfilesScreen(
+                uiState = scene,
+                callbacks = profilesCallbacks,
+                isWide = isMediumWidth || isExpandedWidth,
+                gutter = gutter,
+                state = profilesScreenState,
+                onBack = backToMore,
+            )
+            AppSection.SERVERS -> ServersScreen(
+                uiState = scene,
+                callbacks = serversCallbacks,
+                gutter = gutter,
+                onBack = backToMore,
+            )
+            AppSection.RULES -> RoutesScreen(
+                uiState = scene,
+                callbacks = routesCallbacks,
+                gutter = gutter,
+                state = routesScreenState,
+            )
+            AppSection.MORE -> MoreScreen(
+                uiState = scene,
+                settingsActions = settingsActions,
+                diagnosticsActions = diagnosticsActions,
+                onSelectPage = onSelectMorePage,
+                onSelectSection = onSelectSection,
+                isWide = isMediumWidth || isExpandedWidth,
+                gutter = gutter,
+            )
+        }
+    }
+}
+
+/**
+ * Fade the currently visible pane over a few frames, swap at zero opacity, then reveal
+ * the destination. A rapid reversal can cancel either leg; only one pane is composed.
+ */
+@Composable
+internal fun PmPrimaryScene(
+    uiState: ClientUiState,
+    scrubbing: Boolean,
+    content: @Composable (ClientUiState) -> Unit,
+) {
+    val destination = uiState.activeSection
+    val reduced = rememberReducedMotion()
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val resting = Offset(0f, 1f) // x displacement (dp), y opacity
+    val pose = remember { Animatable(resting, Offset.VectorConverter) }
+    var shown by remember { mutableStateOf(destination) }
+    var settling by remember { mutableStateOf(false) }
+    // This transition belongs to the destination, not to the current finger-up/down
+    // state, so releasing does not truncate the last page transition.
+    val useScrubBridge = remember(destination) { scrubbing || settling } && !reduced
+    val frame = remember { LastPrimaryScene(uiState) }
+    val pane = if (useScrubBridge && shown != destination) frame.model else uiState
+    SideEffect { frame.model = pane }
+
+    LaunchedEffect(destination, reduced, rtl) {
+        if (!useScrubBridge) {
+            shown = destination
+            pose.snapTo(resting)
+            settling = false
+            return@LaunchedEffect
+        }
+
+        settling = true
+        if (shown != destination) {
+            val side = primarySectionRank(destination).compareTo(primarySectionRank(shown)) *
+                if (rtl) -1 else 1
+            if (pose.value.y > 0f) {
+                val exitMs = (64f * pose.value.y).roundToInt().coerceAtLeast(1)
+                pose.animateTo(Offset(-7f * side, 0f), tween(exitMs, easing = FastOutLinearInEasing))
+            }
+            shown = destination
+            pose.snapTo(Offset(10f * side, 0f))
+        }
+        pose.animateTo(resting, tween(178, easing = LinearOutSlowInEasing))
+        settling = false
+    }
+
+    var previousDestination by remember { mutableStateOf(destination) }
+    val drillingWithinMore = remember(destination) {
+        AndroidNavigation.isNestedUnderMore(previousDestination) && AndroidNavigation.isNestedUnderMore(destination)
+    }
+    SideEffect { previousDestination = destination }
+    val normalEntrance = Modifier.pmPageEntrance(
+        primarySectionRank(destination), fadeOnly = drillingWithinMore, enabled = !useScrubBridge,
+    )
+    val entrance = if (useScrubBridge) Modifier.graphicsLayer {
+        val framePose = pose.value
+        alpha = framePose.y.coerceIn(0f, 1f)
+        translationX = framePose.x.dp.toPx()
+    } else normalEntrance
+    Box(Modifier.fillMaxSize().clipToBounds().then(entrance)) { content(pane) }
+}
+
+private class LastPrimaryScene(var model: ClientUiState)
+
+private fun primarySectionRank(section: AppSection): Int {
+    val tab = AndroidNavigation.selectedTab(section)
+    return APP_NAV_TABS.indexOfFirst { it.section == tab } * 3 + when (section) {
+        AppSection.PROFILES -> 1
+        AppSection.SERVERS -> 2
+        else -> 0
+    }
+}
+
+@Composable
+internal fun Modifier.pmPageEntrance(
+    rank: Int,
+    travel: Dp = 18.dp,
+    duringScrub: Boolean = false,
+    fadeOnly: Boolean = false,
+    enabled: Boolean = true,
+): Modifier {
+    val reduced = rememberReducedMotion()
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    var previous by remember { mutableStateOf(rank) }
+    val fromSide = remember(rank, rtl) { rank.compareTo(previous) * if (rtl) -1 else 1 }
+    // A held finger can cross several tabs without waiting for a full transition.
+    // Lifting the finger does not retime the transition already on screen.
+    val quick = remember(rank) { duringScrub }
+    SideEffect { previous = rank }
+    val reveal = remember(rank, reduced, rtl, enabled) { Animatable(if (fromSide == 0 || reduced || !enabled) 1f else 0f) }
+    LaunchedEffect(reveal) {
+        if (reveal.value < 1f) {
+            val duration = when {
+                fadeOnly -> 165
+                quick -> 125
+                else -> 240
+            }
+            reveal.animateTo(1f, tween(duration, easing = FastOutSlowInEasing))
+        }
+    }
+    return graphicsLayer {
+        val remaining = 1f - reveal.value
+        val fade = when {
+            fadeOnly -> 0.24f
+            quick -> 0.10f
+            else -> 0.32f
+        }
+        alpha = 1f - fade * remaining
+        translationX = if (fadeOnly) 0f else travel.toPx() * (if (quick) 0.35f else 1f) * fromSide * remaining
     }
 }
 
@@ -284,65 +464,112 @@ private fun ActiveSectionContent(
  * The middle tab gets extra width and two lines so "Правила маршрутизации" is never truncated.
  */
 @Composable
-private fun PmBottomNavigationBar(
+internal fun PmBottomNavigationBar(
     activeSection: AppSection,
+    onScrubbingChanged: (Boolean) -> Unit = {},
+    onScrubSection: ((AppSection) -> Unit)? = null,
     onSelectSection: (AppSection) -> Unit,
 ) {
-    val selectedTab = AndroidNavigation.selectedTab(activeSection)
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(PmColor.SurfaceS1)
-            .navigationBarsPadding(),
-    ) {
+    val selectedIndex = APP_NAV_TABS.indexOfFirst { it.section == AndroidNavigation.selectedTab(activeSection) }
+    val currentIndex by rememberUpdatedState(selectedIndex)
+    val choose by rememberUpdatedState(onSelectSection)
+    val chooseFromDrag by rememberUpdatedState(onScrubSection ?: onSelectSection)
+    val reportScrubbing by rememberUpdatedState(onScrubbingChanged)
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val reduced = rememberReducedMotion()
+    val thumb = remember { Animatable(BottomTabTrack.center(selectedIndex)) }
+    var tracking by remember { mutableStateOf(false) }
+    var fingerPosition by remember { mutableFloatStateOf(BottomTabTrack.center(selectedIndex)) }
+    var releaseFrom by remember { mutableStateOf<Float?>(null) }
+    DisposableEffect(Unit) { onDispose { reportScrubbing(false) } }
+    LaunchedEffect(selectedIndex, tracking, reduced) {
+        if (tracking) return@LaunchedEffect
+        // Preserve the actual last finger coordinate until the spring has that value.
+        releaseFrom?.let {
+            thumb.snapTo(it)
+            releaseFrom = null
+        }
+        val destination = BottomTabTrack.center(selectedIndex)
+        if (reduced) thumb.snapTo(destination) else thumb.animateTo(
+            destination, spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
+        )
+    }
+    Column(Modifier.fillMaxWidth().background(PmColor.SurfaceS1).navigationBarsPadding()) {
         PmHairlineDivider(color = PmColor.LineDefault)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = PmSize.BottomBarHeight)
-                .padding(horizontal = 6.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        BoxWithConstraints(
+            modifier = Modifier.fillMaxWidth()
+                .padding(horizontal = 6.dp, vertical = 6.dp)
+                .heightIn(min = PmSize.BottomBarHeight - 12.dp)
+                .selectableGroup()
+                .testTag("nav_tab_track")
+                .pointerInput(rtl) {
+                    var last = currentIndex
+                    fun track(x: Float) {
+                        val fraction = BottomTabTrack.fractionAt(x, size.width, rtl)
+                        fingerPosition = BottomTabTrack.thumbAt(fraction)
+                        val margin = (8.dp.toPx() / size.width.coerceAtLeast(1)).coerceAtMost(0.035f)
+                        val next = BottomTabTrack.scrubTabAt(fraction, last, margin)
+                        if (next != last) {
+                            last = next
+                            chooseFromDrag(APP_NAV_TABS[next].section)
+                        }
+                    }
+                    fun finish() {
+                        if (tracking) releaseFrom = fingerPosition
+                        tracking = false
+                        reportScrubbing(false)
+                    }
+                    detectHorizontalDragGestures(
+                        onDragStart = {
+                            last = currentIndex
+                            releaseFrom = null
+                            tracking = true
+                            reportScrubbing(true)
+                            track(it.x)
+                        },
+                        onDragEnd = { finish() },
+                        onDragCancel = { finish() },
+                        onHorizontalDrag = { change, _ -> change.consume(); track(change.position.x) },
+                    )
+                },
         ) {
-            APP_NAV_TABS.forEach { tab ->
-                val isSelected = tab.section == selectedTab
-                val tint = if (isSelected) PmColor.AccentBase else PmColor.TextSecondary
-                Column(
-                    modifier = Modifier
-                        .weight(if (tab.section == AppSection.RULES) 1.5f else 1f)
-                        .defaultMinSize(minHeight = PmSize.TouchTargetMin)
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            role = Role.Tab,
-                            onClick = { onSelectSection(tab.section) },
-                        )
-                        .semantics { selected = isSelected }
-                        .testTag("nav_tab_${tab.section.name.lowercase()}"),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(width = 60.dp, height = 34.dp)
-                            .clip(RoundedCornerShape(PmRadius.Md))
-                            .background(if (isSelected) PmColor.SurfaceS4 else PmColor.SurfaceS1),
-                        contentAlignment = Alignment.Center,
+            val width = maxWidth
+            val thumbWidth = minOf(60.dp, width * BottomTabTrack.span(0))
+            Box(
+                Modifier.size(thumbWidth, 34.dp)
+                    .graphicsLayer {
+                        val position = if (tracking) fingerPosition else releaseFrom ?: thumb.value
+                        val dx = width.toPx() * position - thumbWidth.toPx() * 0.5f
+                        translationX = if (rtl) -dx else dx
+                    }
+                    .background(PmColor.SurfaceS4, RoundedCornerShape(PmRadius.Md)),
+            )
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+                APP_NAV_TABS.forEachIndexed { index, tab ->
+                    val isSelected = index == selectedIndex
+                    val tint by animateColorAsState(
+                        if (isSelected) PmColor.AccentBase else PmColor.TextSecondary,
+                        tween(if (reduced) 0 else 140), label = "bottomTabInk",
+                    )
+                    Column(
+                        modifier = Modifier.weight(BottomTabTrack.weight(index))
+                            .defaultMinSize(minHeight = PmSize.TouchTargetMin)
+                            .selectable(
+                                selected = isSelected, interactionSource = remember { MutableInteractionSource() },
+                                indication = null, role = Role.Tab, onClick = { choose(tab.section) },
+                            )
+                            .testTag("nav_tab_${tab.section.name.lowercase()}"),
+                        horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        PmIcon(
-                            resId = tab.iconRes,
-                            contentDescription = null,
-                            tint = tint,
-                            size = PmSize.NavIconSize,
+                        Box(Modifier.size(60.dp, 34.dp), contentAlignment = Alignment.Center) {
+                            PmIcon(tab.iconRes, contentDescription = null, tint = tint, size = PmSize.NavIconSize)
+                        }
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            text = stringResource(tab.labelRes), style = PmType.NavLabel.copy(color = tint),
+                            textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    Spacer(modifier = Modifier.height(3.dp))
-                    Text(
-                        text = stringResource(tab.labelRes),
-                        style = PmType.NavLabel.copy(color = tint),
-                        textAlign = TextAlign.Center,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
                 }
             }
         }

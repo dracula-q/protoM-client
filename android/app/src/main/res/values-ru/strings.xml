@@ -424,6 +424,7 @@
     <string name="routes_tab_sets">Наборы</string>
     <string name="routes_tab_apps">Приложения</string>
     <string name="routes_profile_label">Профиль</string>
+    <string name="routes_profile_loading">Загружаем правила профиля…</string>
     <string name="routes_add_rule_title">Новое правило маршрута</string>
     <string name="routes_matcher_placeholder">example.com или 10.0.0.0/8</string>
     <string name="routes_target_label">Выход</string>

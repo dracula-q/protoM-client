@@ -281,8 +281,7 @@ fun OverviewScreen(
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = gutter)
-                    .padding(top = PmSpace.s2, bottom = PmSpace.s6),
-                verticalArrangement = Arrangement.spacedBy(PmSpace.s5),
+                    .padding(top = PmSpace.s2),
             ) {
                 OverviewHeroHeader(
                     uiState = uiState,
@@ -293,9 +292,12 @@ fun OverviewScreen(
                     onOpenDiagnostics = callbacks.onOpenDiagnostics,
                 )
 
+                Spacer(Modifier.fillMaxWidth().height(PmSpace.s7).mainSectionSwipeSpace("main_swipe_overview_gap"))
                 SessionStatsCard(uiState = uiState)
 
+                Spacer(Modifier.fillMaxWidth().height(PmSpace.s5).mainSectionSwipeSpace("main_swipe_overview_stats_gap"))
                 OverviewMonitorTabbedArea(uiState = uiState, callbacks = callbacks)
+                Spacer(Modifier.fillMaxWidth().height(PmSpace.s6).mainSectionSwipeSpace("main_swipe_overview_footer"))
             }
         }
         }
@@ -683,8 +685,8 @@ private fun SessionStatsCard(
                 style = PmType.SectionSmall,
                 modifier = Modifier.weight(1f),
             )
-            PmIcon(
-                resId = if (expanded) R.drawable.ic_pm_down else R.drawable.ic_pm_right,
+            PmExpandChevron(
+                expanded = expanded,
                 contentDescription = null,
                 tint = PmColor.TextSecondary,
                 size = 16.dp,
@@ -692,7 +694,7 @@ private fun SessionStatsCard(
         }
         Spacer(modifier = Modifier.height(PmSpace.s4))
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().mainSectionSwipeSpace("main_swipe_overview_stats_values"),
             horizontalArrangement = Arrangement.spacedBy(PmSpace.s4),
         ) {
             StatColumn(
@@ -712,7 +714,7 @@ private fun SessionStatsCard(
             )
         }
 
-        if (expanded) {
+        PmDisclosure(expanded) {
             Spacer(modifier = Modifier.height(PmSpace.s4))
             PmHairlineDivider()
             Spacer(modifier = Modifier.height(PmSpace.s3))
@@ -1020,42 +1022,48 @@ private fun ChartsPanelCard(
             }
         }
 
-        Spacer(modifier = Modifier.height(PmSpace.s3))
+        Column(
+            modifier = Modifier.fillMaxWidth().then(
+                if (!isFullscreen) Modifier.mainSectionSwipeSpace("main_swipe_overview_chart_legend") else Modifier,
+            ),
+        ) {
+            Spacer(modifier = Modifier.height(PmSpace.s3))
 
-        // Legend row matching android-home.png: ↓ RX (#EAE3D2) + ↑ TX (#E89B72).
-        if (uiState.chartShowStreams) {
-            Text(
-                text = "${stringResource(R.string.stats_streams)}: ${activeSample?.activeStreams ?: uiState.snapshot.counters.activeStreams}",
-                style = PmType.Label.copy(color = PmColor.RxSeries),
-            )
-        } else {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(PmSpace.s6),
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    PmIcon(resId = R.drawable.ic_pm_rx, contentDescription = null, tint = PmColor.RxSeries, size = 16.dp)
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = localizedMbps(rxBps),
-                        style = PmType.Label.copy(color = PmColor.RxSeries),
-                        maxLines = 1,
-                    )
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    PmIcon(resId = R.drawable.ic_pm_tx, contentDescription = null, tint = PmColor.TxSeries, size = 16.dp)
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = localizedMbps(txBps),
-                        style = PmType.Label.copy(color = PmColor.TxSeries),
-                        maxLines = 1,
-                    )
+            // Legend row matching android-home.png: ↓ RX (#EAE3D2) + ↑ TX (#E89B72).
+            if (uiState.chartShowStreams) {
+                Text(
+                    text = "${stringResource(R.string.stats_streams)}: ${activeSample?.activeStreams ?: uiState.snapshot.counters.activeStreams}",
+                    style = PmType.Label.copy(color = PmColor.RxSeries),
+                )
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(PmSpace.s6),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        PmIcon(resId = R.drawable.ic_pm_rx, contentDescription = null, tint = PmColor.RxSeries, size = 16.dp)
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = localizedMbps(rxBps),
+                            style = PmType.Label.copy(color = PmColor.RxSeries),
+                            maxLines = 1,
+                        )
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        PmIcon(resId = R.drawable.ic_pm_tx, contentDescription = null, tint = PmColor.TxSeries, size = 16.dp)
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = localizedMbps(txBps),
+                            style = PmType.Label.copy(color = PmColor.TxSeries),
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
-        }
 
-        Spacer(modifier = Modifier.height(PmSpace.s4))
+            Spacer(modifier = Modifier.height(PmSpace.s4))
+        }
 
         PmTrafficChart(
             samples = sliced,
@@ -1069,6 +1077,7 @@ private fun ChartsPanelCard(
             ),
             chartHeight = if (isFullscreen) 280.dp else 156.dp,
             onInspectIndex = { inspectedIdx = it },
+            allowMainSwipeOnPassiveAreas = !isFullscreen,
         )
     }
 }
@@ -1176,7 +1185,7 @@ private fun ConnectionsPanelCard(
             }
         }
 
-        if (showSearch) {
+        PmDisclosure(showSearch) {
             Spacer(modifier = Modifier.height(PmSpace.s3))
             PmTextInput(
                 value = searchQuery,
@@ -1298,7 +1307,7 @@ private fun ConnectionRow(
             )
         }
 
-        if (expanded) {
+        PmDisclosure(expanded) {
             Spacer(modifier = Modifier.height(PmSpace.s3))
             Text(
                 text = buildString {
@@ -1456,7 +1465,7 @@ private fun LogsPanelCard(
             }
         }
 
-        if (showFilters) {
+        PmDisclosure(showFilters) {
             Spacer(modifier = Modifier.height(PmSpace.s3))
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),

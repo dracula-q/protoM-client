@@ -20,6 +20,13 @@ internal object AndroidNavigation {
         AppSection.PROFILES, AppSection.SERVERS, AppSection.MORE -> AppSection.MORE
     }
 
+    /** The main canvas changes one tab at a time; nested forms stay in their own navigation. */
+    fun swipeDestination(section: AppSection, direction: HorizontalSwipe, rtl: Boolean): AppSection? {
+        val current = bottomTabs.indexOf(section)
+        if (current < 0) return null
+        return bottomTabs.getOrNull(current + direction.forwardStep(rtl))
+    }
+
     fun isNestedUnderMore(activeSection: AppSection): Boolean =
         activeSection == AppSection.PROFILES ||
             activeSection == AppSection.SERVERS ||

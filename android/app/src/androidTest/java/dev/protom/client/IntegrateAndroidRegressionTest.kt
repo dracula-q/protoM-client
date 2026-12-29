@@ -3,22 +3,37 @@ package dev.protom.client
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.filters.SdkSuppress
 import dev.protom.client.state.AppSection
 import dev.protom.client.state.ClientUiState
 import dev.protom.client.state.DiagnosticsActions
+import dev.protom.client.state.MorePage
 import dev.protom.client.state.ProfileMetaUi
 import dev.protom.client.state.SettingsActions
 import dev.protom.client.state.SettingsUi
+import dev.protom.client.ui.MoreScreen
 import dev.protom.client.ui.OverviewCallbacks
 import dev.protom.client.ui.ProfilesScreenCallbacks
 import dev.protom.client.ui.ProtomAppShell
 import dev.protom.client.ui.ProtomTheme
 import dev.protom.client.ui.RoutesScreenCallbacks
 import dev.protom.client.ui.ServersScreenCallbacks
+import dev.protom.client.ui.THEME_DARK
+import dev.protom.client.ui.THEME_LIGHT
+import dev.protom.client.ui.protomColorsFor
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -213,5 +228,40 @@ class IntegrateAndroidRegressionTest {
         var reported: Boolean? = null
         setShell(width = 920, height = 700, wideSplitPanels = false) { reported = it }
         assertEquals(false, reported)
+    }
+
+    @Test
+    @SdkSuppress(minSdkVersion = 26)
+    fun addSubscriptionIsFilledAndReadableInLightTheme() = checkAddSubscriptionButton(THEME_LIGHT)
+
+    @Test
+    @SdkSuppress(minSdkVersion = 26)
+    fun addSubscriptionIsFilledAndReadableInDarkTheme() = checkAddSubscriptionButton(THEME_DARK)
+
+    private fun checkAddSubscriptionButton(theme: String) {
+        val state = ClientUiState(
+            activeSection = AppSection.MORE,
+            activeMorePage = MorePage.SUBSCRIPTIONS,
+            settings = SettingsUi(theme = theme),
+        )
+        composeRule.setContent {
+            TestLocale("en") {
+                ProtomTheme(theme = theme) {
+                    MoreScreen(state, settingsActions(), diagnosticsActions(), onSelectPage = {}, isWide = false)
+                }
+            }
+        }
+        val toggle = composeRule.onNodeWithTag("subscriptions_add_toggle")
+        toggle.assertIsDisplayed().assertHasClickAction().assertTextEquals("Add subscription")
+        // Sample actual button chrome above the label, not a configured-but-unpainted color.
+        val pixels = toggle.captureToImage().toPixelMap()
+        val fill = pixels[pixels.width / 2, pixels.height / 5].luminance()
+        val palette = protomColorsFor(theme)
+        fun contrast(a: Float, b: Float): Float = (maxOf(a, b) + 0.05f) / (minOf(a, b) + 0.05f)
+        assertTrue("button has a visible silhouette", contrast(fill, palette.bgBase.luminance()) >= 3f)
+        assertTrue("button label is legible", contrast(fill, palette.textOnAccent.luminance()) >= 4.5f)
+        toggle.performClick()
+        toggle.assertTextEquals("Cancel").performClick()
+        toggle.assertTextEquals("Add subscription")
     }
 }

@@ -25,6 +25,9 @@ import androidx.compose.ui.unit.sp
 import dev.protom.client.R
 import java.util.Locale
 
+// One settings observer per themed window, not per visible card/disclosure.
+internal val LocalPmReducedMotion = staticCompositionLocalOf<Boolean?> { null }
+
 const val THEME_DARK = "dark"
 const val THEME_LIGHT = "light"
 
@@ -494,6 +497,7 @@ fun ProtomTheme(
     MaterialTheme(colorScheme = colorScheme) {
         CompositionLocalProvider(
             LocalProtomColors provides colors,
+            LocalPmReducedMotion provides observeSystemReducedMotion(),
             LocalRippleConfiguration provides null,
             LocalContentColor provides colors.textPrimary,
             LocalTextSelectionColors provides selectionColors,

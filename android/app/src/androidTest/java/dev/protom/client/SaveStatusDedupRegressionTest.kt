@@ -139,11 +139,11 @@ class SaveStatusDedupRegressionTest {
     }
 
     @Test
-    fun personalRulesCleanStateShowsSavedOnceAndKeepsProfile() {
+    fun personalRulesCleanStateHasNoSaveBarAndKeepsProfile() {
         setRussianRoutes(routesState(RulesTab.RULES))
 
-        composeRule.onNodeWithTag("routes_save_banner").assertIsDisplayed().assertIsNotEnabled()
-        assertSingleSavedLabel()
+        composeRule.onNodeWithTag("routes_save_banner").assertDoesNotExist()
+        composeRule.onAllNodesWithText("Сохранено").assertCountEquals(0)
         composeRule.onNodeWithTag("routes_status_badge").assertDoesNotExist()
         composeRule.onNodeWithText("Home").assertIsDisplayed()
         composeRule.onNodeWithText("Есть несохранённые изменения").assertDoesNotExist()
@@ -176,7 +176,7 @@ class SaveStatusDedupRegressionTest {
             }
         }
         composeRule.waitForIdle()
-        assertSingleSavedLabel()
+        composeRule.onAllNodesWithText("Сохранено").assertCountEquals(0)
 
         composeRule.onNodeWithTag("routes_header_add").performClick()
         composeRule.waitForIdle()
@@ -224,7 +224,7 @@ class SaveStatusDedupRegressionTest {
             }
         }
         composeRule.waitForIdle()
-        assertSingleSavedLabel()
+        composeRule.onAllNodesWithText("Сохранено").assertCountEquals(0)
         composeRule.onNodeWithTag("routes_status_badge").assertIsDisplayed()
         composeRule.onNodeWithText("Действует").assertIsDisplayed()
 
@@ -235,7 +235,7 @@ class SaveStatusDedupRegressionTest {
             ),
         )
         composeRule.waitForIdle()
-        assertSingleSavedLabel()
+        composeRule.onAllNodesWithText("Сохранено").assertCountEquals(0)
         composeRule.onNodeWithText("Ожидает применения").assertIsDisplayed()
         composeRule.onNodeWithText("Home").assertIsDisplayed()
     }
@@ -272,11 +272,10 @@ class SaveStatusDedupRegressionTest {
     }
 
     @Test
-    fun personalRulesWideCleanStateShowsSavedOnce() {
+    fun personalRulesWideCleanStateHasNoSaveBar() {
         setRussianRoutes(routesState(RulesTab.RULES), width = 840, height = 720)
-        composeRule.onNodeWithTag("routes_save_banner").assertLaidOut().assertIsNotEnabled()
-        composeRule.onAllNodesWithText("Сохранено").assertCountEquals(1)
-        composeRule.onNodeWithText("Сохранено").assertLaidOut()
+        composeRule.onNodeWithTag("routes_save_banner").assertDoesNotExist()
+        composeRule.onAllNodesWithText("Сохранено").assertCountEquals(0)
         composeRule.onNodeWithText("Home").assertLaidOut()
         composeRule.onNodeWithTag("routes_status_badge").assertDoesNotExist()
     }

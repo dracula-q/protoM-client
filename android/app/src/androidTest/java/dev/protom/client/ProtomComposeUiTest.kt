@@ -6,23 +6,34 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.protom.client.state.AppSection
+import dev.protom.client.state.ChartPeriod
 import dev.protom.client.state.ClientUiState
 import dev.protom.client.state.ConnectionRecordUi
 import dev.protom.client.state.ConnectionsSnapshotUi
@@ -61,6 +72,7 @@ import dev.protom.client.ui.THEME_DARK
 import dev.protom.client.ui.THEME_LIGHT
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNotEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -612,6 +624,74 @@ class ProtomComposeUiTest {
         composeRule.onNodeWithTag("diag_export_toggle").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText(context.getString(R.string.action_export_bundle)).performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun onlyACompletedHorizontalSwipeOnMainBackgroundMovesOneSection() {
+        var state by mutableStateOf(sampleState().copy(chartPeriod = ChartPeriod.ONE_MIN))
+        val changes = mutableListOf<AppSection>()
+        composeRule.setContent {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                ProtomTheme {
+                    Box(Modifier.size(360.dp, 600.dp)) {
+                        ProtomAppShell(
+                            uiState = state,
+                            overviewCallbacks = noopOverviewCallbacks(),
+                            profilesCallbacks = noopProfilesCallbacks(),
+                            serversCallbacks = noopServersCallbacks(),
+                            routesCallbacks = noopRoutesCallbacks(),
+                            settingsActions = noopSettingsActions(),
+                            diagnosticsActions = noopDiagnosticsActions(),
+                            onSelectSection = { next ->
+                                changes.add(next)
+                                state = state.copy(activeSection = next)
+                            },
+                            onSelectMorePage = { state = state.copy(activeMorePage = it) },
+                            onHandleBack = { false },
+                        )
+                    }
+                }
+            }
+        }
+
+        val overviewGap = composeRule.onNodeWithTag("main_swipe_overview_gap")
+        overviewGap.performTouchInput { swipeUp() }
+        composeRule.onNodeWithTag("nav_tab_overview").assertIsSelected()
+        val plot = composeRule.onNodeWithTag("overview_traffic_chart_plot").performScrollTo()
+        val latest = plot.fetchSemanticsNode().config[SemanticsProperties.ContentDescription]
+        plot.performTouchInput { click(Offset(width * 0.965f, height * 0.5f)) }
+        val inspected = plot.fetchSemanticsNode().config[SemanticsProperties.ContentDescription]
+        assertNotEquals("A tap on the earlier plotted sample updates the legend", latest, inspected)
+        plot.performTouchInput {
+            swipe(start = Offset(width * 0.987f, height * 0.5f), end = Offset(width * 0.40f, height * 0.5f))
+        }
+        composeRule.onNodeWithTag("nav_tab_overview").assertIsSelected()
+
+        composeRule.onNodeWithTag("main_swipe_chart_history_gap").performScrollTo().performTouchInput { swipeLeft() }
+        composeRule.onNodeWithTag("nav_tab_rules").assertIsSelected()
+        composeRule.onNodeWithTag("main_swipe_rules_blank").performTouchInput { swipeLeft() }
+        composeRule.onNodeWithTag("nav_tab_more").assertIsSelected()
+
+        val settings = composeRule.onNodeWithTag("more_menu_settings")
+        settings.performTouchInput { swipeRight() }
+        composeRule.onNodeWithTag("nav_tab_more").assertIsSelected()
+        composeRule.onNodeWithTag("main_swipe_more_background").performTouchInput { swipeRight() }
+        composeRule.onNodeWithTag("nav_tab_rules").assertIsSelected()
+        composeRule.onNodeWithTag("main_swipe_rules_blank").performTouchInput { swipeRight() }
+        composeRule.onNodeWithTag("nav_tab_overview").assertIsSelected()
+
+        composeRule.runOnIdle { state = state.copy(trafficHistory = emptyList()) }
+        composeRule.onNodeWithTag("main_swipe_chart_empty").performScrollTo().performTouchInput { swipeLeft() }
+        composeRule.onNodeWithTag("nav_tab_rules").assertIsSelected()
+        composeRule.onNodeWithTag("nav_tab_more").performClick()
+        settings.performClick()
+        composeRule.runOnIdle {
+            assertEquals(MorePage.SETTINGS, state.activeMorePage)
+            assertEquals(
+                listOf(AppSection.RULES, AppSection.MORE, AppSection.RULES, AppSection.OVERVIEW, AppSection.RULES, AppSection.MORE),
+                changes,
+            )
+        }
     }
 
     @Test
