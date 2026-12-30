@@ -32,25 +32,17 @@ object ActiveVpnApplyPolicy {
 
     fun splitTunnelAction(previous: SplitTunnelUi, next: SplitTunnelUi): TunnelAction {
         if (previous == next) return TunnelAction.NONE
-        // Both disabled: only persisted settings change; nothing is active yet.
-        if (previous.mode == SplitTunnelMode.DISABLED && next.mode == SplitTunnelMode.DISABLED) {
-            return TunnelAction.NONE
-        }
-        val modeChanged = previous.mode != next.mode
-        // Removing the final destination from destination-only INCLUDE must not
-        // live-reload an unrestricted interface. Re-enter native start validation.
-        if (next.mode == SplitTunnelMode.INCLUDE &&
-            next.apps.none { it.isNotBlank() } && next.domains.none { it.isNotBlank() } &&
-            next.cidrs.none { it.isNotBlank() }
+        // The native FD attests its actual app mode even if the package list is empty.
+        if (previous.mode != next.mode ||
+            (next.mode != SplitTunnelMode.DISABLED && previous.apps.toSet() != next.apps.toSet())
         ) {
             return TunnelAction.RECONNECT
         }
-        val effectiveAppsChanged = previous.apps != next.apps ||
-            (modeChanged && (previous.apps.isNotEmpty() || next.apps.isNotEmpty()))
-        // Per-app allow/disallow needs a rebuilt Android TUN interface.
-        if (effectiveAppsChanged) return TunnelAction.RECONNECT
-        // Domain/CIDR/mode changes without active app lists live-reload the router.
-        return TunnelAction.RELOAD_ROUTING
+        if (previous.domainMode != next.domainMode ||
+            (next.domainMode != SplitTunnelMode.DISABLED &&
+                (previous.domains != next.domains || previous.cidrs != next.cidrs))
+        ) return TunnelAction.RELOAD_ROUTING
+        return TunnelAction.NONE
     }
 
     /**

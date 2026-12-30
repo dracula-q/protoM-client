@@ -526,12 +526,11 @@
     <string name="ruleset_mirror_cf">jsDelivr CF</string>
 
     <!-- F05 Android Per-App Split Tunneling clarity -->
-    <string name="apps_vpn_filter_note">Controls which apps enter Android VPN. Domain and IP rules still apply inside VPN traffic. Android does not expose per-flow app identity inside TUN packets.</string>
+    <string name="apps_vpn_filter_note">Android keeps excluded apps outside the VPN. Their connections are not in the VPN log, and domain rules cannot send them through the VPN.</string>
     <string name="apps_uninstalled_section">Saved apps not found in the app list</string>
     <string name="apps_uninstalled_badge">not listed</string>
     <string name="apps_catalog_unavailable">Could not load apps. Tap Refresh to try again.</string>
     <string name="apps_empty_include_warning">Choose at least one installed app before connecting in this mode.</string>
-    <string name="apps_empty_include_destinations_only">No apps selected. Only the configured domains and networks use the VPN.</string>
     <string name="vpn_start_no_selected_apps">VPN not started. Select at least one installed app.</string>
     <string name="apps_clear_selection">Clear selection</string>
     <string name="apps_disabled_summary">App routing disabled</string>

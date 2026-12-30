@@ -338,7 +338,7 @@ func (c *Controller) RebindSecrets(secrets SecretBridge) error {
 	}
 	if c.settingsStore != nil && c.settingsStore.MemoryOnly() && !newSettings.MemoryOnly() {
 		prev := c.settingsStore.Get()
-		_, _ = newSettings.Update(func(s *settings.Settings) error {
+		_, err = newSettings.Update(func(s *settings.Settings) error {
 			if s.SelectedProfileID == "" && prev.SelectedProfileID != "" {
 				s.SelectedProfileID = prev.SelectedProfileID
 			}
@@ -360,14 +360,19 @@ func (c *Controller) RebindSecrets(secrets SecretBridge) error {
 			if prev.Theme != "" && prev.Theme != settings.ThemeDark {
 				s.Theme = prev.Theme
 			}
-			if prev.SplitTunnel.Mode != "" && prev.SplitTunnel.Mode != settings.SplitTunnelDisabled {
-				s.SplitTunnel = prev.SplitTunnel.Clone()
+			split := normalizeSplitTunnelSettings(prev.SplitTunnel)
+			if prev.SplitTunnel.DomainMode != "" || split.Mode != settings.SplitTunnelDisabled ||
+				len(split.Apps)+len(split.Domains)+len(split.CIDRs) > 0 {
+				s.SplitTunnel = split
 			}
 			if len(prev.Subscriptions) > 0 && len(s.Subscriptions) == 0 {
 				s.Subscriptions = slices.Clone(prev.Subscriptions)
 			}
 			return nil
 		})
+		if err != nil {
+			return errors.New(profiles.RedactError(err))
+		}
 	}
 
 	newSched, err := c.newSchedulerLocked(newSettings, store)
@@ -1000,9 +1005,6 @@ func (c *Controller) startVPN(profileID string, tunFD int32, mtu int32, tunCIDR 
 	c.storeMu.RLock()
 	profileRouting := compileProfileRoutingConfigPtr(loaded.Meta, splitCfg, c.store.ListRuleSets(), c.store.ListServers())
 	c.storeMu.RUnlock()
-	if profileRouting != nil {
-		*profileRouting = withVPNAppSelectionFallback(*profileRouting, selectedApps)
-	}
 
 	// Validate unified TUN routing policy (profile rules + legacy balance.pin +
 	// split tunnel) BEFORE starting the TUN stack or touching traffic (F01).
@@ -1546,6 +1548,20 @@ func normalizeSplitTunnelSettings(st settings.SplitTunnelSettings) settings.Spli
 	out.Domains = cleanStringSlice(out.Domains)
 	out.CIDRs = cleanStringSlice(out.CIDRs)
 	out.Apps = cleanStringSlice(out.Apps)
+	out.DomainMode = strings.ToLower(strings.TrimSpace(out.DomainMode))
+	if out.DomainMode == "" {
+		// Pre-1.1 Android stored a single mode for both editors. Infer only
+		// when the independent mode is absent. New empty lists keep their
+		// chosen mode, including an empty destination VPN allowlist.
+		out.DomainMode = settings.SplitTunnelDisabled
+		if len(out.Domains)+len(out.CIDRs) > 0 {
+			out.DomainMode = out.Mode
+			if out.Mode == settings.SplitTunnelInclude && len(out.Apps) == 0 {
+				// Old destinations-only INCLUDE admitted all apps at the OS.
+				out.Mode = settings.SplitTunnelDisabled
+			}
+		}
+	}
 	return out
 }
 
@@ -1569,24 +1585,15 @@ func cleanStringSlice(in []string) []string {
 	return out
 }
 
-// Android filters packages before delivering packets to TUN. An app-only
-// include list must not install a second destination-only direct fallback.
+// Android filters packages before delivering packets to TUN. The destination
+// router receives only domains/networks, never application package names.
 func vpnDestinationRules(st settings.SplitTunnelSettings) core.SplitTunnelConfig {
-	cfg := toCoreSplitTunnel(st)
-	cfg.Apps = nil // package filtering belongs to VpnService.Builder
-	if cfg.Mode == core.SplitTunnelInclude && len(cfg.Domains)+len(cfg.CIDRs) == 0 {
-		cfg.Mode = core.SplitTunnelDisabled
+	norm := normalizeSplitTunnelSettings(st)
+	return core.SplitTunnelConfig{
+		Mode:    core.SplitTunnelMode(norm.DomainMode),
+		Domains: norm.Domains,
+		CIDRs:   norm.CIDRs,
 	}
-	return cfg
-}
-
-// Apply only to packets admitted by a real native allowlist. The shared
-// compiler's ordered explicit rules and Block/server defaults remain intact.
-func withVPNAppSelectionFallback(routing core.RoutingConfig, selectedApps bool) core.RoutingConfig {
-	if selectedApps && routing.DefaultAction.Normalized() == core.RouteActionDirect {
-		routing.DefaultAction = core.RouteActionProxy
-	}
-	return routing
 }
 
 // A false scope is meaningful only if the StartVPN call published it for this
@@ -1600,16 +1607,6 @@ func (c *Controller) vpnNativeAppScope(sessionID uint64) (selected bool, known b
 	return c.nativeAppScope, true
 }
 
-func toCoreSplitTunnel(st settings.SplitTunnelSettings) core.SplitTunnelConfig {
-	norm := normalizeSplitTunnelSettings(st)
-	return core.SplitTunnelConfig{
-		Mode:    core.SplitTunnelMode(norm.Mode),
-		Domains: slices.Clone(norm.Domains),
-		CIDRs:   slices.Clone(norm.CIDRs),
-		Apps:    slices.Clone(norm.Apps),
-	}
-}
-
 func redactSubForUI(sub settings.SubscriptionMeta) settings.SubscriptionMeta {
 	cp := sub
 	cp.URL = subscriptions.RedactURL(cp.URL)
@@ -1620,16 +1617,18 @@ func redactSubForUI(sub settings.SubscriptionMeta) settings.SubscriptionMeta {
 // GetSettingsJSON returns the persisted application settings as JSON with
 // subscription URL credentials redacted for UI display.
 func (c *Controller) GetSettingsJSON() string {
+	cfg := settings.Default()
 	if c == nil {
-		return mustMarshalJSON(settings.Default())
+		cfg.SplitTunnel = normalizeSplitTunnelSettings(cfg.SplitTunnel)
+		return mustMarshalJSON(cfg)
 	}
 	c.storeMu.RLock()
 	ss := c.settingsStore
 	c.storeMu.RUnlock()
-	if ss == nil {
-		return mustMarshalJSON(settings.Default())
+	if ss != nil {
+		cfg = ss.Get()
 	}
-	cfg := ss.Get()
+	cfg.SplitTunnel = normalizeSplitTunnelSettings(cfg.SplitTunnel)
 	cfg.Theme = settings.NormalizeTheme(cfg.Theme)
 	cfg.RuleSetMirror = settings.NormalizeRuleSetMirror(cfg.RuleSetMirror)
 	for i := range cfg.Subscriptions {
@@ -1678,7 +1677,7 @@ func (c *Controller) UpdateSettingsJSON(patchJSON string) error {
 	}
 	if patch.SplitTunnel != nil {
 		norm := normalizeSplitTunnelSettings(*patch.SplitTunnel)
-		if err := core.ValidateSplitTunnel(toCoreSplitTunnel(norm)); err != nil {
+		if err := core.ValidateSplitTunnel(vpnDestinationRules(norm)); err != nil {
 			return errors.New(profiles.RedactError(err))
 		}
 		patch.SplitTunnel = &norm
@@ -1832,7 +1831,7 @@ func (c *Controller) SetSplitTunnelJSON(splitJSON string) error {
 		return fmt.Errorf("mobile: invalid split tunnel JSON: %s", profiles.RedactError(err))
 	}
 	norm := normalizeSplitTunnelSettings(st)
-	if err := core.ValidateSplitTunnel(toCoreSplitTunnel(norm)); err != nil {
+	if err := core.ValidateSplitTunnel(vpnDestinationRules(norm)); err != nil {
 		return errors.New(profiles.RedactError(err))
 	}
 

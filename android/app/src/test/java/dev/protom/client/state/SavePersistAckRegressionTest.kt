@@ -136,9 +136,9 @@ class SavePersistAckRegressionTest {
         runCurrent()
         // Both editors still show the same old snapshot when Save is pressed.
         ctrl.saveSplitEdit(SplitEditor.APPS, old, old.copy(apps = listOf("test.browser"), mode = SplitTunnelMode.INCLUDE))
-        ctrl.saveSplitEdit(SplitEditor.DESTINATIONS, old, old.copy(domains = listOf("new.test")))
+        ctrl.saveSplitEdit(SplitEditor.DESTINATIONS, old, old.copy(domains = listOf("new.test"), domainMode = SplitTunnelMode.EXCLUDE))
         runCurrent()
-        assertEquals(SplitTunnelUi(SplitTunnelMode.INCLUDE, listOf("new.test"), apps = listOf("test.browser")), gw.split)
+        assertEquals(SplitTunnelUi(SplitTunnelMode.INCLUDE, listOf("new.test"), apps = listOf("test.browser"), domainMode = SplitTunnelMode.EXCLUDE), gw.split)
         assertEquals(gw.split, ctrl.state.value.settings.splitTunnel)
         val firstAck = ctrl.state.value.persistAckFor(SplitEditor.APPS.ackChannel)
         assertEquals(true, firstAck?.ok)

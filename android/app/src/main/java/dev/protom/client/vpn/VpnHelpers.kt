@@ -29,8 +29,7 @@ data class SplitTunnelApplyResult(
 
     /**
      * Describe the OS filter installed on this FD, not the longer saved list.
-     * A destinations-only INCLUDE has no app allowlist. protoM's own exclusion is
-     * transport housekeeping, not evidence that a profile package is excluded.
+     * protoM's own exclusion is transport housekeeping, not a profile package choice.
      */
     internal fun nativePackageFilterJSON(ownPackageName: String): String {
         check(canEstablish) { "Cannot describe an unestablished app allowlist" }
@@ -53,7 +52,7 @@ data class SplitTunnelApplyResult(
  *  - DISABLED: disallows own package so VPN transport sockets never loop.
  *  - EXCLUDE: disallows own package + every selected package (ignoring missing packages).
  *  - INCLUDE: only selected packages may enter. Android treats an empty OS allowlist as
- *    all apps; never establish in this state unless this is an explicit destinations-only policy.
+ *    all apps; never establish in this state. Domain routing is independent.
  */
 object SplitTunnelBuilderHelper {
     fun applyPerAppRules(
@@ -104,18 +103,6 @@ object SplitTunnelBuilderHelper {
             }
 
             SplitTunnelMode.INCLUDE -> {
-                val destinationsOnly = cleaned.isEmpty() &&
-                    (splitTunnel.domains.any { it.isNotBlank() } || splitTunnel.cidrs.any { it.isNotBlank() })
-                if (destinationsOnly) {
-                    if (own.isNotEmpty()) {
-                        check(target.addDisallowedApplication(own)) { "VPN package cannot be excluded from its interface" }
-                    }
-                    return SplitTunnelApplyResult(
-                        mode = SplitTunnelMode.INCLUDE,
-                        appliedPackages = emptyList(),
-                        skippedPackages = emptyList(),
-                    )
-                }
                 val applied = ArrayList<String>()
                 val skipped = ArrayList<String>()
                 for (pkg in cleaned) {

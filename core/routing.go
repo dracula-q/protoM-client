@@ -235,6 +235,9 @@ func ApplyOutboundPolicy(cfg *config.Client, policy OutboundPolicy) error {
 // policy with no apps selects nothing, rather than disabling app selection.
 type AppIncludePolicy struct {
 	Apps []string `json:"apps,omitempty"`
+	// With a separate destination allowlist, package membership admits the
+	// flow for destination evaluation; it must not override its fallback.
+	UseDestinationFallback bool `json:"use_destination_fallback,omitempty"`
 }
 
 // RoutingConfig defines profile-scoped ordered routing rules, reusable rule
@@ -1444,6 +1447,9 @@ func (r *Router) evalConcrete(netName, host string, ip netip.Addr, app string) (
 		}
 	}
 	if r.appInclude != nil && r.appInclude.match(app) {
+		if r.cfg.AppInclude.UseDestinationFallback {
+			return r.defaultDecision(), len(r.rules), false
+		}
 		// For a selected app, VPN is only the fallback: explicit profile,
 		// layer, destination split and server rules have already been checked.
 		// Honor the profile's pinned VPN exit, not just its balancing policy.
@@ -1757,7 +1763,10 @@ func cloneRoutingConfig(cfg RoutingConfig, defaultAction RouteAction) RoutingCon
 		},
 	}
 	if cfg.AppInclude != nil {
-		out.AppInclude = &AppIncludePolicy{Apps: append([]string(nil), cfg.AppInclude.Apps...)}
+		out.AppInclude = &AppIncludePolicy{
+			Apps:                   append([]string(nil), cfg.AppInclude.Apps...),
+			UseDestinationFallback: cfg.AppInclude.UseDestinationFallback,
+		}
 	}
 	out.AppExclude = append([]string(nil), cfg.AppExclude...)
 	if cfg.Outbound.Failover != nil {

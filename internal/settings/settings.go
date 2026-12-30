@@ -102,19 +102,21 @@ var (
 
 // SplitTunnelSettings holds per-domain, per-CIDR, and per-app split-tunnel rules.
 type SplitTunnelSettings struct {
-	Mode    string   `json:"mode"`
-	Domains []string `json:"domains,omitempty"`
-	CIDRs   []string `json:"cidrs,omitempty"`
-	Apps    []string `json:"apps,omitempty"`
+	Mode       string   `json:"mode"`
+	DomainMode string   `json:"domain_mode,omitempty"` // Independent Android mode; absent in legacy/shared desktop settings.
+	Domains    []string `json:"domains,omitempty"`
+	CIDRs      []string `json:"cidrs,omitempty"`
+	Apps       []string `json:"apps,omitempty"`
 }
 
 // Clone returns a deep copy of s.
 func (s SplitTunnelSettings) Clone() SplitTunnelSettings {
 	return SplitTunnelSettings{
-		Mode:    s.Mode,
-		Domains: slices.Clone(s.Domains),
-		CIDRs:   slices.Clone(s.CIDRs),
-		Apps:    slices.Clone(s.Apps),
+		Mode:       s.Mode,
+		DomainMode: s.DomainMode,
+		Domains:    slices.Clone(s.Domains),
+		CIDRs:      slices.Clone(s.CIDRs),
+		Apps:       slices.Clone(s.Apps),
 	}
 }
 
@@ -276,6 +278,12 @@ func (s *Settings) NormalizeAndValidate() error {
 		s.SplitTunnel.Mode = stMode
 	default:
 		return fmt.Errorf("%w: %q", ErrInvalidSplitTunnelMode, s.SplitTunnel.Mode)
+	}
+	switch mode := strings.ToLower(strings.TrimSpace(s.SplitTunnel.DomainMode)); mode {
+	case "", SplitTunnelDisabled, SplitTunnelExclude, SplitTunnelInclude:
+		s.SplitTunnel.DomainMode = mode
+	default:
+		return fmt.Errorf("%w (domain_mode): %q", ErrInvalidSplitTunnelMode, s.SplitTunnel.DomainMode)
 	}
 
 	s.UpdateRepo = strings.TrimSpace(s.UpdateRepo)

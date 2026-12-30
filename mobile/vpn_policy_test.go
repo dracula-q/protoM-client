@@ -76,23 +76,30 @@ func TestVPNNativeAppScopeOnlyChangesUnmatchedDirectFallback(t *testing.T) {
 		"set.invalid":    core.RouteActionDirect,
 	}
 	for _, selected := range []bool{false, true} {
-		router, err := core.NewRouter(withVPNAppSelectionFallback(base, selected), meta.ServerNames...)
-		if err != nil {
-			t.Fatal(err)
+		readDecision := func(host, network string) core.RouteDecision {
+			t.Helper()
+			var dec core.RouteDecision
+			raw := evaluateRouteConfigJSON(base, meta.ServerNames, network, host, "", mobileRouteCheckScope{nativeSelected: selected})
+			if err := json.Unmarshal([]byte(raw), &dec); err != nil {
+				t.Fatal(err)
+			}
+			return dec
 		}
 		for host, want := range wantRoutes {
-			if dec := router.Evaluate(core.RouteTarget{Network: "tcp", Host: host}); !dec.Matched || dec.Action != want {
+			if dec := readDecision(host, "tcp"); !dec.Matched || dec.Action != want {
 				t.Errorf("selected=%t host=%s: got %+v, want explicit %q", selected, host, dec, want)
 			}
 		}
 		want := core.RouteActionProxy // the legacy profile fallback has already been migrated
-		if dec := router.Evaluate(core.RouteTarget{Network: "udp", Host: "other.invalid"}); dec.Matched || dec.Action != want {
+		if dec := readDecision("other.invalid", "udp"); dec.Matched || dec.Action != want {
 			t.Errorf("selected=%t: got %+v, want fallback %q", selected, dec, want)
 		}
 	}
-	for _, action := range []core.RouteAction{core.RouteActionBlock, core.ServerAction("Backup")} {
-		if got := withVPNAppSelectionFallback(core.RoutingConfig{DefaultAction: action}, true); got.DefaultAction != action {
-			t.Errorf("explicit default %q changed to %q", action, got.DefaultAction)
+	for _, action := range []core.RouteAction{core.RouteActionDirect, core.RouteActionBlock, core.ServerAction("Backup")} {
+		var got core.RouteDecision
+		raw := evaluateRouteConfigJSON(core.RoutingConfig{DefaultAction: action}, meta.ServerNames, "tcp", "other.invalid", "", mobileRouteCheckScope{nativeSelected: true})
+		if err := json.Unmarshal([]byte(raw), &got); err != nil || got.Action != action {
+			t.Errorf("native package selection changed explicit fallback %q: %+v (%v)", action, got, err)
 		}
 	}
 }

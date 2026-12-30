@@ -161,6 +161,7 @@ class RoutesUiRegressionTest {
             tab = RulesTab.DOMAINS,
             splitTunnel = SplitTunnelUi(
                 mode = SplitTunnelMode.EXCLUDE,
+                domainMode = SplitTunnelMode.INCLUDE,
                 domains = listOf("old.example"),
                 cidrs = listOf("10.0.0.0/8"),
                 apps = listOf("org.example.video"),
@@ -193,6 +194,7 @@ class RoutesUiRegressionTest {
         val result = saved
         assertNotNull(result)
         assertEquals(SplitTunnelMode.EXCLUDE, result!!.mode)
+        assertEquals(SplitTunnelMode.INCLUDE, result.domainMode)
         assertEquals(listOf("old.example", "new.example.com"), result.domains)
         assertEquals(listOf("10.0.0.0/8", "192.0.2.0/24"), result.cidrs)
         assertEquals(listOf("org.example.video"), result.apps)

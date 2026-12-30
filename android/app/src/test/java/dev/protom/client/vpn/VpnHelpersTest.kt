@@ -40,7 +40,8 @@ class VpnHelpersTest {
         val missing = "test.example.gone"
         fun apply(mode: SplitTunnelMode, apps: List<String>, domains: List<String> = emptyList()) =
             SplitTunnelBuilderHelper.applyPerAppRules(
-                RecordingAppFilter(setOf(missing)), own, SplitTunnelUi(mode = mode, apps = apps, domains = domains),
+                RecordingAppFilter(setOf(missing)), own,
+                SplitTunnelUi(mode = mode, apps = apps, domains = domains, domainMode = SplitTunnelMode.INCLUDE),
             )
         fun assertFilter(result: SplitTunnelApplyResult, mode: String, packages: List<String>, requested: List<String> = emptyList()) {
             val json = JSONObject(result.nativePackageFilterJSON(own))
@@ -53,8 +54,29 @@ class VpnHelpersTest {
         assertFilter(apply(SplitTunnelMode.INCLUDE, listOf(own, missing, allowed)), "include", listOf(allowed), listOf(missing, allowed))
         assertFilter(apply(SplitTunnelMode.EXCLUDE, listOf(own, missing, allowed)), "exclude", listOf(allowed), listOf(missing, allowed))
         assertFilter(apply(SplitTunnelMode.DISABLED, listOf(allowed)), "disabled", emptyList())
-        assertFilter(apply(SplitTunnelMode.INCLUDE, emptyList(), listOf("test.invalid")), "disabled", emptyList())
+        assertFilter(apply(SplitTunnelMode.DISABLED, emptyList(), listOf("test.invalid")), "disabled", emptyList())
+        assertFalse(apply(SplitTunnelMode.INCLUDE, emptyList(), listOf("test.invalid")).canEstablish)
         assertTrue(runCatching { apply(SplitTunnelMode.INCLUDE, listOf(missing)).nativePackageFilterJSON(own) }.isFailure)
+    }
+
+    @Test
+    fun allDestinationModesKeepExactlyTheSameNativePackagesForEachAppMode() {
+        val own = "dev.protom.client"
+        val apps = listOf("test.browser", "test.chat")
+        for (appMode in SplitTunnelMode.entries) for (domainMode in SplitTunnelMode.entries) {
+            for (destinations in listOf(emptyList(), listOf("test.invalid"))) {
+                val target = RecordingAppFilter()
+                val split = SplitTunnelUi(mode = appMode, apps = apps, domains = destinations, domainMode = domainMode)
+                val applied = SplitTunnelBuilderHelper.applyPerAppRules(target, own, split)
+                assertTrue(applied.canEstablish)
+                assertEquals(if (appMode == SplitTunnelMode.INCLUDE) apps else emptyList<String>(), target.allowed)
+                assertEquals(when (appMode) {
+                    SplitTunnelMode.EXCLUDE -> listOf(own) + apps
+                    SplitTunnelMode.DISABLED -> listOf(own)
+                    SplitTunnelMode.INCLUDE -> emptyList<String>()
+                }, target.disallowed)
+            }
+        }
     }
 
     @Test
@@ -161,7 +183,7 @@ class VpnHelpersTest {
         val res = SplitTunnelBuilderHelper.applyPerAppRules(
             target = target,
             ownPackageName = "dev.protom.client",
-            splitTunnel = SplitTunnelUi(mode = SplitTunnelMode.INCLUDE, cidrs = listOf("192.0.2.0/24")),
+            splitTunnel = SplitTunnelUi(domainMode = SplitTunnelMode.INCLUDE, cidrs = listOf("192.0.2.0/24")),
         )
         assertTrue(res.canEstablish)
         assertFalse(res.hasNativeAppAllowlist)

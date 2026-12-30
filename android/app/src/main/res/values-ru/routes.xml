@@ -3,14 +3,14 @@
     <!-- Маршрутизация · вкладка «Домены» (общие списки доменов и сетей) -->
     <string name="routes_tab_domains">Домены</string>
     <string name="routes_domains_mode_label">Режим</string>
-    <string name="routes_split_mode_disabled">Все через VPN</string>
-    <string name="routes_split_mode_exclude">Список — напрямую</string>
-    <string name="routes_split_mode_include">Только список — через VPN</string>
-    <string name="routes_split_desc_disabled">Общий список доменов и сетей не используется — сайты идут по правилам профиля.</string>
-    <string name="routes_split_desc_exclude">Домены и IP из списка ниже идут напрямую (без VPN), всё остальное — через VPN.</string>
-    <string name="routes_split_desc_include">Только домены и IP из списка ниже идут через VPN, всё остальное — напрямую.</string>
+    <string name="routes_split_mode_disabled">Выкл.</string>
+    <string name="routes_split_mode_exclude">VPN кроме списка</string>
+    <string name="routes_split_mode_include">VPN только для списка</string>
+    <string name="routes_split_desc_disabled">Список отключён. Трафик приложений, включённых в VPN, идёт по правилам профиля.</string>
+    <string name="routes_split_desc_exclude">Домены и сети из списка идут напрямую, остальные через VPN. Пустой список не создаёт исключений. Выбор приложений не меняется. Правила профиля имеют приоритет.</string>
+    <string name="routes_split_desc_include">Домены и сети из списка идут через VPN, остальные напрямую. Если список пуст, этот фильтр ничего не направляет через VPN. Выбор приложений не меняется. Правила профиля имеют приоритет.</string>
     <string name="routes_domains_section">Домены</string>
-    <string name="routes_domains_hint">Домен включает поддомены; *.example.com — только поддомены.</string>
+    <string name="routes_domains_hint">Домен включает поддомены; *.example.com подходит только для поддоменов. Чтобы выбрать другой маршрут для одного домена, добавьте его в «Личные правила».</string>
     <string name="routes_domains_placeholder">example.com / .ru / .рф</string>
     <string name="routes_domains_empty">Доменов пока нет</string>
     <string name="routes_domains_invalid">Укажите корректный домен, например example.com, .ru или *.example.com</string>

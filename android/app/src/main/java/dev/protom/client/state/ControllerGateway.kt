@@ -1082,7 +1082,7 @@ object MobileJsonParser {
     /**
      * The UI can use placeholders on a failed read. A new VpnService.Builder must
      * not silently turn an unreadable saved allow/exclude list into "all apps".
-     * The local bridge always serializes split_tunnel.mode and kill_switch.
+     * The local bridge migrates the former shared mode, then serializes both modes.
      * Keep an independently readable Kill Switch preference even if the scope is bad.
      */
     internal data class VpnStartSettings(val settings: SettingsUi?, val killSwitch: Boolean?)
@@ -1092,8 +1092,10 @@ object MobileJsonParser {
         val killSwitch = obj?.opt("kill_switch") as? Boolean
         val split = obj?.optJSONObject("split_tunnel")
         val mode = (split?.opt("mode") as? String)?.trim()?.lowercase()
+        val domainMode = (split?.opt("domain_mode") as? String)?.trim()?.lowercase()
         if (obj == null || killSwitch == null || split == null ||
-            mode !in setOf("disabled", "off", "include", "only", "exclude", "bypass")
+            mode !in setOf("disabled", "off", "include", "only", "exclude", "bypass") ||
+            domainMode !in setOf("disabled", "include", "exclude")
         ) return VpnStartSettings(null, killSwitch)
         // Lists are omitted when empty. Wrong types and empty entries are not
         // evidence of an empty installed list, particularly in EXCLUDE mode.
@@ -1112,6 +1114,7 @@ object MobileJsonParser {
         val split = if (splitObj != null) {
             SplitTunnelUi(
                 mode = SplitTunnelMode.fromWire(splitObj.optString("mode")),
+                domainMode = SplitTunnelMode.fromWire(splitObj.optString("domain_mode")),
                 domains = readStringList(splitObj.optJSONArray("domains")),
                 cidrs = readStringList(splitObj.optJSONArray("cidrs")),
                 apps = readStringList(splitObj.optJSONArray("apps")),
@@ -1152,6 +1155,7 @@ object MobileJsonParser {
     fun serializeSplitTunnel(splitTunnel: SplitTunnelUi): String {
         return JSONObject().apply {
             put("mode", splitTunnel.mode.wireValue)
+            put("domain_mode", splitTunnel.domainMode.wireValue)
             put("domains", JSONArray(splitTunnel.domains.map { it.trim() }.filter { it.isNotEmpty() }))
             put("cidrs", JSONArray(splitTunnel.cidrs.map { it.trim() }.filter { it.isNotEmpty() }))
             put("apps", JSONArray(splitTunnel.apps.map { it.trim() }.filter { it.isNotEmpty() }))

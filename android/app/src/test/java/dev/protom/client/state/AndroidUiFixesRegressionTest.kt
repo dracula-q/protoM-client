@@ -439,7 +439,7 @@ class AndroidUiFixesRegressionTest {
         runCurrent()
 
         // Domain-only split change live-reloads routing.
-        ctrl.saveSplitTunnel(SplitTunnelUi(mode = SplitTunnelMode.EXCLUDE, domains = listOf("direct.example")))
+        ctrl.saveSplitTunnel(SplitTunnelUi(domainMode = SplitTunnelMode.EXCLUDE, domains = listOf("direct.example")))
         runCurrent()
         assertEquals(1, gw.reloadCalls)
         assertTrue(reconnects.isEmpty())
@@ -448,6 +448,7 @@ class AndroidUiFixesRegressionTest {
         ctrl.saveSplitTunnel(
             SplitTunnelUi(
                 mode = SplitTunnelMode.EXCLUDE,
+                domainMode = SplitTunnelMode.EXCLUDE,
                 domains = listOf("direct.example"),
                 apps = listOf("com.example.app"),
             )
@@ -470,6 +471,7 @@ class AndroidUiFixesRegressionTest {
         ctrl.saveSplitTunnel(
             SplitTunnelUi(
                 mode = SplitTunnelMode.DISABLED,
+                domainMode = SplitTunnelMode.EXCLUDE,
                 domains = listOf("direct.example"),
                 apps = listOf("com.example.app"),
             )
@@ -605,10 +607,10 @@ class AndroidUiFixesRegressionTest {
         // Enabling split tunnel with no active app list only changes routing rules.
         assertEquals(
             ActiveVpnApplyPolicy.TunnelAction.RELOAD_ROUTING,
-            ActiveVpnApplyPolicy.splitTunnelAction(disabled, SplitTunnelUi(mode = SplitTunnelMode.EXCLUDE, domains = listOf("a.example"))),
+            ActiveVpnApplyPolicy.splitTunnelAction(disabled, SplitTunnelUi(domainMode = SplitTunnelMode.EXCLUDE, domains = listOf("a.example"))),
         )
         // Changing mode while app lists are active changes Android's TUN filter.
-        val excludeApps = SplitTunnelUi(mode = SplitTunnelMode.EXCLUDE, apps = listOf("com.example.app"))
+        val excludeApps = SplitTunnelUi(mode = SplitTunnelMode.EXCLUDE, apps = listOf("com.example.app"), domainMode = SplitTunnelMode.INCLUDE)
         assertEquals(
             ActiveVpnApplyPolicy.TunnelAction.RECONNECT,
             ActiveVpnApplyPolicy.splitTunnelAction(excludeApps, excludeApps.copy(mode = SplitTunnelMode.INCLUDE)),
@@ -618,16 +620,17 @@ class AndroidUiFixesRegressionTest {
             ActiveVpnApplyPolicy.TunnelAction.RELOAD_ROUTING,
             ActiveVpnApplyPolicy.splitTunnelAction(excludeApps, excludeApps.copy(domains = listOf("b.example"))),
         )
-        // Empty INCLUDE must return to the native startup guard instead of live-reloading.
-        val destinationsOnly = SplitTunnelUi(mode = SplitTunnelMode.INCLUDE, domains = listOf("private.invalid"))
+        // Empty destination INCLUDE is still a router-only decision. Empty APP
+        // INCLUDE must instead rebuild the FD and invoke the native startup guard.
+        val destinationsOnly = SplitTunnelUi(domainMode = SplitTunnelMode.INCLUDE, domains = listOf("private.invalid"))
         val emptyInclude = destinationsOnly.copy(domains = emptyList())
         assertEquals(
-            ActiveVpnApplyPolicy.TunnelAction.RECONNECT,
+            ActiveVpnApplyPolicy.TunnelAction.RELOAD_ROUTING,
             ActiveVpnApplyPolicy.splitTunnelAction(destinationsOnly, emptyInclude),
         )
         assertEquals(
             ActiveVpnApplyPolicy.TunnelAction.RECONNECT,
-            ActiveVpnApplyPolicy.splitTunnelAction(disabled, emptyInclude),
+            ActiveVpnApplyPolicy.splitTunnelAction(disabled, emptyInclude.copy(mode = SplitTunnelMode.INCLUDE)),
         )
         assertEquals(
             ActiveVpnApplyPolicy.TunnelAction.RELOAD_ROUTING,

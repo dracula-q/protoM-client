@@ -80,15 +80,15 @@ object RoutesSplitTunnelLogic {
     fun cidrDuplicateKey(raw: String): String =
         normalizeCidrEntry(raw) ?: raw.trim()
 
-    /** Saves Domains/CIDRs + shared mode while preserving per-app selection. */
+    /** Saves destinations and their mode; the OS app filter is independent. */
     fun mergeDomainsDraft(
         persisted: SplitTunnelUi,
         mode: SplitTunnelMode,
         domains: List<String>,
         cidrs: List<String>,
-    ): SplitTunnelUi = persisted.copy(mode = mode, domains = domains, cidrs = cidrs)
+    ): SplitTunnelUi = persisted.copy(domainMode = mode, domains = domains, cidrs = cidrs)
 
-    /** Saves per-app selection + shared mode while preserving Domains/CIDRs. */
+    /** Saves selected apps and their mode; destination policy is unchanged. */
     fun mergeAppsDraft(
         persisted: SplitTunnelUi,
         mode: SplitTunnelMode,

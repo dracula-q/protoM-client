@@ -387,13 +387,7 @@ internal fun AppsSplitPane(
     }
     val detailsNote = stringResource(R.string.apps_vpn_filter_note)
     val includeWarning = if (draftMode == SplitTunnelMode.INCLUDE && draftApps.isEmpty()) {
-        stringResource(
-            if (persisted.domains.isNotEmpty() || persisted.cidrs.isNotEmpty()) {
-                R.string.apps_empty_include_destinations_only
-            } else {
-                R.string.apps_empty_include_warning
-            },
-        )
+        stringResource(R.string.apps_empty_include_warning)
     } else {
         null
     }

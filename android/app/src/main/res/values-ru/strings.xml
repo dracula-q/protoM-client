@@ -533,12 +533,11 @@
     <string name="ruleset_mirror_cf">jsDelivr CF</string>
 
     <!-- F05 Пояснения раздельного туннелирования приложений -->
-    <string name="apps_vpn_filter_note">Управляет допуском приложений в Android VPN. Правила доменов и IP действуют отдельно внутри туннеля. Android не передаёт имя приложения для отдельных потоков в TUN.</string>
+    <string name="apps_vpn_filter_note">Android оставляет исключённые приложения вне VPN. Их соединений нет в журнале VPN, и доменные правила не могут направить их через туннель.</string>
     <string name="apps_uninstalled_section">Сохранённые приложения, которых нет в списке</string>
     <string name="apps_uninstalled_badge">нет в списке</string>
     <string name="apps_catalog_unavailable">Не удалось загрузить приложения. Нажмите «Обновить», чтобы попробовать снова.</string>
     <string name="apps_empty_include_warning">Выберите хотя бы одно установленное приложение перед подключением в этом режиме.</string>
-    <string name="apps_empty_include_destinations_only">Приложения не выбраны. Через VPN пойдут только заданные домены и сети.</string>
     <string name="vpn_start_no_selected_apps">VPN не запущен. Выберите хотя бы одно установленное приложение.</string>
     <string name="apps_clear_selection">Очистить выбор</string>
     <string name="apps_disabled_summary">Маршрутизация приложений отключена</string>

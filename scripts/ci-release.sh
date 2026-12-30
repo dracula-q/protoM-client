@@ -1,13 +1,14 @@
 #!/bin/bash
 # CI release helper for dracula-q/protoM-client.
 #
+#   bash scripts/ci-release.sh version <workflow-run-number>
 #   bash scripts/ci-release.sh collect <cli-dir> <clients-dir> <unsigned-apk> <staging-dir>
 #   bash scripts/ci-release.sh stage <build-dir> <signed-apk> <release-dir>
 #   bash scripts/ci-release.sh verify-release <release-dir>
 #   bash scripts/ci-release.sh branch-tip <branch>
 #   bash scripts/ci-release.sh publish <tag> <sha> <branch> <release-dir>
 #
-# Release tag v1.0.<github.run_number> reuses the same tag/version on retry.
+# Release versions are derived solely from the workflow run number; retries are stable.
 # The release ships the signed arm64 APK, a standalone Windows GUI
 # (protom-gui.exe), the desktop bundles, the CLI archives, the Android AAR and
 # one SHA256SUMS manifest. Publication creates an unpublished draft through the
@@ -18,7 +19,7 @@
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-TAG_RE='^v1\.0\.[0-9]+$'
+TAG_RE='^v1\.(0|1)\.(0|[1-9][0-9]*)$'
 POLL_ATTEMPTS=10
 POLL_DELAY=1
 FIND_ATTEMPTS=5
@@ -53,11 +54,34 @@ trap 'cleanup_tmp; exit 130' INT TERM HUP
 
 die() { echo "ci-release: $*" >&2; exit 1; }
 usage() {
-  echo "usage: ci-release.sh collect <cli-dir> <clients-dir> <unsigned-apk> <staging-dir>" >&2
+  echo "usage: ci-release.sh version <workflow-run-number>" >&2
+  echo "       ci-release.sh collect <cli-dir> <clients-dir> <unsigned-apk> <staging-dir>" >&2
   echo "       ci-release.sh stage <build-dir> <signed-apk> <release-dir>" >&2
   echo "       ci-release.sh verify-release <release-dir> | branch-tip <branch>" >&2
   echo "       ci-release.sh publish <tag> <sha> <branch> <release-dir>" >&2
   exit 2
+}
+
+# Used by both build metadata and the publisher's independent tag guard.
+# Keep Android versionCode monotonic across the 1.0 -> 1.1 release train.
+set_client_version() {
+  local n=$1 first_1_1_run=16
+  [[ $n =~ ^[1-9][0-9]{0,9}$ ]] && (( n < 2100000000 )) ||
+    die "invalid workflow run number for Android versionCode: $n"
+  if (( n < first_1_1_run )); then
+    PROTOM_VERSION_NAME="1.0.$n"
+  else
+    PROTOM_VERSION_NAME="1.1.$((n - first_1_1_run))"
+  fi
+  PROTOM_VERSION_CODE=$((n + 1))
+  PROTOM_RELEASE_TAG="v$PROTOM_VERSION_NAME"
+}
+
+cmd_version() {
+  [ $# -eq 1 ] || usage
+  set_client_version "$1"
+  printf 'PROTOM_VERSION_NAME=%s\nPROTOM_VERSION_CODE=%s\nPROTOM_RELEASE_TAG=%s\n' \
+    "$PROTOM_VERSION_NAME" "$PROTOM_VERSION_CODE" "$PROTOM_RELEASE_TAG"
 }
 
 validate_repo() {
@@ -469,8 +493,10 @@ cmd_publish() {
   validate_repo
   local repo=$GITHUB_REPOSITORY
   [[ $tag =~ $TAG_RE ]] || die "invalid client release tag: $tag"
-  if [ -n "${GITHUB_RUN_NUMBER:-}" ] && [ "$tag" != "v1.0.$GITHUB_RUN_NUMBER" ]; then
-    die "tag $tag does not match GITHUB_RUN_NUMBER=$GITHUB_RUN_NUMBER"
+  if [ -n "${GITHUB_RUN_NUMBER:-}" ]; then
+    set_client_version "$GITHUB_RUN_NUMBER"
+    [ "$tag" = "$PROTOM_RELEASE_TAG" ] ||
+      die "tag $tag does not match GITHUB_RUN_NUMBER=$GITHUB_RUN_NUMBER (expected $PROTOM_RELEASE_TAG)"
   fi
   [[ $sha =~ ^[0-9a-f]{40}$ ]] || die "invalid commit SHA: $sha"
   [ -n "${GH_TOKEN:-}" ] || die "GH_TOKEN is required in the publish job"
@@ -540,7 +566,7 @@ cmd_publish() {
       echo "- Commit: \`$sha\`"
       echo "- Branch: \`$branch\`"
       if [ -n "${GITHUB_RUN_NUMBER:-}" ]; then
-        echo "- Android: versionName \`1.0.${GITHUB_RUN_NUMBER}\`, versionCode \`$((GITHUB_RUN_NUMBER + 1))\`"
+        echo "- Android: versionName \`$PROTOM_VERSION_NAME\`, versionCode \`$PROTOM_VERSION_CODE\`"
       fi
       echo "- Workflow: ${GITHUB_SERVER_URL:-https://github.com}/${repo}/actions/runs/${GITHUB_RUN_ID:-unknown}"
       echo
@@ -613,6 +639,7 @@ cmd=${1:-}
 [ $# -gt 0 ] || usage
 shift
 case "$cmd" in
+  version) cmd_version "$@" ;;
   collect) cmd_collect "$@" ;;
   stage) cmd_stage "$@" ;;
   verify-release) [ $# -eq 1 ] || usage; verify_release "$1" ;;

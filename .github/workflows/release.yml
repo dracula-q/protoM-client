@@ -15,6 +15,8 @@ env:
 jobs:
   build:
     name: Vet, test and build client artifacts
+    outputs:
+      release_tag: ${{ steps.version.outputs.PROTOM_RELEASE_TAG }}
     if: >-
       github.repository == 'dracula-q/protoM-client' &&
       github.ref == 'refs/heads/main' &&
@@ -95,18 +97,11 @@ jobs:
         run: go test ./...
 
       - name: Compute client release version
+        id: version
         run: |
           set -euo pipefail
-          [[ $GITHUB_RUN_NUMBER =~ ^[0-9]+$ ]]
-          tag="v1.0.${GITHUB_RUN_NUMBER}"
-          name="1.0.${GITHUB_RUN_NUMBER}"
-          code=$((GITHUB_RUN_NUMBER + 1))
-          {
-            echo "PROTOM_VERSION_NAME=$name"
-            echo "PROTOM_VERSION_CODE=$code"
-            echo "PROTOM_RELEASE_TAG=$tag"
-          } >> "$GITHUB_ENV"
-          echo "Release tag=$tag versionName=$name versionCode=$code"
+          bash scripts/test-release-version.sh
+          bash scripts/ci-release.sh version "$GITHUB_RUN_NUMBER" | tee -a "$GITHUB_ENV" "$GITHUB_OUTPUT"
 
       - name: Build CLI archives
         run: |
@@ -223,7 +218,7 @@ jobs:
         if: steps.fresh.outputs.fresh == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          PROTOM_RELEASE_TAG: ${{ needs.build.outputs.release_tag }}
         run: |
           set -euo pipefail
-          tag="v1.0.${GITHUB_RUN_NUMBER}"
-          bash scripts/ci-release.sh publish "$tag" "$GITHUB_SHA" main release
+          bash scripts/ci-release.sh publish "$PROTOM_RELEASE_TAG" "$GITHUB_SHA" main release

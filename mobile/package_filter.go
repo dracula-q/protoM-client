@@ -23,7 +23,7 @@ func packageNames(list []string) []string {
 
 func desiredAndroidPackages(st settings.SplitTunnelSettings) profiles.AppSplitConfig {
 	s := normalizeSplitTunnelSettings(st)
-	if s.Mode == settings.SplitTunnelDisabled || (s.Mode == settings.SplitTunnelInclude && len(s.Apps) == 0 && len(s.Domains)+len(s.CIDRs) > 0) {
+	if s.Mode == settings.SplitTunnelDisabled {
 		return profiles.AppSplitConfig{Mode: profiles.AppSplitDisabled}
 	}
 	apps := slices.DeleteFunc(s.Apps, func(pkg string) bool { return pkg == "dev.protom.client" })

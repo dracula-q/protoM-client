@@ -1591,7 +1591,6 @@ func evaluateRouteConfigJSON(cfg core.RoutingConfig, serverNames []string, netwo
 		return mustMarshalJSON(d)
 	}
 	if scope.nativeSelected {
-		cfg = withVPNAppSelectionFallback(cfg, true)
 		// The OS has selected admitted packets; Android does not attribute
 		// individual packet owners to this router.
 		app = ""
@@ -2002,7 +2001,7 @@ func compileProfileRoutingConfig(
 	resolved := resolveMetaServerNames(meta, allServers)
 	// VPN startup verifies any imported app scope against the actual OS filter.
 	resolved.AppSplit = profiles.AppSplitConfig{}
-	return routingcompile.BuildCoreRoutingConfig(resolved, splitCfg, allSets)
+	return routingcompile.BuildAndroidCoreRoutingConfig(resolved, splitCfg, allSets)
 }
 
 func compileProfileRoutingConfigPtr(

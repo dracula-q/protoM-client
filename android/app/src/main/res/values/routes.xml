@@ -3,14 +3,14 @@
     <!-- Routing · Domains tab (global domain and network lists) -->
     <string name="routes_tab_domains">Domains</string>
     <string name="routes_domains_mode_label">Mode</string>
-    <string name="routes_split_mode_disabled">All via VPN</string>
-    <string name="routes_split_mode_exclude">List — direct</string>
-    <string name="routes_split_mode_include">Only list via VPN</string>
-    <string name="routes_split_desc_disabled">The global domain and network list is not used — sites follow the profile rules.</string>
-    <string name="routes_split_desc_exclude">Domains and IPs listed below go direct (without VPN); everything else goes through VPN.</string>
-    <string name="routes_split_desc_include">Only domains and IPs listed below go through VPN; everything else goes direct.</string>
+    <string name="routes_split_mode_disabled">Off</string>
+    <string name="routes_split_mode_exclude">VPN except listed</string>
+    <string name="routes_split_mode_include">VPN only for listed</string>
+    <string name="routes_split_desc_disabled">This list is off. Traffic from apps included in the VPN follows profile rules.</string>
+    <string name="routes_split_desc_exclude">Listed domains and networks go direct; the rest use VPN. An empty list bypasses nothing. App selection is unchanged; matching profile rules take priority.</string>
+    <string name="routes_split_desc_include">Listed domains and networks use VPN; the rest go direct. With an empty list, this filter sends nothing through VPN. App selection is unchanged; matching profile rules take priority.</string>
     <string name="routes_domains_section">Domains</string>
-    <string name="routes_domains_hint">A domain covers subdomains; *.example.com covers subdomains only.</string>
+    <string name="routes_domains_hint">A domain includes its subdomains; *.example.com matches only subdomains. To choose a different action for one domain, add it under Personal rules.</string>
     <string name="routes_domains_placeholder">example.com / .ru / *.example.com</string>
     <string name="routes_domains_empty">No domains yet</string>
     <string name="routes_domains_invalid">Enter a valid domain, e.g. example.com, .ru or *.example.com</string>

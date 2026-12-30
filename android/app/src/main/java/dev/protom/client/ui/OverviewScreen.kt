@@ -1082,6 +1082,14 @@ private fun ChartsPanelCard(
     }
 }
 
+// UDP records have a blank outbound until a server confirms the first send.
+// Keep them visible in All, but don't count them as confirmed VPN traffic.
+internal fun isConfirmedVpnOutbound(outbound: String): Boolean {
+    val value = outbound.trim()
+    return value.isNotEmpty() && !value.equals("direct", ignoreCase = true) &&
+        !value.equals("block", ignoreCase = true)
+}
+
 @Composable
 private fun ConnectionsPanelCard(
     uiState: ClientUiState,
@@ -1100,7 +1108,7 @@ private fun ConnectionsPanelCard(
                 "active" -> c.active
                 "closed" -> !c.active
                 "direct" -> c.outbound.equals("direct", ignoreCase = true)
-                "proxy" -> !c.outbound.equals("direct", ignoreCase = true) && !c.outbound.equals("block", ignoreCase = true)
+                "proxy" -> isConfirmedVpnOutbound(c.outbound)
                 else -> true
             }
             val qMatch = q.isEmpty() ||

@@ -34,6 +34,9 @@ func TestSettingsPersistenceAndMemoryOnlyMode(t *testing.T) {
 		t.Fatalf("expected no settings.json in memory-only mode, stat err=%v", err)
 	}
 	// RebindSecrets to persistent storage migrates in-memory settings cleanly.
+	if err := memCtrl.SetSplitTunnelJSON(`{"mode":"disabled","domain_mode":"include"}`); err != nil {
+		t.Fatal(err)
+	}
 	if err := memCtrl.RebindSecrets(newMemSecretBridge(true)); err != nil {
 		t.Fatalf("RebindSecrets: %v", err)
 	}
@@ -43,6 +46,9 @@ func TestSettingsPersistenceAndMemoryOnlyMode(t *testing.T) {
 	}
 	if migrated.Language != "ru" || !migrated.Autostart || !migrated.AutoConnect || !migrated.KillSwitch {
 		t.Fatalf("migrated settings mismatch: %+v", migrated)
+	}
+	if migrated.SplitTunnel.Mode != "disabled" || migrated.SplitTunnel.DomainMode != "include" {
+		t.Fatalf("empty explicit domain allowlist lost on rebind: %+v", migrated.SplitTunnel)
 	}
 	_ = memCtrl.Close()
 

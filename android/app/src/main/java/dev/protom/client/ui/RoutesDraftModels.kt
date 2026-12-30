@@ -64,7 +64,7 @@ data class SplitAppsDraft(
     val initialMode: SplitTunnelMode = mode,
 )
 
-// A list-only draft follows edits to the shared mode on the other tab.
+// A list-only draft follows a readback of its own mode, never the other editor's.
 fun SplitAppsDraft.followMode(current: SplitTunnelMode) =
     if (mode == initialMode) copy(mode = current, initialMode = current) else this
 
@@ -72,7 +72,7 @@ fun SplitDomainsDraft.followMode(current: SplitTunnelMode) =
     if (mode == initialMode) copy(mode = current, initialMode = current) else this
 
 fun SplitDomainsDraft.matches(persisted: SplitTunnelUi): Boolean =
-    mode == persisted.mode && domains == persisted.domains && cidrs == persisted.cidrs
+    mode == persisted.domainMode && domains == persisted.domains && cidrs == persisted.cidrs
 
 fun SplitAppsDraft.matches(persisted: SplitTunnelUi): Boolean =
     mode == persisted.mode && apps == persisted.apps

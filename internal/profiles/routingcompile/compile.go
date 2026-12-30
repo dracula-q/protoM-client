@@ -22,23 +22,50 @@ func ShouldUseCoreRouter(meta profiles.ProfileMeta, splitCfg core.SplitTunnelCon
 // BuildCoreRoutingConfig compiles the profile with legacy app matching for
 // consumers which do not enforce a desktop process allow-list.
 func BuildCoreRoutingConfig(meta profiles.ProfileMeta, splitCfg core.SplitTunnelConfig, ruleSets []profiles.RuleSet) core.RoutingConfig {
-	return buildCoreRoutingConfig(meta, splitCfg, ruleSets, false)
+	return buildCoreRoutingConfig(meta, splitCfg, ruleSets, legacyCompiler)
 }
 
 // BuildDesktopCoreRoutingConfig also constrains destination rules to the
 // selected applications in profile INCLUDE mode. Desktop callers have socket
 // owner attribution; this app gate must not be added to Android's OS filter.
 func BuildDesktopCoreRoutingConfig(meta profiles.ProfileMeta, splitCfg core.SplitTunnelConfig, ruleSets []profiles.RuleSet) core.RoutingConfig {
-	return buildCoreRoutingConfig(meta, splitCfg, ruleSets, true)
+	return buildCoreRoutingConfig(meta, splitCfg, ruleSets, desktopCompiler)
 }
 
-func buildCoreRoutingConfig(meta profiles.ProfileMeta, splitCfg core.SplitTunnelConfig, ruleSets []profiles.RuleSet, scopeAppInclude bool) core.RoutingConfig {
+// BuildAndroidCoreRoutingConfig compiles destinations for packets already
+// admitted by Android's independent package gate. Explicit profile rules
+// precede list membership. A named profile exit selects where VPN traffic
+// goes, not whether unmatched traffic enters the VPN in domain INCLUDE mode.
+func BuildAndroidCoreRoutingConfig(meta profiles.ProfileMeta, splitCfg core.SplitTunnelConfig, ruleSets []profiles.RuleSet) core.RoutingConfig {
+	return buildCoreRoutingConfig(meta, splitCfg, ruleSets, androidCompiler)
+}
+
+type compilerTarget int
+
+const (
+	legacyCompiler compilerTarget = iota
+	desktopCompiler
+	androidCompiler
+)
+
+func buildCoreRoutingConfig(meta profiles.ProfileMeta, splitCfg core.SplitTunnelConfig, ruleSets []profiles.RuleSet, target compilerTarget) core.RoutingConfig {
 	base := core.RoutingConfigFromSplit(splitCfg)
 	compile := profiles.CompileProfileRoutingPlan
-	if scopeAppInclude {
+	if target == desktopCompiler {
 		compile = profiles.CompileDesktopProfileRoutingPlan
 	}
-	plan := compile(meta, string(base.DefaultAction), ruleSets)
+	defaultAction := base.DefaultAction
+	independentInclude := target != legacyCompiler && splitCfg.NormalizedMode() == core.SplitTunnelInclude
+	if independentInclude {
+		defaultAction = core.RouteActionProxy
+	}
+	plan := compile(meta, string(defaultAction), ruleSets)
+	if independentInclude {
+		for i := range base.Rules {
+			base.Rules[i].Action = core.RouteAction(plan.DefaultAction).Normalized()
+		}
+		plan.DefaultAction = string(core.RouteActionDirect)
+	}
 
 	var failoverPtr *bool
 	if plan.OutboundFailover != nil {
@@ -55,7 +82,7 @@ func buildCoreRoutingConfig(meta profiles.ProfileMeta, splitCfg core.SplitTunnel
 		},
 	}
 	if plan.HasAppInclude {
-		out.AppInclude = &core.AppIncludePolicy{Apps: slices.Clone(plan.IncludedApps)}
+		out.AppInclude = &core.AppIncludePolicy{Apps: slices.Clone(plan.IncludedApps), UseDestinationFallback: independentInclude}
 	}
 	out.AppExclude = slices.Clone(plan.ExcludedApps)
 

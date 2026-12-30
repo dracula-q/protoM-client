@@ -34,14 +34,17 @@ func (st *Stack) needsDNSSniff() bool {
 	if st == nil {
 		return false
 	}
-	return st.dnsCache != nil || st.split.Active() || st.activeRouter().Active()
+	return st.dnsCache != nil || st.activeRouter() != nil || st.split.Active()
 }
 
 func (st *Stack) shouldSniffTCP(dst netip.AddrPort) bool {
 	if st == nil || dst.Port() == 53 {
 		return false
 	}
-	return st.cfg.SniffDomain || st.activeRouter().HasDomainRules() || st.split.HasDomainRules()
+	if r := st.activeRouter(); r != nil {
+		return st.cfg.SniffDomain || r.HasDomainRules()
+	}
+	return st.cfg.SniffDomain || st.split.HasDomainRules()
 }
 
 func (st *Stack) resolveProcess(network string, src, dst netip.AddrPort) string {
@@ -63,7 +66,9 @@ func (st *Stack) shouldDirect(dst netip.Addr) bool {
 }
 
 func (st *Stack) resolveRoute(network, host string, ip netip.Addr, port uint16, app string) core.RouteDecision {
-	if r := st.activeRouter(); r != nil && r.Active() {
+	// A compiled default-only router is still a complete policy. Falling back
+	// to the startup split matcher here resurrects rules removed by a reload.
+	if r := st.activeRouter(); r != nil {
 		target := core.RouteTarget{
 			Network: network,
 			Host:    host,
@@ -191,7 +196,7 @@ func (st *Stack) isDNSBypassed(dst netip.Addr) bool {
 	if st.dns.virtualIP.IsValid() && uip == st.dns.virtualIP {
 		return false
 	}
-	if r := st.activeRouter(); r != nil && r.Active() {
+	if r := st.activeRouter(); r != nil {
 		return r.IsDNSBypassed(uip)
 	}
 	if st.split == nil || !st.split.Active() {
@@ -235,10 +240,11 @@ func (st *Stack) inspectDNSResponse(msg []byte) {
 	if st.dnsCache != nil {
 		st.dnsCache.Record(qname, ips, ttl)
 	}
-	if st.split != nil && st.split.Active() {
-		st.split.RecordDNS(qname, ips, ttl)
-	}
-	if r := st.activeRouter(); r != nil && r.Active() {
+	// Keep DNS evidence across policy changes even when the current router
+	// has no explicit rules; the next policy may use the already-cached name.
+	if r := st.activeRouter(); r != nil {
 		r.RecordDNS(qname, ips, ttl)
+	} else if st.split != nil && st.split.Active() {
+		st.split.RecordDNS(qname, ips, ttl)
 	}
 }

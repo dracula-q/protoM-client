@@ -100,7 +100,7 @@ class RoutesScreenLogicTest {
     }
 
     @Test
-    fun untouchedModeFollowsOtherTabAndExplicitModeChoiceIsPreserved() {
+    fun untouchedModeFollowsItsOwnReadbackAndExplicitModeChoiceIsPreserved() {
         val a = SplitAppsDraft(SplitTunnelMode.EXCLUDE, listOf("test.browser"))
         assertEquals(SplitTunnelMode.INCLUDE, a.followMode(SplitTunnelMode.INCLUDE).mode)
         assertEquals(SplitTunnelMode.DISABLED, a.copy(mode = SplitTunnelMode.DISABLED).followMode(SplitTunnelMode.INCLUDE).mode)
@@ -113,6 +113,7 @@ class RoutesScreenLogicTest {
     fun draftHelpersDetectCleanAndDirtySplitLists() {
         val persisted = SplitTunnelUi(
             mode = SplitTunnelMode.EXCLUDE,
+            domainMode = SplitTunnelMode.EXCLUDE,
             domains = listOf("example.com"),
             cidrs = listOf("10.0.0.0/8"),
             apps = listOf("com.example.app"),

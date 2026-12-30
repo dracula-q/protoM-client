@@ -530,8 +530,8 @@ fun RoutesScreen(
         var domainsSubmitted = screenState.domainsSubmitted
         val domainsAcked = domainsAck != null && domainsAck.seq > screenState.domainsSubmittedAckSeq
         if (domainsSubmitted != null && domainsAcked) {
-            if (domainsAck?.ok == true && screenState.domainsDraft?.followMode(persisted.mode) ==
-                domainsSubmitted.followMode(persisted.mode)) screenState.domainsDraft = null
+            if (domainsAck?.ok == true && screenState.domainsDraft?.followMode(persisted.domainMode) ==
+                domainsSubmitted.followMode(persisted.domainMode)) screenState.domainsDraft = null
             screenState.domainsSubmitted = null
             domainsSubmitted = null
         }
@@ -544,7 +544,7 @@ fun RoutesScreen(
             appsSubmitted = null
         }
         val d = screenState.domainsDraft
-        if (d != null && d.followMode(persisted.mode).matches(persisted) && domainsSubmitted == null) {
+        if (d != null && d.followMode(persisted.domainMode).matches(persisted) && domainsSubmitted == null) {
             screenState.domainsDraft = null
         }
         val a = screenState.appsDraft

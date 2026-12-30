@@ -40,10 +40,12 @@ enum class SplitTunnelMode(val wireValue: String) {
 }
 
 data class SplitTunnelUi(
+    /** OS package selection. Destination edits must never change this field. */
     val mode: SplitTunnelMode = SplitTunnelMode.DISABLED,
     val domains: List<String> = emptyList(),
     val cidrs: List<String> = emptyList(),
     val apps: List<String> = emptyList(),
+    val domainMode: SplitTunnelMode = SplitTunnelMode.DISABLED,
 )
 
 /**
@@ -54,10 +56,16 @@ enum class SplitEditor(val ackChannel: String) {
     APPS("split:apps"), DESTINATIONS("split:destinations");
 
     fun merge(current: SplitTunnelUi, displayed: SplitTunnelUi, edited: SplitTunnelUi): SplitTunnelUi {
-        val mode = if (edited.mode != displayed.mode) edited.mode else current.mode
         return when (this) {
-            APPS -> current.copy(mode = mode, apps = edited.apps)
-            DESTINATIONS -> current.copy(mode = mode, domains = edited.domains, cidrs = edited.cidrs)
+            APPS -> current.copy(
+                mode = if (edited.mode != displayed.mode) edited.mode else current.mode,
+                apps = edited.apps,
+            )
+            DESTINATIONS -> current.copy(
+                domainMode = if (edited.domainMode != displayed.domainMode) edited.domainMode else current.domainMode,
+                domains = edited.domains,
+                cidrs = edited.cidrs,
+            )
         }
     }
 }

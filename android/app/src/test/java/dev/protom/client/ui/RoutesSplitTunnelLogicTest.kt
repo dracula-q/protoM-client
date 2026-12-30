@@ -89,7 +89,8 @@ class RoutesSplitTunnelLogicTest {
             domains = listOf("example.com", ".ru"),
             cidrs = listOf("192.0.2.0/24"),
         )
-        assertEquals(SplitTunnelMode.EXCLUDE, domains.mode)
+        assertEquals(SplitTunnelMode.DISABLED, domains.mode)
+        assertEquals(SplitTunnelMode.EXCLUDE, domains.domainMode)
         assertEquals(listOf("example.com", ".ru"), domains.domains)
         assertEquals(listOf("192.0.2.0/24"), domains.cidrs)
         assertEquals(listOf("com.example.app"), domains.apps)
@@ -100,6 +101,7 @@ class RoutesSplitTunnelLogicTest {
             apps = listOf("org.example.browser"),
         )
         assertEquals(SplitTunnelMode.INCLUDE, apps.mode)
+        assertEquals(SplitTunnelMode.EXCLUDE, apps.domainMode)
         assertEquals(listOf("example.com", ".ru"), apps.domains)
         assertEquals(listOf("192.0.2.0/24"), apps.cidrs)
         assertEquals(listOf("org.example.browser"), apps.apps)

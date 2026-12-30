@@ -87,7 +87,7 @@ func (c *Controller) reloadActiveProfileRouting(meta profiles.ProfileMeta) (core
 	if snap.State != core.StateRunning || snap.ProfileID != meta.ID {
 		return core.RoutingReloadResult{Status: core.RoutingStatusSaved, Reason: "profile is not the active session"}, nil
 	}
-	selected, known := c.vpnNativeAppScope(snap.SessionID)
+	_, known := c.vpnNativeAppScope(snap.SessionID)
 	if !known {
 		return core.RoutingReloadResult{
 			Status: core.RoutingStatusPendingApply, PolicyRevision: snap.PolicyRevision,
@@ -115,10 +115,10 @@ func (c *Controller) reloadActiveProfileRouting(meta profiles.ProfileMeta) (core
 				Reason: "Android package filter changed; reconnect to apply it",
 			}, nil
 		}
-		if norm.Mode == "include" && len(norm.Apps)+len(norm.Domains)+len(norm.CIDRs) == 0 {
+		if norm.Mode == "include" && len(norm.Apps) == 0 {
 			return core.RoutingReloadResult{
 				Status: core.RoutingStatusPendingApply, PolicyRevision: snap.PolicyRevision, NeedsReconnect: true,
-				Reason: "VPN application or destination selection is empty",
+				Reason: "VPN application selection is empty",
 			}, nil
 		}
 		splitCfg = vpnDestinationRules(norm)
@@ -130,7 +130,6 @@ func (c *Controller) reloadActiveProfileRouting(meta profiles.ProfileMeta) (core
 		allServers = ps.ListServers()
 	}
 	rc := compileProfileRoutingConfig(meta, splitCfg, allSets, allServers)
-	rc = withVPNAppSelectionFallback(rc, selected)
 	return c.engine.ReloadRoutingForSession(snap.SessionID, &rc, splitCfg)
 }
 

@@ -76,12 +76,12 @@ internal fun RoutesListsPane(
 ) {
     val reducedMotion = rememberReducedMotion()
     val persistedSplit = uiState.settings.splitTunnel
-    val domains = domainsDraft?.followMode(persistedSplit.mode) ?: SplitDomainsDraft(
-        mode = persistedSplit.mode,
+    val domains = domainsDraft?.followMode(persistedSplit.domainMode) ?: SplitDomainsDraft(
+        mode = persistedSplit.domainMode,
         domains = persistedSplit.domains,
         cidrs = persistedSplit.cidrs,
     )
-    val domainsHasUnsaved = domains.mode != persistedSplit.mode ||
+    val domainsHasUnsaved = domains.mode != persistedSplit.domainMode ||
         domains.domains != persistedSplit.domains ||
         domains.cidrs != persistedSplit.cidrs
     val domainsSaveSession = rememberSaveCommitSession(
