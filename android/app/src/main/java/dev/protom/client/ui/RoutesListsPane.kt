@@ -47,6 +47,7 @@ import dev.protom.client.state.ClientUiState
 import dev.protom.client.state.Formatters
 import dev.protom.client.state.ProfileRuleSetLinkUi
 import dev.protom.client.state.RuleSetUi
+import dev.protom.client.state.SplitEditor
 import java.util.Locale
 
 /**
@@ -75,7 +76,7 @@ internal fun RoutesListsPane(
 ) {
     val reducedMotion = rememberReducedMotion()
     val persistedSplit = uiState.settings.splitTunnel
-    val domains = domainsDraft ?: SplitDomainsDraft(
+    val domains = domainsDraft?.followMode(persistedSplit.mode) ?: SplitDomainsDraft(
         mode = persistedSplit.mode,
         domains = persistedSplit.domains,
         cidrs = persistedSplit.cidrs,
@@ -87,8 +88,8 @@ internal fun RoutesListsPane(
         key = "domains-split",
         dirty = domainsHasUnsaved,
         fingerprint = domains,
-        ack = uiState.persistAckFor(SaveCommitLogic.CHANNEL_SPLIT),
-        channel = SaveCommitLogic.CHANNEL_SPLIT,
+        ack = uiState.persistAckFor(SplitEditor.DESTINATIONS.ackChannel),
+        channel = SplitEditor.DESTINATIONS.ackChannel,
     )
     fun updateDomains(next: SplitDomainsDraft) {
         onDomainsDraftChange(
@@ -160,7 +161,7 @@ internal fun RoutesListsPane(
     val editingDiffers = activeSessionProfile != null && selectedProfile != null &&
         activeSessionProfile.id != selectedProfile.id
     val singleServer = RoutesScreenLogic.singleServerName(selectedProfile?.serverNames.orEmpty())
-    val persistedDefault = detail?.routing?.defaultAction?.ifBlank { "proxy" } ?: "proxy"
+    val persistedDefault = RoutesScreenLogic.profileFallback(detail?.routing?.defaultAction)
     val activePreset = presets.firstOrNull { it.id == detail?.activePresetId }
     val layers = detail?.routingLayers.orEmpty()
     val catalogSummary = listOfNotNull(
@@ -694,13 +695,14 @@ internal fun RoutesListsPane(
                 Spacer(modifier = Modifier.width(PmSpace.s2))
                 SaveCommitPrimaryButton(
                     dirty = domainsHasUnsaved,
-                    saving = domainsSaveSession.saving,
+                    saving = domainsSaveSession.saving || domainsSubmitted != null,
                     canSubmit = domainsHasUnsaved,
                     modifier = Modifier.testTag("domains_save"),
                     onSave = {
-                        if (domainsSaveSession.begin(domains)) {
+                        if (domainsSubmitted == null && domainsSaveSession.begin(domains)) {
                             onDomainsSubmitted(domains)
-                            callbacks.onSaveSplitTunnel(
+                            callbacks.onSaveSplitEdit(
+                                SplitEditor.DESTINATIONS, persistedSplit,
                                 RoutesSplitTunnelLogic.mergeDomainsDraft(
                                     persisted = persistedSplit,
                                     mode = domains.mode,

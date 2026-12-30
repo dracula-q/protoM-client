@@ -226,6 +226,18 @@ class RoutesUiRegressionTest {
     }
 
     @Test
+    fun firstAppsFrameDoesNotReportEverySavedPackageAsMissing() {
+        val state = routesState(
+            tab = RulesTab.APPS,
+            splitTunnel = SplitTunnelUi(mode = SplitTunnelMode.INCLUDE, apps = listOf("org.example.installed")),
+        )
+        setRoutes(state, routesCallbacks(), width = 640, height = 300, forceViewport = true)
+        composeRule.onNodeWithText("Loading apps…").assertLaidOut()
+        composeRule.onNodeWithText("Saved apps not found in the app list").assertDoesNotExist()
+        composeRule.onNodeWithText("not listed").assertDoesNotExist()
+    }
+
+    @Test
     fun appsTabShowsMultipleRowsAndFiltersImmediatelyInPortrait() {
         val apps = (1..8).map { idx ->
             InstalledAppInfo("org.example.app$idx", "App $idx")

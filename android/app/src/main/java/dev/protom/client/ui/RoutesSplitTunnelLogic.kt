@@ -105,6 +105,12 @@ object RoutesSplitTunnelLogic {
     fun visibleSelectedApps(mode: SplitTunnelMode, apps: List<String>): Set<String> =
         if (appSelectionEnabled(mode)) apps.toSet() else emptySet()
 
+    fun missingSavedApps(catalogKnown: Boolean, saved: List<String>, installed: Set<String>, query: String): List<String> {
+        if (!catalogKnown) return emptyList()
+        val q = query.trim()
+        return saved.filter { pkg -> pkg !in installed && pkg.contains(q, ignoreCase = true) }
+    }
+
     fun visibleUninstalledSelected(mode: SplitTunnelMode, apps: List<String>): List<String> =
         if (appSelectionEnabled(mode)) apps else emptyList()
 

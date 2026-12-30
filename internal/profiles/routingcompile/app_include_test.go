@@ -104,8 +104,8 @@ func TestProfileAppIncludeIsDestinationPolicyScope(t *testing.T) {
 
 	meta.DefaultRouteAction = profiles.RouteActionBlock
 	blockCfg := routingcompile.BuildDesktopCoreRoutingConfig(meta, split, sets)
-	if d, err := core.EvaluateRoute(blockCfg, core.RouteTarget{Network: "tcp", Host: "through.example", App: unselected}); err != nil || d.Action != core.RouteActionBlock {
-		t.Errorf("explicit default block still applies outside selection: %+v, %v", d, err)
+	if d, err := core.EvaluateRoute(blockCfg, core.RouteTarget{Network: "tcp", Host: "through.example", App: unselected}); err != nil || d.Action != core.RouteActionDirect {
+		t.Errorf("legacy Block default must not capture unselected apps: %+v, %v", d, err)
 	}
 
 	meta.DefaultRouteAction = profiles.RouteActionDirect

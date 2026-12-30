@@ -281,7 +281,7 @@ func TestAppSplitExcludeIncludeAndDefaultRouteActionLosslessF02(t *testing.T) {
 		t.Fatalf("non-included app chromium -> got (%+v, %v), want direct", dec, err)
 	}
 
-	// 3. DefaultRouteAction: "direct" lossless persistence across rename-only SaveProfile & PatchProfile (F02)!
+	// 3. Legacy Direct fallback becomes VPN; renames preserve rules and credentials.
 	blockQUIC := false
 	profDirect, err := pStore.CreateProfile(profiles.ProfileSpec{
 		Name:               "AntiZapret Custom",
@@ -304,14 +304,14 @@ func TestAppSplitExcludeIncludeAndDefaultRouteActionLosslessF02(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateProfile DefaultRouteAction=direct: %v", err)
 	}
-	if profDirect.DefaultRouteAction != profiles.RouteActionDirect {
-		t.Fatalf("DefaultRouteAction = %q, want direct", profDirect.DefaultRouteAction)
+	if profDirect.DefaultRouteAction != profiles.RouteActionProxy {
+		t.Fatalf("DefaultRouteAction = %q, want proxy", profDirect.DefaultRouteAction)
 	}
 	if profDirect.RoutingRules[0].Value != "xn--p1ai" {
 		t.Fatalf("expected .рф rule normalized to xn--p1ai, got %q", profDirect.RoutingRules[0].Value)
 	}
 
-	// Rename-only SaveProfile MUST preserve DefaultRouteAction == "direct", auth, flags, and rules!
+	// Rename-only SaveProfile MUST preserve the migrated VPN fallback, auth, flags, and rules!
 	afterSave, err := pStore.SaveProfile(profDirect.ID, profiles.ProfileSpec{
 		ExpectedRevision: profDirect.Revision(),
 		Name:             "AntiZapret Renamed",
@@ -319,14 +319,14 @@ func TestAppSplitExcludeIncludeAndDefaultRouteActionLosslessF02(t *testing.T) {
 	if err != nil {
 		t.Fatalf("SaveProfile rename: %v", err)
 	}
-	if afterSave.DefaultRouteAction != profiles.RouteActionDirect || !afterSave.HasAuth || !afterSave.DisableUDP || afterSave.BlockQUIC == nil || *afterSave.BlockQUIC {
+	if afterSave.DefaultRouteAction != profiles.RouteActionProxy || !afterSave.HasAuth || !afterSave.DisableUDP || afterSave.BlockQUIC == nil || *afterSave.BlockQUIC {
 		t.Fatalf("F02 loss on SaveProfile: %+v", afterSave)
 	}
 	if !slices.Equal(afterSave.RuleSetIDs, profDirect.RuleSetIDs) {
 		t.Fatalf("RuleSetIDs lost: got %v, want %v", afterSave.RuleSetIDs, profDirect.RuleSetIDs)
 	}
 
-	// Rename-only PatchProfile MUST ALSO preserve DefaultRouteAction == "direct"!
+	// Rename-only PatchProfile MUST ALSO preserve the migrated VPN fallback!
 	newName := "AntiZapret Patched"
 	afterPatch, err := pStore.PatchProfile(profDirect.ID, profiles.ProfilePatch{
 		ExpectedRevision: afterSave.Revision(),
@@ -335,7 +335,7 @@ func TestAppSplitExcludeIncludeAndDefaultRouteActionLosslessF02(t *testing.T) {
 	if err != nil {
 		t.Fatalf("PatchProfile rename: %v", err)
 	}
-	if afterPatch.DefaultRouteAction != profiles.RouteActionDirect {
+	if afterPatch.DefaultRouteAction != profiles.RouteActionProxy {
 		t.Fatalf("DefaultRouteAction lost on PatchProfile: %q", afterPatch.DefaultRouteAction)
 	}
 
@@ -346,8 +346,8 @@ func TestAppSplitExcludeIncludeAndDefaultRouteActionLosslessF02(t *testing.T) {
 	if dec, _ := core.EvaluateRoute(rcAntiZapret, core.RouteTarget{Network: "tcp", Host: "госуслуги.рф"}); dec.Action != core.RouteActionDirect {
 		t.Fatalf("госуслуги.рф under .рф rule = %q, want direct", dec.Action)
 	}
-	if dec, _ := core.EvaluateRoute(rcAntiZapret, core.RouteTarget{Network: "tcp", Host: "unblocked.example.org"}); dec.Action != core.RouteActionDirect {
-		t.Fatalf("unblocked.example.org with DefaultRouteAction=direct = %q, want direct", dec.Action)
+	if dec, _ := core.EvaluateRoute(rcAntiZapret, core.RouteTarget{Network: "tcp", Host: "unblocked.example.org"}); dec.Action != core.RouteActionProxy {
+		t.Fatalf("unblocked.example.org with migrated fallback = %q, want proxy", dec.Action)
 	}
 
 	// 4. AppSplit Include ("Only via VPN") with EMPTY Apps list MUST default to Direct
@@ -446,7 +446,8 @@ func TestAppSplitExcludeIncludeAndDefaultRouteActionLosslessF02(t *testing.T) {
 		t.Fatalf("PresetBypassRussia + empty AppSplitInclude -> (%+v, %v), want direct", dec, err)
 	}
 
-	// Explicit DefaultRouteAction="block" is still preserved under AppSplitInclude!
+	// Obsolete global Block becomes VPN inside the scope; an empty selection
+	// still captures no applications, rather than turning into a system blocker.
 	blockAct := profiles.RouteActionBlock
 	presetBlockProf, err := pStore.PatchProfile(presetEmptyProf.ID, profiles.ProfilePatch{
 		ExpectedRevision:   presetEmptyProf.Revision(),
@@ -456,7 +457,7 @@ func TestAppSplitExcludeIncludeAndDefaultRouteActionLosslessF02(t *testing.T) {
 		t.Fatalf("PatchProfile block: %v", err)
 	}
 	rcPresetBlock := routingcompile.BuildCoreRoutingConfig(presetBlockProf, core.SplitTunnelConfig{Mode: core.SplitTunnelDisabled}, pStore.ListRuleSets())
-	if rcPresetBlock.DefaultAction != core.RouteActionBlock {
-		t.Fatalf("explicit block DefaultRouteAction + AppSplitInclude = %q, want block", rcPresetBlock.DefaultAction)
+	if presetBlockProf.DefaultRouteAction != profiles.RouteActionProxy || rcPresetBlock.DefaultAction != core.RouteActionDirect {
+		t.Fatalf("legacy Block + empty app include = (%q, %q), want (proxy, direct)", presetBlockProf.DefaultRouteAction, rcPresetBlock.DefaultAction)
 	}
 }

@@ -57,39 +57,19 @@ class RoutesScreenLogicTest {
     }
 
     @Test
-    fun catchAllSliderKeepsUniqueServerPinsAndHidesDuplicateActions() {
-        assertEquals(0, RoutesScreenLogic.catchAllSliderIndex("proxy"))
-        assertEquals(0, RoutesScreenLogic.catchAllSliderIndex("server:Warsaw"))
-        assertEquals(1, RoutesScreenLogic.catchAllSliderIndex("direct"))
-        assertEquals(2, RoutesScreenLogic.catchAllSliderIndex("block"))
-        assertTrue(RoutesScreenLogic.isVpnCatchAll("server:Amsterdam"))
-
-        assertEquals(emptyList<String>(), RoutesScreenLogic.catchAllServerChoices(listOf("Warsaw")))
+    fun catchAllOffersOnlyProfileServersAndOnlyWhenThereIsAChoice() {
+        assertEquals(emptyList<String>(), RoutesScreenLogic.catchAllServerChoices(emptyList()))
+        assertEquals(emptyList<String>(), RoutesScreenLogic.catchAllServerChoices(listOf(" Warsaw", "", "Warsaw ")))
         assertEquals(
             listOf("proxy", "server:Warsaw", "server:Amsterdam"),
             RoutesScreenLogic.catchAllServerChoices(listOf("Warsaw", "Amsterdam", "Warsaw")),
         )
-
-        assertEquals(
-            "server:Warsaw",
-            RoutesScreenLogic.catchAllActionAfterSlider(0, "server:Warsaw", listOf("Warsaw", "Amsterdam")),
-        )
-        assertEquals(
-            "proxy",
-            RoutesScreenLogic.catchAllActionAfterSlider(0, "direct", listOf("Warsaw", "Amsterdam")),
-        )
-        assertEquals(
-            "direct",
-            RoutesScreenLogic.catchAllActionAfterSlider(1, "server:Warsaw", listOf("Warsaw", "Amsterdam")),
-        )
-        assertEquals(
-            "server:Warsaw",
-            RoutesScreenLogic.catchAllActionAfterSlider(0, "server:Warsaw", listOf("Warsaw")),
-        )
-        assertEquals(
-            "proxy",
-            RoutesScreenLogic.catchAllActionAfterSlider(0, "server:Gone", listOf("Warsaw", "Amsterdam")),
-        )
+        for (old in listOf(null, "", " direct ", "BLOCK")) {
+            assertEquals("proxy", RoutesScreenLogic.profileFallback(old))
+        }
+        assertEquals("server:Warsaw", RoutesScreenLogic.profileFallback("server:Warsaw"))
+        // Personal actions explicitly retain both exceptions.
+        assertTrue(RoutesScreenLogic.outboundActions(emptyList()).containsAll(listOf("direct", "block")))
     }
 
     @Test
@@ -117,6 +97,16 @@ class RoutesScreenLogicTest {
         assertFalse(RoutesScreenLogic.ruleSetUpdateVisible(RuleSetUi(id = "local")))
         assertTrue(RoutesScreenLogic.ruleSetUpdateVisible(RuleSetUi(id = "url", remoteUrl = "https://example.org/a")))
         assertTrue(RoutesScreenLogic.ruleSetUpdateVisible(RuleSetUi(id = "multi", remoteUrls = listOf("https://example.org/a"))))
+    }
+
+    @Test
+    fun untouchedModeFollowsOtherTabAndExplicitModeChoiceIsPreserved() {
+        val a = SplitAppsDraft(SplitTunnelMode.EXCLUDE, listOf("test.browser"))
+        assertEquals(SplitTunnelMode.INCLUDE, a.followMode(SplitTunnelMode.INCLUDE).mode)
+        assertEquals(SplitTunnelMode.DISABLED, a.copy(mode = SplitTunnelMode.DISABLED).followMode(SplitTunnelMode.INCLUDE).mode)
+        val d = SplitDomainsDraft(SplitTunnelMode.EXCLUDE, listOf("test.invalid"), emptyList())
+        assertEquals(SplitTunnelMode.INCLUDE, d.followMode(SplitTunnelMode.INCLUDE).mode)
+        assertEquals(SplitTunnelMode.DISABLED, d.copy(mode = SplitTunnelMode.DISABLED).followMode(SplitTunnelMode.INCLUDE).mode)
     }
 
     @Test

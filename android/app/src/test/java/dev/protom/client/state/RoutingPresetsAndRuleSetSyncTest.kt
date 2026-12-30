@@ -116,11 +116,7 @@ class RoutingPresetsAndRuleSetSyncTest {
 
         override fun applyRoutingPreset(profileId: String, presetId: String): ProfileSaveResult {
             activePreset = presetId
-            defaultAction = if (presetId == "preset-proxy-antizapret" || presetId == "preset-proxy-ru-blocked") {
-                "direct"
-            } else {
-                "proxy"
-            }
+            defaultAction = RouteRuleEditorLogic.DEFAULT_ROUTING_PRESETS.single { it.id == presetId }.defaultRouteAction
             return ProfileSaveResult(
                 ok = true,
                 profile = listProfiles().first(),
@@ -221,11 +217,11 @@ class RoutingPresetsAndRuleSetSyncTest {
         assertEquals("not_attached", ctrl.state.value.ruleSets.first().attachmentStatus)
         assertFalse(ctrl.state.value.ruleSets.first().enabled)
 
-        // Apply Proxy AntiZapret preset -> default action becomes direct and reconnect banner flag sets.
+        // Applying a catalog preset must keep a VPN default even when no rule matches.
         ctrl.applyRoutingPreset("p1", "preset-proxy-antizapret")
         runCurrent()
         assertEquals("preset-proxy-antizapret", ctrl.state.value.editingProfileDetail?.activePresetId)
-        assertEquals("direct", ctrl.state.value.editingProfileDetail?.defaultRouteAction)
+        assertEquals("proxy", ctrl.state.value.editingProfileDetail?.defaultRouteAction)
         assertTrue(ctrl.state.value.activeProfileNeedsReconnect)
 
         // Attach Bypass Iran -> atomically active & enabled.
@@ -286,6 +282,14 @@ class RoutingPresetsAndRuleSetSyncTest {
         assertTrue("preset-bypass-iran" in presetIds)
         assertTrue("preset-bypass-china" in presetIds)
         assertTrue("preset-proxy-china-blocked" in presetIds)
+        val presets = RouteRuleEditorLogic.DEFAULT_ROUTING_PRESETS
+        assertTrue(presets.all { it.defaultRouteAction == "proxy" })
+        val migrated = presets.filter { it.id in setOf("preset-proxy-antizapret", "preset-proxy-refilter", "preset-proxy-ru-blocked", "preset-proxy-china-blocked") }
+        assertEquals(4, migrated.size)
+        assertTrue(migrated.all {
+            "other destinations use the VPN fallback unless another rule matches" in it.descriptionEn &&
+                "остальное идёт через VPN, если нет другого правила" in it.descriptionRu
+        })
     }
 
     @Test

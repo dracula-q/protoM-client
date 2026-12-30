@@ -216,7 +216,7 @@ func TestBug2_RuleSetEnabledAttachmentSyncParity(t *testing.T) {
 // TestRoutingPresetsIDNZoneDefaultActionAndMirror verifies:
 //   - ListRoutingPresetsJSON & ApplyRoutingPreset (Bypass Russia, Proxy AntiZapret)
 //   - Cyrillic .рф IDN domain zone matching
-//   - DefaultRouteAction: direct persistence & runtime parity
+//   - VPN fallback with explicit Direct rule
 //   - RuleSetMirror getter/setter/validation & ListRuleSets payload fields
 func TestRoutingPresetsIDNZoneDefaultActionAndMirror(t *testing.T) {
 	ctrl := newTestController(t)
@@ -259,7 +259,7 @@ func TestRoutingPresetsIDNZoneDefaultActionAndMirror(t *testing.T) {
 		t.Fatalf("expected custom rule preserved after preset apply, got %+v", dec)
 	}
 
-	// 3. Apply "Proxy AntiZapret" preset layer: effective catch-all == direct, blocked sites -> proxy!
+	// 3. Apply "Proxy AntiZapret" preset layer: matches and fallback both use VPN.
 	azRaw, err := ctrl.ApplyRoutingPreset(pid, profiles.PresetProxyAntiZapret)
 	if err != nil {
 		t.Fatalf("ApplyRoutingPreset(proxy-antizapret): %v", err)
@@ -271,36 +271,36 @@ func TestRoutingPresetsIDNZoneDefaultActionAndMirror(t *testing.T) {
 	if dec := evalRouteDecision(t, ctrl, pid, "discord.com"); dec.Action != core.RouteActionProxy {
 		t.Fatalf("expected discord.com -> proxy under Proxy AntiZapret, got %+v", dec)
 	}
-	if dec := evalRouteDecision(t, ctrl, pid, "unlisted.example.org"); dec.Outbound != "direct" {
-		t.Fatalf("expected unlisted.example.org -> direct under Proxy AntiZapret, got %+v", dec)
+	if dec := evalRouteDecision(t, ctrl, pid, "unlisted.example.org"); dec.Action != core.RouteActionProxy {
+		t.Fatalf("expected unlisted.example.org -> VPN under Proxy AntiZapret, got %+v", dec)
 	}
 
-	// Verify profile detail reports effective_catch_all=direct, routing_layers, and active_preset_id.
+	// Verify profile detail reports effective_catch_all=proxy, routing_layers, and active_preset_id.
 	var detail mobileProfileDetail
 	if err := json.Unmarshal([]byte(ctrl.GetProfileDetailJSON(pid)), &detail); err != nil {
 		t.Fatalf("unmarshal GetProfileDetailJSON: %v", err)
 	}
-	if detail.EffectiveCatchAll != profiles.RouteActionDirect {
-		t.Fatalf("expected effective_catch_all=direct in detail, got %q", detail.EffectiveCatchAll)
+	if detail.EffectiveCatchAll != profiles.RouteActionProxy {
+		t.Fatalf("expected effective_catch_all=proxy in detail, got %q", detail.EffectiveCatchAll)
 	}
 	if detail.ActivePresetID != profiles.PresetProxyAntiZapret {
 		t.Fatalf("expected active_preset_id=%q, got %q", profiles.PresetProxyAntiZapret, detail.ActivePresetID)
 	}
 
-	// 4. Explicit .рф zone rule + DefaultRouteAction: direct via SetProfileRoutingJSON.
+	// 4. Explicit .рф Direct exception + VPN fallback via SetProfileRoutingJSON.
 	if err := ctrl.SetProfileRoutingJSON(pid, `{
 		"rules": [
-			{"id":"zone-rf","name":"RF zone","enabled":true,"domain_suffixes":[".рф"],"action":"proxy"}
+			{"id":"zone-rf","name":"RF zone","enabled":true,"domain_suffixes":[".рф"],"action":"direct"}
 		],
-		"default_action":"direct"
+		"default_action":"proxy"
 	}`); err != nil {
 		t.Fatalf("SetProfileRoutingJSON .рф: %v", err)
 	}
-	if dec := evalRouteDecision(t, ctrl, pid, "портал.рф"); dec.Action != core.RouteActionProxy {
-		t.Fatalf("expected портал.рф -> proxy via .рф zone rule, got %+v", dec)
+	if dec := evalRouteDecision(t, ctrl, pid, "портал.рф"); dec.Action != core.RouteActionDirect {
+		t.Fatalf("expected портал.рф -> direct via .рф zone rule, got %+v", dec)
 	}
-	if dec := evalRouteDecision(t, ctrl, pid, "plain.example.net"); dec.Outbound != "direct" {
-		t.Fatalf("expected plain.example.net -> direct via DefaultRouteAction, got %+v", dec)
+	if dec := evalRouteDecision(t, ctrl, pid, "plain.example.net"); dec.Action != core.RouteActionProxy {
+		t.Fatalf("expected plain.example.net -> VPN via DefaultRouteAction, got %+v", dec)
 	}
 
 	// 5. Mirror getter/setter/validation.

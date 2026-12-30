@@ -79,6 +79,7 @@ import dev.protom.client.state.RoutingPresetUi
 import dev.protom.client.state.RuleSetUi
 import dev.protom.client.state.RulesTab
 import dev.protom.client.state.SplitTunnelMode
+import dev.protom.client.state.SplitEditor
 import dev.protom.client.state.SplitTunnelUi
 import java.util.Locale
 import androidx.compose.runtime.rememberCoroutineScope
@@ -121,6 +122,7 @@ data class RoutesScreenCallbacks(
     val onOpenProfileSettings: (String) -> Unit = {},
     val onSaveSplitTunnel: (SplitTunnelUi) -> Unit,
     val onRefreshInstalledApps: () -> Unit,
+    val onSaveSplitEdit: (SplitEditor, SplitTunnelUi, SplitTunnelUi) -> Unit = { _, _, edited -> onSaveSplitTunnel(edited) },
 )
 
 enum class RouteMatchKind {
@@ -166,29 +168,29 @@ object RouteRuleEditorLogic {
         ),
         RoutingPresetUi(
             id = "preset-proxy-antizapret",
-            nameEn = "Proxy AntiZapret",
-            nameRu = "Прокси AntiZapret",
-            descriptionEn = "Connect directly by default; route AntiZapret blocked sites (antizapret.srs) via VPN.",
-            descriptionRu = "По умолчанию напрямую; заблокированные сайты AntiZapret (antizapret.srs) через VPN.",
-            defaultRouteAction = "direct",
+            nameEn = "Proxy Antizapret",
+            nameRu = "Антизапрет (Antizapret)",
+            descriptionEn = "Route Antizapret blocked registry (antizapret.srs) via VPN; other destinations use the VPN fallback unless another rule matches",
+            descriptionRu = "Реестр Antizapret (antizapret.srs) через VPN, остальное идёт через VPN, если нет другого правила",
+            defaultRouteAction = "proxy",
             ruleSetIds = listOf("builtin-bypass-lan", "builtin-proxy-antizapret"),
         ),
         RoutingPresetUi(
             id = "preset-proxy-refilter",
-            nameEn = "Proxy Re:filter",
-            nameRu = "Прокси Re:filter",
-            descriptionEn = "Connect directly by default; route Re:filter blocked domains & IPs via VPN.",
-            descriptionRu = "По умолчанию напрямую; домены и IP из Re:filter через VPN.",
-            defaultRouteAction = "direct",
+            nameEn = "Proxy Refilter",
+            nameRu = "Re:filter (Заблокированные)",
+            descriptionEn = "Route Re:filter blocked domains & IP ranges (ruleset-domain-refilter_domains.srs + ruleset-ip-refilter_ipsum.srs) via VPN; other destinations use the VPN fallback unless another rule matches",
+            descriptionRu = "Списки Re:filter (домены + IP .srs) через VPN, остальное идёт через VPN, если нет другого правила",
+            defaultRouteAction = "proxy",
             ruleSetIds = listOf("builtin-bypass-lan", "builtin-proxy-refilter"),
         ),
         RoutingPresetUi(
             id = "preset-proxy-ru-blocked",
             nameEn = "Proxy Russia Blocked",
-            nameRu = "Только заблокированные (РФ)",
-            descriptionEn = "Connect directly by default; route RunetFreedom blocked domains & IPs via VPN.",
-            descriptionRu = "По умолчанию напрямую; заблокированные домены и IP (RunetFreedom) через VPN.",
-            defaultRouteAction = "direct",
+            nameRu = "Заблокированные РФ",
+            descriptionEn = "Route blocked domains & IPs (geoip-ru-blocked + geosite-ru-blocked) via VPN; other destinations use the VPN fallback unless another rule matches",
+            descriptionRu = "Заблокированные домены и IP (RunetFreedom) через VPN, остальное идёт через VPN, если нет другого правила",
+            defaultRouteAction = "proxy",
             ruleSetIds = listOf("builtin-bypass-lan", "builtin-proxy-ru-blocked"),
         ),
         RoutingPresetUi(
@@ -212,10 +214,10 @@ object RouteRuleEditorLogic {
         RoutingPresetUi(
             id = "preset-proxy-china-blocked",
             nameEn = "Proxy China Blocked",
-            nameRu = "Заблокированные (CN)",
-            descriptionEn = "Connect directly by default; route GFW-blocked domains & IPs via VPN.",
-            descriptionRu = "По умолчанию напрямую; заблокированные в Китае домены и IP через VPN.",
-            defaultRouteAction = "direct",
+            nameRu = "Заблокированные КНР",
+            descriptionEn = "Route non-CN / blocked international services (geosite-geolocation-!cn) via VPN; other destinations use the VPN fallback unless another rule matches",
+            descriptionRu = "Зарубежные/заблокированные сервисы в Китае (geosite-geolocation-!cn) через VPN, остальное идёт через VPN, если нет другого правила",
+            defaultRouteAction = "proxy",
             ruleSetIds = listOf("builtin-bypass-lan", "builtin-proxy-china-blocked"),
         ),
     )
@@ -523,25 +525,30 @@ fun RoutesScreen(
     }
     LaunchedEffect(uiState.settings.splitTunnel, uiState.persistAck, uiState.persistAcks) {
         val persisted = uiState.settings.splitTunnel
-        val splitAck = uiState.persistAckFor(SaveCommitLogic.CHANNEL_SPLIT)
+        val domainsAck = uiState.persistAckFor(SplitEditor.DESTINATIONS.ackChannel)
+        val appsAck = uiState.persistAckFor(SplitEditor.APPS.ackChannel)
         var domainsSubmitted = screenState.domainsSubmitted
-        val domainsFailed = splitAck != null && !splitAck.ok && splitAck.seq > screenState.domainsSubmittedAckSeq
-        if (domainsSubmitted != null && (domainsSubmitted.matches(persisted) || domainsFailed)) {
+        val domainsAcked = domainsAck != null && domainsAck.seq > screenState.domainsSubmittedAckSeq
+        if (domainsSubmitted != null && domainsAcked) {
+            if (domainsAck?.ok == true && screenState.domainsDraft?.followMode(persisted.mode) ==
+                domainsSubmitted.followMode(persisted.mode)) screenState.domainsDraft = null
             screenState.domainsSubmitted = null
             domainsSubmitted = null
         }
         var appsSubmitted = screenState.appsSubmitted
-        val appsFailed = splitAck != null && !splitAck.ok && splitAck.seq > screenState.appsSubmittedAckSeq
-        if (appsSubmitted != null && (appsSubmitted.matches(persisted) || appsFailed)) {
+        val appsAcked = appsAck != null && appsAck.seq > screenState.appsSubmittedAckSeq
+        if (appsSubmitted != null && appsAcked) {
+            if (appsAck?.ok == true && screenState.appsDraft?.followMode(persisted.mode) ==
+                appsSubmitted.followMode(persisted.mode)) screenState.appsDraft = null
             screenState.appsSubmitted = null
             appsSubmitted = null
         }
         val d = screenState.domainsDraft
-        if (d != null && d.matches(persisted) && domainsSubmitted == null) {
+        if (d != null && d.followMode(persisted.mode).matches(persisted) && domainsSubmitted == null) {
             screenState.domainsDraft = null
         }
         val a = screenState.appsDraft
-        if (a != null && a.matches(persisted) && appsSubmitted == null) {
+        if (a != null && a.followMode(persisted.mode).matches(persisted) && appsSubmitted == null) {
             screenState.appsDraft = null
         }
     }
@@ -687,7 +694,7 @@ fun RoutesScreen(
                         onDomainsSubmitted = { draft ->
                             screenState.domainsSubmitted = draft
                             screenState.domainsSubmittedAckSeq =
-                                uiState.persistAckFor(SaveCommitLogic.CHANNEL_SPLIT)?.seq ?: 0L
+                                uiState.persistAckFor(SplitEditor.DESTINATIONS.ackChannel)?.seq ?: 0L
                         },
                         modifier = Modifier.fillMaxSize(),
                     )
@@ -702,7 +709,7 @@ fun RoutesScreen(
                         onAppsSubmitted = { draft ->
                             screenState.appsSubmitted = draft
                             screenState.appsSubmittedAckSeq =
-                                uiState.persistAckFor(SaveCommitLogic.CHANNEL_SPLIT)?.seq ?: 0L
+                                uiState.persistAckFor(SplitEditor.APPS.ackChannel)?.seq ?: 0L
                         },
                         modifier = Modifier.fillMaxSize(),
                     )
@@ -748,7 +755,7 @@ private fun ProfileRulesPane(
 
     fun updateDraft(newRules: List<RouteRuleUi> = draftRules, newDefault: String = draftDefaultAction) {
         if (profileId.isBlank() || detail == null) return
-        val cleanDefault = newDefault.ifEmpty { "proxy" }
+        val cleanDefault = RoutesScreenLogic.profileFallback(newDefault)
         val next = RouteRulesDraft(newRules, cleanDefault)
         val matchesPersisted = next == persistedDraft
         if (shouldKeepExplicitDraft(matchesPersisted, rulesSubmitted[profileId] != null)) {
@@ -789,7 +796,6 @@ private fun ProfileRulesPane(
     var expandedRuleKey by remember(profileId) { mutableStateOf<String?>(null) }
     var draggingRuleKey by remember(profileId) { mutableStateOf<String?>(null) }
     var draggedRuleTop by remember(profileId) { mutableFloatStateOf(0f) }
-    var catchAllExpanded by remember { mutableStateOf(false) }
     var conflictsExpanded by remember { mutableStateOf(false) }
     var routeCheckExpanded by remember { mutableStateOf(false) }
     var testDomain by remember { mutableStateOf("") }
@@ -1496,99 +1502,36 @@ private fun ProfileRulesPane(
                 }
             }
 
-            // Always-last editable "Other traffic" card.
-            item(key = "footer-catch-all") {
-                PmPanelCard {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                                role = Role.Button,
-                                onClick = { catchAllExpanded = !catchAllExpanded },
-                            )
-                            .testTag("routes_catch_all_toggle"),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        PmIcon(
-                            resId = R.drawable.ic_pm_lock,
-                            contentDescription = null,
-                            tint = PmColor.AccentBase,
-                            size = 20.dp,
+            // The profile fallback is a VPN server choice, not another split-tunnel switch.
+            val serverChoices = RoutesScreenLogic.catchAllServerChoices(serverNames)
+            if (detail != null && serverChoices.isNotEmpty()) {
+                item(key = "footer-catch-all") {
+                    PmPanelCard {
+                        Text(text = stringResource(R.string.routes_other_traffic_title), style = PmType.SectionSmall)
+                        Spacer(modifier = Modifier.height(PmSpace.s1))
+                        Text(text = stringResource(R.string.routes_other_traffic_hint), style = PmType.CaptionSmall)
+                        Spacer(modifier = Modifier.height(PmSpace.s3))
+                        PmSearchableDropdownField(
+                            label = stringResource(R.string.routes_catch_all_server_label),
+                            selectedText = outboundActionLabel(draftDefaultAction, singleServer),
+                            options = serverChoices.map { outboundActionLabel(it, singleServer) },
+                            searchPlaceholder = stringResource(R.string.routes_search_target_placeholder),
+                            onSelect = { idx -> updateDraft(newDefault = serverChoices[idx]) },
+                            modifier = Modifier.testTag("routes_catch_all_server"),
                         )
-                        Spacer(modifier = Modifier.width(PmSpace.s4))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = stringResource(R.string.routes_other_traffic_title),
-                                style = PmType.SectionSmall,
-                            )
-                            Spacer(modifier = Modifier.height(PmSpace.s1))
-                            Text(
-                                text = outboundActionLabel(draftDefaultAction, singleServer),
-                                style = PmType.BodySmall.copy(color = PmColor.TextSecondary),
-                            )
-                        }
-                        PmExpandChevron(
-                            expanded = catchAllExpanded,
-                            tint = PmColor.AccentBase,
-                            size = 20.dp,
-                        )
-                    }
-                    PmAnimatedExpand(visible = catchAllExpanded) {
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            Spacer(modifier = Modifier.height(PmSpace.s3))
-                            PmHairlineDivider()
-                            Spacer(modifier = Modifier.height(PmSpace.s3))
-                            Text(
-                                text = stringResource(R.string.routes_other_traffic_hint),
-                                style = PmType.CaptionSmall,
-                            )
+                        selectedProfile?.let { profile ->
                             Spacer(modifier = Modifier.height(PmSpace.s2))
-                            PmSegmentedTrack(
-                                options = listOf(
-                                    stringResource(R.string.routes_catch_all_vpn),
-                                    stringResource(R.string.route_direct),
-                                    stringResource(R.string.route_block),
-                                ),
-                                selectedIndex = RoutesScreenLogic.catchAllSliderIndex(draftDefaultAction),
-                                onSelect = { idx ->
-                                    updateDraft(
-                                        newDefault = RoutesScreenLogic.catchAllActionAfterSlider(
-                                            idx,
-                                            draftDefaultAction,
-                                            serverNames,
-                                        ),
-                                    )
-                                },
-                                modifier = Modifier.testTag("routes_catch_all_slider"),
+                            PmGhostButton(
+                                label = stringResource(R.string.routes_open_profile_settings),
+                                tint = PmColor.AccentBase,
+                                onClick = { callbacks.onOpenProfileSettings(profile.id) },
                             )
-                            val serverChoices = RoutesScreenLogic.catchAllServerChoices(serverNames)
-                            if (serverChoices.isNotEmpty() && RoutesScreenLogic.isVpnCatchAll(draftDefaultAction)) {
-                                Spacer(modifier = Modifier.height(PmSpace.s3))
-                                val serverPairs = serverChoices.map { key -> key to outboundActionLabel(key, singleServer) }
-                                val selectedServer = serverPairs.firstOrNull {
-                                    it.first.equals(draftDefaultAction, ignoreCase = true)
-                                }?.second ?: outboundActionLabel(draftDefaultAction, singleServer)
-                                PmSearchableDropdownField(
-                                    label = stringResource(R.string.routes_catch_all_server_label),
-                                    selectedText = selectedServer,
-                                    options = serverPairs.map { it.second },
-                                    searchPlaceholder = stringResource(R.string.routes_search_target_placeholder),
-                                    onSelect = { idx -> updateDraft(newDefault = serverChoices[idx]) },
-                                    modifier = Modifier.testTag("routes_catch_all_server"),
-                                )
-                            }
-                            if (selectedProfile != null) {
-                                Spacer(modifier = Modifier.height(PmSpace.s2))
-                                PmGhostButton(
-                                    label = stringResource(R.string.routes_open_profile_settings),
-                                    tint = PmColor.AccentBase,
-                                    onClick = { callbacks.onOpenProfileSettings(selectedProfile.id) },
-                                )
-                            }
                         }
                     }
+                }
+            } else if (detail != null && serverNames.isEmpty()) {
+                item(key = "footer-no-servers") {
+                    Text(text = stringResource(R.string.profile_no_servers), style = PmType.CaptionSmall)
                 }
             }
 

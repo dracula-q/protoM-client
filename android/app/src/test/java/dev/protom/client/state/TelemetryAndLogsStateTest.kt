@@ -89,6 +89,22 @@ class TelemetryAndLogsStateTest {
     }
 
     @Test
+    fun failedLogClearKeepsEntriesAndNeverSaysTheyWereCleared() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val fixture = TelemetryFakeGateway()
+        val gateway = object : ControllerGateway by fixture {
+            override fun clearLogs(): Unit = error("service unavailable")
+        }
+        val ctrl = ClientStateController(gateway, this, dispatcher)
+        ctrl.refreshLogs()
+        runCurrent()
+        ctrl.clearLogs()
+        runCurrent()
+        assertEquals(fixture.logEntries, ctrl.state.value.logs)
+        assertEquals("Could not clear logs", ctrl.state.value.toastMessage)
+    }
+
+    @Test
     fun stateControllerManagesSparklineLogsFiltersAndBundleExport() = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         val gw = TelemetryFakeGateway()

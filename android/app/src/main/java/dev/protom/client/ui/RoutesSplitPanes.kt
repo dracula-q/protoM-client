@@ -59,6 +59,7 @@ import dev.protom.client.R
 import dev.protom.client.state.ClientUiState
 import dev.protom.client.state.InstalledAppInfo
 import dev.protom.client.state.SplitTunnelMode
+import dev.protom.client.state.SplitEditor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.Locale
@@ -304,7 +305,7 @@ internal fun AppsSplitPane(
     modifier: Modifier = Modifier,
 ) {
     val persisted = uiState.settings.splitTunnel
-    val effectiveDraft = appsDraft ?: SplitAppsDraft(persisted.mode, persisted.apps)
+    val effectiveDraft = appsDraft?.followMode(persisted.mode) ?: SplitAppsDraft(persisted.mode, persisted.apps)
     val draftMode = effectiveDraft.mode
     val draftApps = effectiveDraft.apps
     val hasUnsaved = effectiveDraft.mode != persisted.mode || effectiveDraft.apps != persisted.apps
@@ -312,15 +313,15 @@ internal fun AppsSplitPane(
         key = "apps-split",
         dirty = hasUnsaved,
         fingerprint = effectiveDraft,
-        ack = uiState.persistAckFor(SaveCommitLogic.CHANNEL_SPLIT),
-        channel = SaveCommitLogic.CHANNEL_SPLIT,
+        ack = uiState.persistAckFor(SplitEditor.APPS.ackChannel),
+        channel = SplitEditor.APPS.ackChannel,
     )
     val selectionEnabled = RoutesSplitTunnelLogic.appSelectionEnabled(draftMode)
     fun updateDraft(nextMode: SplitTunnelMode = draftMode, nextApps: List<String> = draftApps) {
         // In DISABLED mode the remembered selection is preserved untouched; toggling
         // or clearing apps is only allowed in EXCLUDE/INCLUDE modes.
         val safeApps = if (RoutesSplitTunnelLogic.appSelectionEnabled(nextMode)) nextApps else draftApps
-        val next = SplitAppsDraft(nextMode, safeApps)
+        val next = effectiveDraft.copy(mode = nextMode, apps = safeApps)
         onAppsDraftChange(
             if (shouldKeepExplicitDraft(next.matches(persisted), appsSubmitted != null)) next else null,
         )
@@ -332,7 +333,7 @@ internal fun AppsSplitPane(
     val portraitListState = rememberLazyListState()
 
     LaunchedEffect(Unit) {
-        if (uiState.installedApps.isEmpty() && !uiState.loadingInstalledApps) {
+        if (!uiState.installedAppsCatalogKnown && !uiState.loadingInstalledApps) {
             callbacks.onRefreshInstalledApps()
         }
     }
@@ -340,11 +341,13 @@ internal fun AppsSplitPane(
     val installedPkgSet = remember(uiState.installedApps) {
         uiState.installedApps.mapTo(HashSet()) { it.packageName }
     }
-    val uninstalledSelected = remember(draftApps, installedPkgSet, query) {
-        val q = query.trim().lowercase(Locale.ROOT)
-        draftApps.filter { pkg ->
-            pkg !in installedPkgSet && (q.isEmpty() || pkg.lowercase(Locale.ROOT).contains(q))
-        }
+    val catalogMessage = when {
+        uiState.installedAppsCatalogKnown -> null
+        uiState.installedAppsLoadFailed -> R.string.apps_catalog_unavailable
+        else -> R.string.split_apps_loading
+    }
+    val uninstalledSelected = remember(uiState.installedAppsCatalogKnown, draftApps, installedPkgSet, query) {
+        RoutesSplitTunnelLogic.missingSavedApps(uiState.installedAppsCatalogKnown, draftApps, installedPkgSet, query)
     }
     val visibleUninstalledSelected = remember(draftMode, uninstalledSelected) {
         RoutesSplitTunnelLogic.visibleUninstalledSelected(draftMode, uninstalledSelected)
@@ -402,9 +405,10 @@ internal fun AppsSplitPane(
         Unit
     }
     val saveDraft: () -> Unit = {
-        if (saveSession.begin(effectiveDraft)) {
+        if (appsSubmitted == null && saveSession.begin(effectiveDraft)) {
             onAppsSubmitted(effectiveDraft)
-            callbacks.onSaveSplitTunnel(
+            callbacks.onSaveSplitEdit(
+                SplitEditor.APPS, persisted,
                 RoutesSplitTunnelLogic.mergeAppsDraft(
                     persisted = persisted,
                     mode = draftMode,
@@ -477,7 +481,7 @@ internal fun AppsSplitPane(
                         mode = draftMode,
                         draftApps = draftApps,
                         hasUnsaved = hasUnsaved,
-                        saving = saveSession.saving,
+                        saving = saveSession.saving || appsSubmitted != null,
                         onSave = saveDraft,
                         stacked = true,
                     )
@@ -490,7 +494,7 @@ internal fun AppsSplitPane(
                     contentPadding = PaddingValues(top = PmSpace.s1, bottom = PmSpace.s1),
                 ) {
                     appsListItems(
-                        loading = uiState.loadingInstalledApps && uiState.installedApps.isEmpty(),
+                        catalogMessage = catalogMessage,
                         uninstalledSelected = visibleUninstalledSelected,
                         filtered = filtered,
                         selectedSet = selectedSet,
@@ -570,7 +574,7 @@ internal fun AppsSplitPane(
                         }
                     }
                     appsListItems(
-                        loading = uiState.loadingInstalledApps && uiState.installedApps.isEmpty(),
+                        catalogMessage = catalogMessage,
                         uninstalledSelected = visibleUninstalledSelected,
                         filtered = filtered,
                         selectedSet = selectedSet,
@@ -596,7 +600,7 @@ internal fun AppsSplitPane(
                     mode = draftMode,
                     draftApps = draftApps,
                     hasUnsaved = hasUnsaved,
-                    saving = saveSession.saving,
+                    saving = saveSession.saving || appsSubmitted != null,
                     onSave = saveDraft,
                     stacked = false,
                 )
@@ -783,7 +787,7 @@ private fun AppsFooter(
 }
 
 private fun LazyListScope.appsListItems(
-    loading: Boolean,
+    catalogMessage: Int?,
     uninstalledSelected: List<String>,
     filtered: List<InstalledAppInfo>,
     selectedSet: Set<String>,
@@ -792,7 +796,7 @@ private fun LazyListScope.appsListItems(
     onToggleApp: (String, Boolean) -> Unit,
 ) {
     when {
-        loading && filtered.isEmpty() && uninstalledSelected.isEmpty() -> {
+        catalogMessage != null -> {
             item(key = "apps-loading") {
                 Box(
                     modifier = Modifier
@@ -800,7 +804,7 @@ private fun LazyListScope.appsListItems(
                         .padding(vertical = PmSpace.s8),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(text = stringResource(R.string.split_apps_loading), style = PmType.Caption)
+                    Text(text = stringResource(catalogMessage), style = PmType.Caption)
                 }
             }
             return

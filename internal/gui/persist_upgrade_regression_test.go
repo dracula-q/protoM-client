@@ -275,7 +275,7 @@ func TestV105DesktopStateUpgradeOrdinarySavesAndRestart(t *testing.T) {
 	}
 	if meta.Name != "Renamed After Update" || meta.SubscriptionID != "sub-synthetic" || meta.Failover == nil || *meta.Failover ||
 		meta.BlockQUIC == nil || *meta.BlockQUIC || !meta.DisableUDP || meta.IdleReapSec != 45 || meta.IdleJunkSec != 20 ||
-		meta.Rotation == nil || meta.Rotation.Sec != profileRotationForTest.Sec || meta.DefaultRouteAction != profiles.RouteActionDirect || meta.CatchAllSource != "profile" {
+		meta.Rotation == nil || meta.Rotation.Sec != profileRotationForTest.Sec || meta.DefaultRouteAction != profiles.RouteActionProxy || meta.CatchAllSource != "profile" {
 		t.Fatalf("profile fields lost after ordinary saves: %+v", meta)
 	}
 	if !slices.Equal(meta.RuleSetIDs, []string{"synthetic-own", profiles.BuiltinRuleSetBypassLANID}) {

@@ -1809,14 +1809,9 @@ func (h *guiTunHook) Start(ctx context.Context, req core.TunStartRequest) (core.
 		cfg.BypassIPs = h.addrCache.BypassIPs()
 		cfg.BypassEndpoints = h.addrCache.BypassEndpoints()
 	}
-	bypassCIDRs, err := req.SplitTunnel.ExcludePrefixes()
-	if err != nil {
+	if err := desktopshared.ConfigureTunRouting(&cfg, req.SplitTunnel, req.Router); err != nil {
 		return nil, err
 	}
-	cfg.BypassCIDRs = bypassCIDRs
-	cfg.AllowDirectBypass = req.SplitTunnel.Mode == core.SplitTunnelInclude ||
-		(req.SplitTunnel.Mode == core.SplitTunnelExclude && len(req.SplitTunnel.Domains) > 0) ||
-		routerNeedsDirectBypass(req.Router)
 	if dllPath, rerr := platform.ResolveWintunDLLPath(h.opts.WintunDLLDir); rerr == nil {
 		cfg.WintunDLLDir = dllPath
 	} else {

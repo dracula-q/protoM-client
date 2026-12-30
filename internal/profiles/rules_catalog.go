@@ -35,6 +35,7 @@ type RoutingPreset struct {
 	Tags               []string `json:"tags,omitempty"`
 	Dependencies       []string `json:"dependencies,omitempty"`
 	DefaultRouteAction string   `json:"default_route_action"`
+	MatchAction        string   `json:"match_action"`
 	RuleSetIDs         []string `json:"rule_set_ids"`
 	DNSMode            string   `json:"dns_mode,omitempty"`        // e.g. "hijack_proxy", "direct_domestic"
 	PrivateIPMode      string   `json:"private_ip_mode,omitempty"` // e.g. "direct"
@@ -84,6 +85,7 @@ func RoutingPresetCatalog() []RoutingPreset {
 			Tags:               []string{"global", "all", "lan", "private"},
 			Dependencies:       []string{"bypass-lan"},
 			DefaultRouteAction: RouteActionProxy,
+			MatchAction:        RouteActionDirect,
 			RuleSetIDs:         []string{BuiltinRuleSetBypassLANID},
 			DNSMode:            "hijack_proxy",
 			PrivateIPMode:      "direct",
@@ -99,6 +101,7 @@ func RoutingPresetCatalog() []RoutingPreset {
 			Tags:               []string{"russia", "ru", ".ru", ".рф", "xn--p1ai", "bypass", "geosite-ru", "geoip-ru"},
 			Dependencies:       []string{"geoip-ru", "geosite-ru", "geosite-category-ru", "geosite-ru-available-only-inside"},
 			DefaultRouteAction: RouteActionProxy,
+			MatchAction:        RouteActionDirect,
 			RuleSetIDs:         []string{BuiltinRuleSetBypassLANID, BuiltinRuleSetBypassRUID},
 			DNSMode:            "hijack_proxy",
 			PrivateIPMode:      "direct",
@@ -108,12 +111,13 @@ func RoutingPresetCatalog() []RoutingPreset {
 			ID:                 PresetProxyRUBlocked,
 			NameEN:             "Proxy Russia Blocked",
 			NameRU:             "Заблокированные РФ",
-			DescriptionEN:      "Route blocked domains & IPs (geoip-ru-blocked + geosite-ru-blocked) via VPN; send everything else direct",
-			DescriptionRU:      "Заблокированные домены и IP (RunetFreedom) через VPN, остальное — напрямую",
+			DescriptionEN:      "Route blocked domains & IPs (geoip-ru-blocked + geosite-ru-blocked) via VPN; other destinations use the VPN fallback unless another rule matches",
+			DescriptionRU:      "Заблокированные домены и IP (RunetFreedom) через VPN, остальное идёт через VPN, если нет другого правила",
 			Country:            "RU",
 			Tags:               []string{"russia", "ru", "blocked", "runetfreedom", "geosite-ru-blocked", "geoip-ru-blocked"},
 			Dependencies:       []string{"geoip-ru-blocked", "geosite-ru-blocked"},
-			DefaultRouteAction: RouteActionDirect,
+			DefaultRouteAction: RouteActionProxy,
+			MatchAction:        RouteActionProxy,
 			RuleSetIDs:         []string{BuiltinRuleSetBypassLANID, BuiltinRuleSetProxyRUBlockedID},
 			DNSMode:            "hijack_proxy",
 			PrivateIPMode:      "direct",
@@ -123,12 +127,13 @@ func RoutingPresetCatalog() []RoutingPreset {
 			ID:                 PresetProxyAntiZapret,
 			NameEN:             "Proxy Antizapret",
 			NameRU:             "Антизапрет (Antizapret)",
-			DescriptionEN:      "Route Antizapret blocked registry (antizapret.srs) via VPN; send everything else direct",
-			DescriptionRU:      "Реестр Antizapret (antizapret.srs) через VPN, остальное — напрямую",
+			DescriptionEN:      "Route Antizapret blocked registry (antizapret.srs) via VPN; other destinations use the VPN fallback unless another rule matches",
+			DescriptionRU:      "Реестр Antizapret (antizapret.srs) через VPN, остальное идёт через VPN, если нет другого правила",
 			Country:            "RU",
 			Tags:               []string{"russia", "ru", "antizapret", "blocked", "srs"},
 			Dependencies:       []string{"antizapret.srs"},
-			DefaultRouteAction: RouteActionDirect,
+			DefaultRouteAction: RouteActionProxy,
+			MatchAction:        RouteActionProxy,
 			RuleSetIDs:         []string{BuiltinRuleSetBypassLANID, BuiltinRuleSetProxyAntiZapretID},
 			DNSMode:            "hijack_proxy",
 			PrivateIPMode:      "direct",
@@ -138,12 +143,13 @@ func RoutingPresetCatalog() []RoutingPreset {
 			ID:                 PresetProxyRefilter,
 			NameEN:             "Proxy Refilter",
 			NameRU:             "Re:filter (Заблокированные)",
-			DescriptionEN:      "Route Re:filter blocked domains & IP ranges (ruleset-domain-refilter_domains.srs + ruleset-ip-refilter_ipsum.srs) via VPN; send everything else direct",
-			DescriptionRU:      "Списки Re:filter (домены + IP .srs) через VPN, остальное — напрямую",
+			DescriptionEN:      "Route Re:filter blocked domains & IP ranges (ruleset-domain-refilter_domains.srs + ruleset-ip-refilter_ipsum.srs) via VPN; other destinations use the VPN fallback unless another rule matches",
+			DescriptionRU:      "Списки Re:filter (домены + IP .srs) через VPN, остальное идёт через VPN, если нет другого правила",
 			Country:            "RU",
 			Tags:               []string{"russia", "ru", "refilter", "re:filter", "blocked", "srs"},
 			Dependencies:       []string{"ruleset-domain-refilter_domains.srs", "ruleset-ip-refilter_ipsum.srs"},
-			DefaultRouteAction: RouteActionDirect,
+			DefaultRouteAction: RouteActionProxy,
+			MatchAction:        RouteActionProxy,
 			RuleSetIDs:         []string{BuiltinRuleSetBypassLANID, BuiltinRuleSetProxyRefilterID},
 			DNSMode:            "hijack_proxy",
 			PrivateIPMode:      "direct",
@@ -159,6 +165,7 @@ func RoutingPresetCatalog() []RoutingPreset {
 			Tags:               []string{"iran", "ir", ".ir", "bypass", "geosite-ir", "geoip-ir"},
 			Dependencies:       []string{"geoip-ir", "geosite-ir", "geosite-category-ir"},
 			DefaultRouteAction: RouteActionProxy,
+			MatchAction:        RouteActionDirect,
 			RuleSetIDs:         []string{BuiltinRuleSetBypassLANID, BuiltinRuleSetBypassIranID},
 			DNSMode:            "hijack_proxy",
 			PrivateIPMode:      "direct",
@@ -174,6 +181,7 @@ func RoutingPresetCatalog() []RoutingPreset {
 			Tags:               []string{"china", "cn", ".cn", "bypass", "geosite-cn", "geoip-cn"},
 			Dependencies:       []string{"geoip-cn", "geosite-cn"},
 			DefaultRouteAction: RouteActionProxy,
+			MatchAction:        RouteActionDirect,
 			RuleSetIDs:         []string{BuiltinRuleSetBypassLANID, BuiltinRuleSetBypassChinaID},
 			DNSMode:            "hijack_proxy",
 			PrivateIPMode:      "direct",
@@ -183,18 +191,30 @@ func RoutingPresetCatalog() []RoutingPreset {
 			ID:                 PresetProxyChinaBlocked,
 			NameEN:             "Proxy China Blocked",
 			NameRU:             "Заблокированные КНР",
-			DescriptionEN:      "Route non-CN / blocked international services (geosite-geolocation-!cn) via VPN; send domestic traffic direct",
-			DescriptionRU:      "Зарубежные/заблокированные сервисы в Китае (geosite-geolocation-!cn) через VPN, остальное — напрямую",
+			DescriptionEN:      "Route non-CN / blocked international services (geosite-geolocation-!cn) via VPN; other destinations use the VPN fallback unless another rule matches",
+			DescriptionRU:      "Зарубежные/заблокированные сервисы в Китае (geosite-geolocation-!cn) через VPN, остальное идёт через VPN, если нет другого правила",
 			Country:            "CN",
 			Tags:               []string{"china", "cn", "blocked", "gfw", "geosite-geolocation-!cn"},
 			Dependencies:       []string{"geosite-geolocation-!cn"},
-			DefaultRouteAction: RouteActionDirect,
+			DefaultRouteAction: RouteActionProxy,
+			MatchAction:        RouteActionProxy,
 			RuleSetIDs:         []string{BuiltinRuleSetBypassLANID, BuiltinRuleSetProxyChinaBlockedID},
 			DNSMode:            "hijack_proxy",
 			PrivateIPMode:      "direct",
 			SourceVersion:      "throne-cn-2026.12",
 		},
 	}
+}
+
+// Match only obsolete stock copy so edited descriptions survive upgrades.
+func isObsoleteBuiltinDescription(id, desc string) bool {
+	switch id {
+	case BuiltinRuleSetProxyAntiZapretID:
+		return desc == "Route Antizapret blocked domains & IP ranges via VPN (antizapret.srs; best paired with Default = Direct)."
+	case BuiltinRuleSetProxyChinaBlockedID:
+		return desc == "Route blocked/international services outside China (geosite-geolocation-!cn) via VPN; send domestic traffic direct."
+	}
+	return false
 }
 
 // GetRoutingPreset looks up a routing preset by ID (case-insensitive).
@@ -634,7 +654,7 @@ func BuiltinRuleSetTemplates() []RuleSet {
 		{
 			ID:            BuiltinRuleSetProxyAntiZapretID,
 			Name:          "Proxy Antizapret",
-			Description:   "Route Antizapret blocked domains & IP ranges via VPN (antizapret.srs; best paired with Default = Direct).",
+			Description:   "Route Antizapret blocked domains & IP ranges via VPN (antizapret.srs).",
 			CoverageNote:  "Starter blocked domains offline (0 GeoIP CIDRs until updated via HTTPS)",
 			Source:        RuleSetSourceBuiltin,
 			TemplateKey:   "proxy_antizapret",
@@ -853,7 +873,7 @@ func BuiltinRuleSetTemplates() []RuleSet {
 		{
 			ID:            BuiltinRuleSetProxyChinaBlockedID,
 			Name:          "Proxy China Blocked (geolocation-!cn)",
-			Description:   "Route blocked/international services outside China (geosite-geolocation-!cn) via VPN; send domestic traffic direct.",
+			Description:   "Route blocked/international services outside China (geosite-geolocation-!cn) via VPN.",
 			CoverageNote:  "Starter blocked domains offline (update via HTTPS for full geosite-geolocation-!cn)",
 			Source:        RuleSetSourceBuiltin,
 			TemplateKey:   "proxy_china_blocked",

@@ -201,6 +201,7 @@ type Controller struct {
 	closed           bool
 	activeSessionID  uint64
 	nativeAppScope   bool
+	nativeFilter     androidPackageFilter
 	endedSessionID   uint64
 	activeTracker    *socketTracker
 	activeMTU        int32
@@ -442,6 +443,7 @@ func (c *Controller) clearSessionTracker(sid uint64) {
 		c.activeTracker = nil
 		c.activeSessionID = 0
 		c.nativeAppScope = false
+		c.nativeFilter = androidPackageFilter{}
 	}
 	c.mu.Unlock()
 	if tr != nil {
@@ -890,6 +892,16 @@ func (c *Controller) StartVPN(profileID string, tunFD int32, mtu int32, tunCIDR 
 // StartVPNWithAppSelection uses the same ownership contract as StartVPN.
 // selectedApps is true only when Android established this FD with a nonempty native allowlist.
 func (c *Controller) StartVPNWithAppSelection(profileID string, tunFD int32, mtu int32, tunCIDR string, dnsAddr string, ipv6Policy string, selectedApps bool) error {
+	return c.startVPN(profileID, tunFD, mtu, tunCIDR, dnsAddr, ipv6Policy, selectedApps, "")
+}
+
+// StartVPNWithPackageFilter binds the actual installed Android package scope to
+// this specific TUN interface, not to mutable settings or a previous session.
+func (c *Controller) StartVPNWithPackageFilter(profileID string, tunFD int32, mtu int32, tunCIDR string, dnsAddr string, ipv6Policy string, nativeFilterJSON string) error {
+	return c.startVPN(profileID, tunFD, mtu, tunCIDR, dnsAddr, ipv6Policy, false, nativeFilterJSON)
+}
+
+func (c *Controller) startVPN(profileID string, tunFD int32, mtu int32, tunCIDR string, dnsAddr string, ipv6Policy string, selectedApps bool, nativeFilterJSON string) error {
 	effectiveMTU := int(mtu)
 	if effectiveMTU == 0 {
 		effectiveMTU = defaultAndroidMTU
@@ -958,6 +970,28 @@ func (c *Controller) StartVPNWithAppSelection(profileID string, tunFD int32, mtu
 		return errors.New(profiles.RedactError(err))
 	}
 
+	var nativeFilter androidPackageFilter
+	if nativeFilterJSON != "" {
+		if err := json.Unmarshal([]byte(nativeFilterJSON), &nativeFilter); err != nil {
+			return errors.New("mobile: invalid Android VPN package filter")
+		}
+		switch nativeFilter.Mode {
+		case profiles.AppSplitInclude:
+			if len(nativeFilter.Apps) == 0 {
+				return errors.New("mobile: empty Android VPN package allowlist")
+			}
+			selectedApps = true
+		case profiles.AppSplitExclude, profiles.AppSplitDisabled:
+		default:
+			return errors.New("mobile: invalid Android VPN package filter mode")
+		}
+	}
+	if !nativeFilter.agreesWithSettings(curSettings.SplitTunnel) {
+		return errors.New("mobile: application selection changed while starting VPN; reconnect to apply the new selection")
+	}
+	if err := validateAndroidProfile(loaded.Meta, nativeFilter.AppSplitConfig); err != nil {
+		return err
+	}
 	splitCfg := vpnDestinationRules(curSettings.SplitTunnel)
 	if err := core.ValidateSplitTunnel(splitCfg); err != nil {
 		return errors.New(profiles.RedactError(err))
@@ -977,7 +1011,8 @@ func (c *Controller) StartVPNWithAppSelection(profileID string, tunFD int32, mtu
 		SplitTunnel:       splitCfg,
 		DisableDNSHijack:  false,
 		DisableSniff:      false,
-		AppSplitSupported: true,
+		EnforceAppSplit:   true,
+		AppSplitSupported: false, // no per-packet app attribution in Android TUN
 	}); err != nil {
 		return errors.New(profiles.RedactError(err))
 	}
@@ -1053,6 +1088,7 @@ func (c *Controller) StartVPNWithAppSelection(profileID string, tunFD int32, mtu
 	}
 	c.activeSessionID = sid
 	c.nativeAppScope = selectedApps
+	c.nativeFilter = nativeFilter
 	c.activeTracker = tracker
 	c.activeMTU = int32(effectiveMTU)
 	c.activeDNS = parsedDNS.String()
@@ -1537,6 +1573,7 @@ func cleanStringSlice(in []string) []string {
 // include list must not install a second destination-only direct fallback.
 func vpnDestinationRules(st settings.SplitTunnelSettings) core.SplitTunnelConfig {
 	cfg := toCoreSplitTunnel(st)
+	cfg.Apps = nil // package filtering belongs to VpnService.Builder
 	if cfg.Mode == core.SplitTunnelInclude && len(cfg.Domains)+len(cfg.CIDRs) == 0 {
 		cfg.Mode = core.SplitTunnelDisabled
 	}
@@ -2348,6 +2385,7 @@ func (c *Controller) Close() error {
 		tr := c.activeTracker
 		c.activeTracker = nil
 		c.activeSessionID = 0
+		c.nativeFilter = androidPackageFilter{}
 		c.mu.Unlock()
 		if tr != nil {
 			tr.ResetAll()

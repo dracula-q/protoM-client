@@ -54,13 +54,22 @@ data class SplitDomainsDraft(
     val mode: SplitTunnelMode,
     val domains: List<String>,
     val cidrs: List<String>,
+    val initialMode: SplitTunnelMode = mode,
 )
 
 /** Unsaved split-tunnel app draft, shared across route tabs. */
 data class SplitAppsDraft(
     val mode: SplitTunnelMode,
     val apps: List<String>,
+    val initialMode: SplitTunnelMode = mode,
 )
+
+// A list-only draft follows edits to the shared mode on the other tab.
+fun SplitAppsDraft.followMode(current: SplitTunnelMode) =
+    if (mode == initialMode) copy(mode = current, initialMode = current) else this
+
+fun SplitDomainsDraft.followMode(current: SplitTunnelMode) =
+    if (mode == initialMode) copy(mode = current, initialMode = current) else this
 
 fun SplitDomainsDraft.matches(persisted: SplitTunnelUi): Boolean =
     mode == persisted.mode && domains == persisted.domains && cidrs == persisted.cidrs
@@ -77,7 +86,7 @@ fun shouldKeepExplicitDraft(matchesPersisted: Boolean, submittedOutstanding: Boo
     submittedOutstanding || !matchesPersisted
 
 fun RoutingConfigUi.toDraft(): RouteRulesDraft =
-    RouteRulesDraft(rules = rules, defaultAction = defaultAction.ifEmpty { "proxy" })
+    RouteRulesDraft(rules = rules, defaultAction = RoutesScreenLogic.profileFallback(defaultAction))
 
 /** Survives tab switches while composing a new personal rule without losing typed text. */
 class NewRuleDraftHolder {
@@ -195,39 +204,20 @@ object RoutesScreenLogic {
     fun singleServerName(serverNames: List<String>): String? =
         serverNames.map { it.trim() }.filter { it.isNotEmpty() }.distinct().singleOrNull()
 
-    fun isVpnCatchAll(action: String): Boolean {
-        val norm = action.trim().lowercase()
-        return norm.isEmpty() || norm == "proxy" || norm == "server" || norm.startsWith("server:")
+    /** Legacy profile defaults migrate silently. Explicit rule/rule-set actions are independent. */
+    fun profileFallback(action: String?): String {
+        val value = action?.trim().orEmpty()
+        return when {
+            value.isEmpty() || value.equals("direct", true) || value.equals("block", true) -> "proxy"
+            else -> value
+        }
     }
 
-    /** Slider index for Other traffic: VPN / Direct / Block. Server pins stay on VPN. */
-    fun catchAllSliderIndex(action: String): Int = when (action.trim().lowercase()) {
-        "direct" -> 1
-        "block" -> 2
-        else -> 0
-    }
-
-    /**
-     * Unique catch-all choices that the VPN/Direct/Block slider does not cover:
-     * profile balancer plus each server, only when the profile has several servers.
-     */
+    /** A profile with fewer than two distinct targets has no fallback decision to make. */
     fun catchAllServerChoices(serverNames: List<String>): List<String> {
         val distinct = serverNames.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
         if (distinct.size <= 1) return emptyList()
         return listOf("proxy") + distinct.map { "server:$it" }
-    }
-
-    fun catchAllActionAfterSlider(index: Int, current: String, serverNames: List<String>): String = when (index) {
-        1 -> "direct"
-        2 -> "block"
-        else -> if (isVpnCatchAll(current)) current.trim().ifEmpty { "proxy" } else "proxy"
-    }.let { next ->
-        if (next.startsWith("server:", ignoreCase = true)) {
-            val choices = catchAllServerChoices(serverNames)
-            if (choices.isEmpty() || choices.any { it.equals(next, ignoreCase = true) }) next else "proxy"
-        } else {
-            next
-        }
     }
 
     fun isRuleSetAttached(link: ProfileRuleSetLinkUi?, attachmentStatus: String): Boolean =

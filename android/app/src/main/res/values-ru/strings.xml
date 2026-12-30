@@ -300,6 +300,7 @@
     <string name="log_no_match">Нет записей по фильтру.</string>
     <string name="toast_logs_copied">Журнал скопирован</string>
     <string name="toast_logs_cleared">Журнал очищен</string>
+    <string name="toast_logs_clear_failed">Не удалось очистить журнал</string>
     <string name="toast_bundle_export_saved">Отчёт сохранён</string>
     <string name="toast_bundle_export_failed">Не удалось экспортировать бандл</string>
     <plurals name="log_entries_count">
@@ -447,7 +448,7 @@
     <string name="apps_mode_exclude">Исключить из VPN</string>
     <string name="apps_mode_include">Только выбранные</string>
     <string name="apps_caption_exclude">Выбранные приложения выходят в сеть напрямую.</string>
-    <string name="apps_caption_include">Через VPN идут только выбранные приложения.</string>
+    <string name="apps_caption_include">В VPN попадает трафик только выбранных приложений. Если ссылка открывается в другом браузере, выберите и этот браузер. Правила профиля по-прежнему действуют.</string>
     <string name="apps_selected_first">Сначала выбранные</string>
 
     <string name="sub_sync_diff_summary">Обновление: +%1$d доб. · ~%2$d изм. · -%3$d уд.</string>
@@ -533,8 +534,9 @@
 
     <!-- F05 Пояснения раздельного туннелирования приложений -->
     <string name="apps_vpn_filter_note">Управляет допуском приложений в Android VPN. Правила доменов и IP действуют отдельно внутри туннеля. Android не передаёт имя приложения для отдельных потоков в TUN.</string>
-    <string name="apps_uninstalled_section">Сохранённые, но удалённые приложения</string>
-    <string name="apps_uninstalled_badge">удалено</string>
+    <string name="apps_uninstalled_section">Сохранённые приложения, которых нет в списке</string>
+    <string name="apps_uninstalled_badge">нет в списке</string>
+    <string name="apps_catalog_unavailable">Не удалось загрузить приложения. Нажмите «Обновить», чтобы попробовать снова.</string>
     <string name="apps_empty_include_warning">Выберите хотя бы одно установленное приложение перед подключением в этом режиме.</string>
     <string name="apps_empty_include_destinations_only">Приложения не выбраны. Через VPN пойдут только заданные домены и сети.</string>
     <string name="vpn_start_no_selected_apps">VPN не запущен. Выберите хотя бы одно установленное приложение.</string>

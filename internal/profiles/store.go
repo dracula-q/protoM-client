@@ -144,16 +144,12 @@ func (m ProfileMeta) EffectiveBalanceMode() string {
 }
 
 // NormalizedDefaultRouteAction returns the explicit profile catch-all route action
-// ("proxy", "direct", "block", or "server"), or "" when unset (deferring to split-tunnel/default proxy).
+// ("proxy" or "server"), or "" when unset (deferring to split-tunnel/default proxy).
 func (m ProfileMeta) NormalizedDefaultRouteAction() string {
-	raw := strings.ToLower(strings.TrimSpace(m.DefaultRouteAction))
+	raw := strings.ToLower(strings.TrimSpace(vpnProfileFallback(m.DefaultRouteAction)))
 	switch raw {
 	case RouteActionProxy:
 		return RouteActionProxy
-	case RouteActionDirect:
-		return RouteActionDirect
-	case RouteActionBlock:
-		return RouteActionBlock
 	case RouteActionServer:
 		return RouteActionServer
 	default:
@@ -165,11 +161,11 @@ func (m ProfileMeta) NormalizedDefaultRouteAction() string {
 }
 
 // EffectiveDefaultRouteCoreAction returns the profile's own explicit catch-all action
-// in core.RouteAction format ("proxy", "direct", "block", "server:<name>"), or "" when unset.
+// in core.RouteAction format ("proxy" or "server:<name>"), or "" when unset.
 func (m ProfileMeta) EffectiveDefaultRouteCoreAction() string {
 	norm := m.NormalizedDefaultRouteAction()
 	switch norm {
-	case RouteActionProxy, RouteActionDirect, RouteActionBlock:
+	case RouteActionProxy:
 		return norm
 	case RouteActionServer:
 		target := strings.TrimSpace(m.DefaultRouteServerName)
@@ -312,6 +308,9 @@ func OpenStore(opts StoreOptions) (*Store, error) {
 			unlock()
 			if loadErr != nil {
 				return nil, loadErr
+			}
+			if err := s.migrateVPNFallbacks(); err != nil {
+				return nil, err
 			}
 		} else if !errors.Is(statErr, os.ErrNotExist) {
 			return nil, fmt.Errorf("profiles: stat store dir: %w", statErr)

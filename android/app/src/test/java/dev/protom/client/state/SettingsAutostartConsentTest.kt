@@ -112,6 +112,31 @@ class SettingsAutostartConsentTest {
     }
 
     @Test
+    fun failedRefreshDoesNotReplacePersistedBootPreferencesOrMakeTheProfileDisappear() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val fixture = SettingsFakeGateway().apply {
+            storedSettings = storedSettings.copy(language = "ru", theme = "light", startOnBoot = true)
+        }
+        var available = true
+        val gateway = object : ControllerGateway by fixture {
+            override fun listProfiles(): List<ProfileMetaUi> { check(available); return fixture.listProfiles() }
+            override fun getSettings(): SettingsUi { check(available); return fixture.getSettings() }
+        }
+        val mirrors = mutableListOf<SettingsUi>()
+        val ctrl = ClientStateController(gateway, this, dispatcher, onSyncBootPreferences = { mirrors.add(it) })
+        ctrl.refreshAll()
+        runCurrent()
+        val before = mirrors.toList()
+        assertTrue(before.isNotEmpty())
+        available = false
+        ctrl.refreshAll()
+        runCurrent()
+        assertEquals("p1", ctrl.state.value.activeProfileId)
+        assertEquals(fixture.storedSettings, ctrl.state.value.settings)
+        assertEquals(before, mirrors)
+    }
+
+    @Test
     fun enablingStartOnBootOrAutoConnectRequestsExplicitVpnConsentOnce() = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         val gw = SettingsFakeGateway()

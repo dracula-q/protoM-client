@@ -235,8 +235,8 @@ func TestBug2_RuleSetStatusSyncAndDisabledNoRoute(t *testing.T) {
 }
 
 // TestThronePresetsZonesCatchAllAndMirrors verifies 1-click Presets (Bypass Russia,
-// Proxy AntiZapret), Cyrillic .рф Punycode zone, catch-all Direct vs VPN toggle
-// persistence, remote mirror setting sync, and .json/.txt rule-set import parsing.
+// Proxy AntiZapret), Cyrillic .рф Punycode zone, VPN-only fallback migration,
+// remote mirror setting sync, and .json/.txt rule-set import parsing.
 func TestThronePresetsZonesCatchAllAndMirrors(t *testing.T) {
 	lb, ps := newV3TestLiveBackend(t)
 
@@ -272,19 +272,19 @@ func TestThronePresetsZonesCatchAllAndMirrors(t *testing.T) {
 		t.Fatalf("Bypass Russia: youtube.com -> %q (err=%v), want proxy", decForeign.Action, err)
 	}
 
-	// 2. Apply "Proxy AntiZapret" preset -> attached as decoupled layer (personal catch-all preserved, effective catch-all becomes Direct)!
+	// A preset can choose the route for explicit matches, not turn all misses into direct traffic.
 	antiZapret, ok := profiles.GetRoutingPreset(profiles.PresetProxyAntiZapret)
 	if !ok {
 		t.Fatal("PresetProxyAntiZapret not found in catalog")
 	}
 	ui.applyRoutingPresetFromUI(testNow, antiZapret, lb.Snapshot(), "single")
 	draftAZ := ui.buildRoutingConfigFromDraft(lb.Snapshot(), "single")
-	if draftAZ.DefaultAction != core.RouteActionDirect {
-		t.Fatalf("Proxy AntiZapret: expected effective compiled DefaultAction=direct, got %q", draftAZ.DefaultAction)
+	if draftAZ.DefaultAction != core.RouteActionProxy {
+		t.Fatalf("Proxy AntiZapret: expected effective compiled DefaultAction=proxy, got %q", draftAZ.DefaultAction)
 	}
 	decRandom, err := core.EvaluateRoute(draftAZ, core.RouteTarget{Network: "tcp", Host: "random-local.example"})
-	if err != nil || decRandom.Action != core.RouteActionDirect {
-		t.Fatalf("Proxy AntiZapret: catch-all random-local.example -> %q (err=%v), want direct", decRandom.Action, err)
+	if err != nil || decRandom.Action != core.RouteActionProxy {
+		t.Fatalf("Proxy AntiZapret: catch-all random-local.example -> %q (err=%v), want VPN", decRandom.Action, err)
 	}
 	decBlocked, err := core.EvaluateRoute(draftAZ, core.RouteTarget{Network: "tcp", Host: "instagram.com"})
 	if err != nil || decBlocked.Action != core.RouteActionProxy {
@@ -306,12 +306,12 @@ func TestThronePresetsZonesCatchAllAndMirrors(t *testing.T) {
 		t.Fatalf("expected normalized Punycode .рф -> xn--p1ai rule, got %+v", metaSaved.RoutingRules)
 	}
 
-	// Verify catch-all Direct saves cleanly too!
+	// A legacy in-memory direct draft must not recreate a global bypass on save.
 	ui.routesPage.defaultRouteAction = profiles.RouteActionDirect
 	ui.saveRoutesDraft(testNow)
 	metaDirect, _ := lb.store.GetMeta(ps.ID)
-	if metaDirect.DefaultRouteAction != profiles.RouteActionDirect {
-		t.Fatalf("expected persisted DefaultRouteAction=direct, got %q", metaDirect.DefaultRouteAction)
+	if metaDirect.DefaultRouteAction != profiles.RouteActionProxy {
+		t.Fatalf("expected migrated DefaultRouteAction=proxy, got %q", metaDirect.DefaultRouteAction)
 	}
 
 	// 4. Mirror selector cycling & persistence.

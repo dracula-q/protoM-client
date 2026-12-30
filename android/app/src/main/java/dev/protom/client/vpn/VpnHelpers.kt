@@ -3,14 +3,17 @@ package dev.protom.client.vpn
 import dev.protom.client.state.SessionState
 import dev.protom.client.state.SplitTunnelMode
 import dev.protom.client.state.SplitTunnelUi
+import org.json.JSONArray
+import org.json.JSONObject
 
 /**
  * Minimal abstraction over VpnService.Builder per-app filtering methods so
  * split-tunnel builder rules are 100% JVM unit-testable without Robolectric.
  */
 interface VpnAppFilterTarget {
-    fun addAllowedApplication(packageName: String)
-    fun addDisallowedApplication(packageName: String)
+    /** False means the package is not installed. Any other Builder failure must abort establishment. */
+    fun addAllowedApplication(packageName: String): Boolean
+    fun addDisallowedApplication(packageName: String): Boolean
 }
 
 data class SplitTunnelApplyResult(
@@ -18,9 +21,31 @@ data class SplitTunnelApplyResult(
     val appliedPackages: List<String>,
     val skippedPackages: List<String>,
     val needsNativeAppAllowlist: Boolean = false,
+    // Frozen Builder input for this attempt; may include an app that is no longer installed.
+    val requestedPackages: List<String> = emptyList(),
 ) {
     val hasNativeAppAllowlist: Boolean get() = needsNativeAppAllowlist && appliedPackages.isNotEmpty()
     val canEstablish: Boolean get() = !needsNativeAppAllowlist || hasNativeAppAllowlist
+
+    /**
+     * Describe the OS filter installed on this FD, not the longer saved list.
+     * A destinations-only INCLUDE has no app allowlist. protoM's own exclusion is
+     * transport housekeeping, not evidence that a profile package is excluded.
+     */
+    internal fun nativePackageFilterJSON(ownPackageName: String): String {
+        check(canEstablish) { "Cannot describe an unestablished app allowlist" }
+        val effectiveMode = when {
+            hasNativeAppAllowlist -> "include"
+            mode == SplitTunnelMode.EXCLUDE -> "exclude"
+            else -> "disabled"
+        }
+        val packages = if (effectiveMode == "disabled") emptyList() else appliedPackages.filterNot {
+            it == ownPackageName.trim()
+        }
+        val requested = requestedPackages.filterNot { it == ownPackageName.trim() }
+        return JSONObject().put("mode", effectiveMode).put("apps", JSONArray(packages))
+            .put("requested_apps", JSONArray(requested)).toString()
+    }
 }
 
 /**
@@ -46,10 +71,8 @@ object SplitTunnelBuilderHelper {
             SplitTunnelMode.DISABLED -> {
                 val applied = ArrayList<String>()
                 if (own.isNotEmpty()) {
-                    runCatching {
-                        target.addDisallowedApplication(own)
-                        applied.add(own)
-                    }
+                    check(target.addDisallowedApplication(own)) { "VPN package cannot be excluded from its interface" }
+                    applied.add(own)
                 }
                 SplitTunnelApplyResult(
                     mode = SplitTunnelMode.DISABLED,
@@ -68,13 +91,15 @@ object SplitTunnelBuilderHelper {
                     }
                 }
                 for (pkg in toDisallow) {
-                    val ok = runCatching { target.addDisallowedApplication(pkg) }.isSuccess
+                    val ok = target.addDisallowedApplication(pkg)
+                    check(ok || pkg != own) { "VPN package cannot be excluded from its interface" }
                     if (ok) applied.add(pkg) else skipped.add(pkg)
                 }
                 SplitTunnelApplyResult(
                     mode = SplitTunnelMode.EXCLUDE,
                     appliedPackages = applied,
                     skippedPackages = skipped,
+                    requestedPackages = cleaned,
                 )
             }
 
@@ -82,7 +107,9 @@ object SplitTunnelBuilderHelper {
                 val destinationsOnly = cleaned.isEmpty() &&
                     (splitTunnel.domains.any { it.isNotBlank() } || splitTunnel.cidrs.any { it.isNotBlank() })
                 if (destinationsOnly) {
-                    if (own.isNotEmpty()) runCatching { target.addDisallowedApplication(own) }
+                    if (own.isNotEmpty()) {
+                        check(target.addDisallowedApplication(own)) { "VPN package cannot be excluded from its interface" }
+                    }
                     return SplitTunnelApplyResult(
                         mode = SplitTunnelMode.INCLUDE,
                         appliedPackages = emptyList(),
@@ -97,7 +124,7 @@ object SplitTunnelBuilderHelper {
                         skipped.add(pkg)
                         continue
                     }
-                    val ok = runCatching { target.addAllowedApplication(pkg) }.isSuccess
+                    val ok = target.addAllowedApplication(pkg)
                     if (ok) applied.add(pkg) else skipped.add(pkg)
                 }
                 SplitTunnelApplyResult(
@@ -105,6 +132,7 @@ object SplitTunnelBuilderHelper {
                     appliedPackages = applied,
                     skippedPackages = skipped,
                     needsNativeAppAllowlist = true,
+                    requestedPackages = cleaned,
                 )
             }
         }

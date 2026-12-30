@@ -244,7 +244,7 @@ func (c *Checker) Check(ctx context.Context, currentVersion string) (*ReleaseInf
 			platformKey := strings.ToLower(targetOS + "/" + targetArch)
 			if pa, ok := byPlatform[platformKey]; ok && pa.downloadURL() != "" {
 				paName := strings.ToLower(strings.TrimSpace(pa.Name))
-				if paName == "" || isCompatibleAsset(paName, splitAssetTokens(paName), targetOS, targetArch, c.AssetKind) {
+				if paName != "" && isCompatibleAsset(paName, splitAssetTokens(paName), targetOS, targetArch, c.AssetKind) {
 					info.AssetName = strings.TrimSpace(pa.Name)
 					info.AssetURL = pa.downloadURL()
 					info.AssetSize = pa.Size
@@ -691,6 +691,9 @@ func decodeManifestAssets(raw json.RawMessage) ([]rawAsset, map[string]rawAsset,
 		if err := json.Unmarshal(trimmed, &list); err != nil {
 			return nil, nil, err
 		}
+		for i := range list {
+			list[i].Name, _ = sanitizeAssetFileName(list[i].Name, list[i].downloadURL())
+		}
 		return list, nil, nil
 	}
 	if trimmed[0] == '{' {
@@ -701,6 +704,7 @@ func decodeManifestAssets(raw json.RawMessage) ([]rawAsset, map[string]rawAsset,
 		norm := make(map[string]rawAsset, len(m))
 		list := make([]rawAsset, 0, len(m))
 		for k, v := range m {
+			v.Name, _ = sanitizeAssetFileName(v.Name, v.downloadURL())
 			norm[strings.ToLower(strings.TrimSpace(k))] = v
 			list = append(list, v)
 		}

@@ -117,7 +117,7 @@ func SearchRoutingCatalog(query string, installed []RuleSet) []CatalogEntry {
 			Zone:           countryZoneHint(p.Country),
 			Tags:           slices.Clone(p.Tags),
 			Source:         "throne_preset",
-			DefaultAction:  presetMatchAction(p),
+			DefaultAction:  p.MatchAction,
 			CatchAllAction: p.DefaultRouteAction,
 			Dependencies:   deps,
 			DomainCount:    doms,
@@ -294,13 +294,6 @@ func countryAliases(country string) string {
 	default:
 		return ""
 	}
-}
-
-func presetMatchAction(p RoutingPreset) string {
-	if p.DefaultRouteAction == RouteActionDirect {
-		return RouteActionProxy
-	}
-	return RouteActionDirect
 }
 
 // InstallCatalogGeoGroup materializes a declarative GeoSite/GeoIP service group tag

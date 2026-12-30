@@ -269,11 +269,8 @@ func elevateTunHelperWithPkexec(ctx context.Context) (string, error) {
 	// One-time install copies a root-owned helper and enables on-demand start.
 	// Later launches talk to that helper and do not elevate the GUI binary.
 	ep := helperInstalledSocketPath(os.Geteuid())
-	if fallback, ferr := platform.DefaultHelperIPCEndpointForUID(os.Geteuid()); ferr == nil && fallback != "" {
-		if ep == "" {
-			ep = fallback
-		}
-	}
+	// The install target is a concrete path. Resolving a second default here
+	// would create an unused socket directory; discovery already runs if needed.
 	cmd, err := startPkexecHelper(pkexecPath, exe)
 	if err != nil {
 		return "", fmt.Errorf("start pkexec TUN helper install: %w", err)

@@ -228,6 +228,41 @@ func TestCheckerGitHubReleaseAndDownloadVerification(t *testing.T) {
 	}
 }
 
+func TestCustomManifestNamesFromURL(t *testing.T) {
+	const linux = "protom-desktop-linux-amd64.tar.gz"
+	const windows = "protom-gui-windows-amd64.exe"
+	const base = "https://mirror.example.invalid/releases/"
+	for _, tc := range []struct {
+		name       string
+		assets     any
+		wantName   string
+		wantChecks bool
+	}{
+		{"map-correct", map[string]any{"linux/amd64": rawAsset{URL: base + linux + "?download=1"}}, linux, false},
+		{"map-mislabeled", map[string]any{"linux/amd64": rawAsset{URL: base + windows}}, "", false},
+		{"list", []rawAsset{{URL: base + windows}, {URL: base + linux}, {URL: base + "SHA256SUMS"}}, linux, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_ = json.NewEncoder(w).Encode(map[string]any{"version": "2.0.0", "assets": tc.assets})
+			}))
+			defer srv.Close()
+			c := NewChecker("", srv.URL, srv.Client())
+			c.TargetOS, c.TargetArch = "linux", "amd64"
+			info, err := c.Check(context.Background(), "1.0.0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if info.AssetName != tc.wantName || (info.AssetURL != "") != (tc.wantName != "") {
+				t.Errorf("asset=%q URL=%q; want %q", info.AssetName, info.AssetURL, tc.wantName)
+			}
+			if tc.wantChecks && info.ChecksumsURL != base+"SHA256SUMS" {
+				t.Errorf("checksums=%q", info.ChecksumsURL)
+			}
+		})
+	}
+}
+
 func TestCustomManifestEndpoint(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{

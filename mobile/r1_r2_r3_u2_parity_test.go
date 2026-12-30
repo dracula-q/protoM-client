@@ -51,11 +51,11 @@ func TestMobileParity_R1_R2_R3_U2_NewBridgeAPIs(t *testing.T) {
 		t.Fatalf("ApplyRoutingLayerJSON(Refilter MatchesOnly): %s", refRaw)
 	}
 
-	// Add conflicting catch-all override (AntiZapret direct vs Bypass Russia proxy) without choice -> needs_catch_all_choice=true!
+	// All preset fallbacks use VPN; combining presets must not request a choice.
 	confRaw := ctrl.ApplyRoutingLayerJSON(pidA, profiles.PresetProxyAntiZapret, `{"matches_only":false,"keep_existing_layers":true}`)
 	var confRes mobileLayerOpResult
-	if err := json.Unmarshal([]byte(confRaw), &confRes); err != nil || confRes.OK || !confRes.NeedsCatchAll {
-		t.Fatalf("expected catch-all conflict prompt, got: %s", confRaw)
+	if err := json.Unmarshal([]byte(confRaw), &confRes); err != nil || !confRes.OK || confRes.NeedsCatchAll {
+		t.Fatalf("expected successful preset apply without conflict prompt, got: %s", confRaw)
 	}
 
 	// Toggle Bypass Russia off -> yandex.ru reverts cleanly to Proxy!

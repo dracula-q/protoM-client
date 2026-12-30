@@ -30,6 +30,7 @@ interface ControllerGateway {
 
     // Settings, Split Tunneling & Kill Switch
     fun getSettings(): SettingsUi = SettingsUi()
+    fun readSplitTunnelForEdit(): SplitTunnelUi = getSettings().splitTunnel
     fun updateSettingsPatch(patchJson: String) {}
     fun setSelectedProfile(profileId: String) {}
     fun setSplitTunnel(splitTunnel: SplitTunnelUi) {}
@@ -1075,6 +1076,38 @@ object MobileJsonParser {
 
     fun parseSettings(jsonText: String): SettingsUi {
         val obj = runCatching { JSONObject(jsonText) }.getOrNull() ?: return SettingsUi()
+        return parseSettingsObject(obj)
+    }
+
+    /**
+     * The UI can use placeholders on a failed read. A new VpnService.Builder must
+     * not silently turn an unreadable saved allow/exclude list into "all apps".
+     * The local bridge always serializes split_tunnel.mode and kill_switch.
+     * Keep an independently readable Kill Switch preference even if the scope is bad.
+     */
+    internal data class VpnStartSettings(val settings: SettingsUi?, val killSwitch: Boolean?)
+
+    internal fun parseVpnStartSettings(jsonText: String): VpnStartSettings {
+        val obj = runCatching { JSONObject(jsonText) }.getOrNull()
+        val killSwitch = obj?.opt("kill_switch") as? Boolean
+        val split = obj?.optJSONObject("split_tunnel")
+        val mode = (split?.opt("mode") as? String)?.trim()?.lowercase()
+        if (obj == null || killSwitch == null || split == null ||
+            mode !in setOf("disabled", "off", "include", "only", "exclude", "bypass")
+        ) return VpnStartSettings(null, killSwitch)
+        // Lists are omitted when empty. Wrong types and empty entries are not
+        // evidence of an empty installed list, particularly in EXCLUDE mode.
+        for (key in listOf("apps", "domains", "cidrs")) {
+            if (!split.has(key)) continue
+            val entries = split.optJSONArray(key) ?: return VpnStartSettings(null, killSwitch)
+            if ((0 until entries.length()).any { (entries.opt(it) as? String).isNullOrBlank() }) {
+                return VpnStartSettings(null, killSwitch)
+            }
+        }
+        return VpnStartSettings(parseSettingsObject(obj), killSwitch)
+    }
+
+    private fun parseSettingsObject(obj: JSONObject): SettingsUi {
         val splitObj = obj.optJSONObject("split_tunnel")
         val split = if (splitObj != null) {
             SplitTunnelUi(
@@ -1344,6 +1377,10 @@ class MobileControllerGateway(
 
     override fun getSettings(): SettingsUi =
         MobileJsonParser.parseSettings(ctrl().getSettingsJSON())
+
+    override fun readSplitTunnelForEdit(): SplitTunnelUi = checkNotNull(
+        MobileJsonParser.parseVpnStartSettings(ctrl().getSettingsJSON()).settings,
+    ) { "Cannot read the saved split tunnel settings" }.splitTunnel
 
     override fun updateSettingsPatch(patchJson: String) {
         ctrl().updateSettingsJSON(patchJson)

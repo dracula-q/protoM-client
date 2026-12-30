@@ -244,22 +244,6 @@ func (d *observingTunDialer) DialUDP(recv func(src mux.Addr, payload []byte)) (b
 	return dg, err
 }
 
-func routerHasDirectRules(r *core.Router) bool {
-	if r == nil {
-		return false
-	}
-	rc := r.Config()
-	if rc.DefaultAction.Normalized() == core.RouteActionDirect {
-		return true
-	}
-	for _, rr := range rc.Rules {
-		if rr.IsEnabled() && rr.Action.Normalized() == core.RouteActionDirect {
-			return true
-		}
-	}
-	return false
-}
-
 func buildDesktopRoutingConfig(meta profiles.ProfileMeta, storeSets []profiles.RuleSet, splitCfg core.SplitTunnelConfig) *core.RoutingConfig {
 	if !profiles.ShouldUseProfileRouter(meta) {
 		return nil
@@ -287,14 +271,9 @@ func (h *desktopTunHook) Start(ctx context.Context, req core.TunStartRequest) (c
 	if err != nil {
 		return nil, err
 	}
-	bypassCIDRs, err := req.SplitTunnel.ExcludePrefixes()
-	if err != nil {
+	if err := desktopshared.ConfigureTunRouting(&tunCfg, req.SplitTunnel, req.Router); err != nil {
 		return nil, err
 	}
-	tunCfg.BypassCIDRs = bypassCIDRs
-	tunCfg.AllowDirectBypass = req.SplitTunnel.Mode == core.SplitTunnelInclude ||
-		(req.SplitTunnel.Mode == core.SplitTunnelExclude && len(req.SplitTunnel.Domains) > 0) ||
-		routerHasDirectRules(req.Router)
 	if err := tunCfg.Validate(); err != nil {
 		return nil, err
 	}

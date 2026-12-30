@@ -124,7 +124,7 @@ type routesPageState struct {
 
 	// Personal rules draft (Server selection tab — F02 lossless + F03 100-rule scrollable editor).
 	rules                  []*routeRowDraft
-	defaultRouteAction     string // "" | "proxy" | "direct" | "block" | "server"
+	defaultRouteAction     string // "" (profile VPN strategy) | "server"
 	defaultRouteServerID   string
 	defaultRouteServerName string
 	rulesLoadedID          string
@@ -915,10 +915,9 @@ func (u *UI) loadAppsDraftForProfile(profileID string) {
 func normalizeProfileDefaultAction(raw string) string {
 	low := strings.ToLower(strings.TrimSpace(raw))
 	switch {
-	case low == profiles.RouteActionDirect:
-		return profiles.RouteActionDirect
-	case low == profiles.RouteActionBlock:
-		return profiles.RouteActionBlock
+	case low == profiles.RouteActionProxy || low == profiles.RouteActionDirect || low == profiles.RouteActionBlock:
+		// Explicit VPN is distinct from an absent fallback on older profiles.
+		return profiles.RouteActionProxy
 	case low == profiles.RouteActionServer || strings.HasPrefix(low, "server:"):
 		return profiles.RouteActionServer
 	default:
@@ -1420,23 +1419,12 @@ func (u *UI) addQuickZoneRule(now time.Time, zone string, snap core.Snapshot) {
 	r := &u.routesPage
 	u.closeRoutesDropdowns()
 	r.nextRuleSeq++
-	act := profiles.RouteActionDirect
-	srvID, srvName := "", ""
-	if r.defaultRouteAction == profiles.RouteActionDirect {
-		act = profiles.RouteActionProxy
-		if srvs := u.currentProfileServers(snap); len(srvs) > 0 {
-			act = profiles.RouteActionServer
-			srvID = srvs[0].ID
-			srvName = srvs[0].Name
-		}
-	}
+	// Unmatched traffic uses VPN; a quick zone is an explicit direct exception.
 	row := &routeRowDraft{
-		id:         fmt.Sprintf("zone-%d-%d", now.UnixNano(), r.nextRuleSeq),
-		enabled:    true,
-		matchType:  profiles.RouteMatchDomain,
-		action:     act,
-		serverID:   srvID,
-		serverName: srvName,
+		id:        fmt.Sprintf("zone-%d-%d", now.UnixNano(), r.nextRuleSeq),
+		enabled:   true,
+		matchType: profiles.RouteMatchDomain,
+		action:    profiles.RouteActionDirect,
 	}
 	row.valueEd.SingleLine = true
 	row.valueEd.MaxLen = 253
@@ -1639,6 +1627,9 @@ func (u *UI) layoutRoutesServerTab(gtx layout.Context, snap core.Snapshot, balan
 	catchAllH := gtx.Dp(50)
 	if compact {
 		catchAllH = gtx.Dp(54)
+	}
+	if len(srvNames) == 1 {
+		catchAllH = 0
 	}
 	noteTxt := u.t("routes.domainNote")
 	if r.rulesDraftErr != "" {
@@ -1853,12 +1844,13 @@ func (u *UI) layoutRoutesServerTab(gtx layout.Context, snap core.Snapshot, balan
 		}
 	}
 
-	// Single final "Remaining" catch-all row with Via VPN / Specific Server / Direct / Block switcher + Profile Settings jump.
+	// Only profiles with multiple eligible servers have a meaningful fallback choice.
 	lockY := listTop + listH + gtx.Dp(4)
-	if r.dropdownDismissBtn.Clicked(gtx) && (r.openCatchAllMenu || u.openDropdownID == "routes-catchall") {
+	canChoose := len(profileSrvs) > 1
+	if (!canChoose || r.dropdownDismissBtn.Clicked(gtx)) && (r.openCatchAllMenu || u.openDropdownID == "routes-catchall") {
 		u.closeRoutesDropdowns()
 	}
-	if r.catchAllBtn.Clicked(gtx) {
+	if r.catchAllBtn.Clicked(gtx) && canChoose {
 		if r.openCatchAllMenu || u.openDropdownID == "routes-catchall" {
 			u.closeRoutesDropdowns()
 		} else {
@@ -1867,99 +1859,45 @@ func (u *UI) layoutRoutesServerTab(gtx layout.Context, snap core.Snapshot, balan
 			r.openCatchAllMenu = true
 		}
 	}
-	catchAllAnchor := u.layoutRoutesCatchAllRow(gtx, padH, lockY, innerW, compact, balanceMode, srvNames, hairline)
-	if r.openCatchAllMenu || u.openDropdownID == "routes-catchall" {
+	var catchAllAnchor image.Rectangle
+	if canChoose {
+		catchAllAnchor = u.layoutRoutesCatchAllRow(gtx, padH, lockY, innerW, compact, balanceMode, srvNames, hairline)
+	} else if len(profileSrvs) == 0 {
+		o := op.Offset(image.Pt(padH, lockY)).Push(gtx.Ops)
+		ng := gtx
+		ng.Constraints = layout.Constraints{Max: image.Pt(innerW, catchAllH)}
+		layoutStyledText(ng, u.shaper, pmStyleSmall, u.pal.Muted, text.Start, 2, u.t("routes.catchAllNoServer"))
+		o.Pop()
+	}
+	if canChoose && (r.openCatchAllMenu || u.openDropdownID == "routes-catchall") {
 		if u.openDropdownID != "routes-catchall" {
 			u.openDropdownID = "routes-catchall"
 			u.dropdownOpenedAt = gtx.Now
 		}
 		r.openCatchAllMenu = true
 		curAct := normalizeProfileDefaultAction(r.defaultRouteAction)
-		var items []pmDropdownItem
-		if len(srvNames) == 1 {
-			vpnSel := curAct == "" || curAct == profiles.RouteActionProxy || curAct == profiles.RouteActionServer
-			items = append(items, pmDropdownItem{
-				Label:    u.t("routes.catchAllVPNPlain"),
-				Selected: vpnSel,
-				OnSelect: func() {
-					// Single-server profiles hide the redundant server choice, but an
-					// existing explicit pin is preserved if the user re-selects "Via VPN".
-					if !(curAct == profiles.RouteActionServer && (r.defaultRouteServerID != "" || r.defaultRouteServerName != "")) {
-						r.defaultRouteAction = ""
-						r.defaultRouteServerID = ""
-						r.defaultRouteServerName = ""
-						r.rulesDirty = true
-					}
-					r.openCatchAllMenu = false
-					if strings.TrimSpace(r.testEd.Text()) != "" {
-						u.runRouteDryRunTest(snap, balanceMode)
-					}
-				},
-			})
-		} else {
-			items = append(items, pmDropdownItem{
-				Label:    u.catchAllActionLabel("", "", balanceMode, srvNames),
-				Selected: curAct == "",
-				OnSelect: func() {
-					r.defaultRouteAction = ""
-					r.defaultRouteServerID = ""
-					r.defaultRouteServerName = ""
-					r.rulesDirty = true
-					r.openCatchAllMenu = false
-					if strings.TrimSpace(r.testEd.Text()) != "" {
-						u.runRouteDryRunTest(snap, balanceMode)
-					}
-				},
-			})
-		}
-		items = append(items, pmDropdownItem{
-			Label:    u.t("routes.catchAllDirect"),
-			Selected: curAct == profiles.RouteActionDirect,
-			OnSelect: func() {
-				r.defaultRouteAction = profiles.RouteActionDirect
-				r.defaultRouteServerID = ""
-				r.defaultRouteServerName = ""
-				r.rulesDirty = true
-				r.openCatchAllMenu = false
-				if strings.TrimSpace(r.testEd.Text()) != "" {
-					u.runRouteDryRunTest(snap, balanceMode)
-				}
-			},
-		}, pmDropdownItem{
-			Label:    u.t("routes.catchAllBlock"),
-			Selected: curAct == profiles.RouteActionBlock,
-			OnSelect: func() {
-				r.defaultRouteAction = profiles.RouteActionBlock
-				r.defaultRouteServerID = ""
-				r.defaultRouteServerName = ""
-				r.rulesDirty = true
-				r.openCatchAllMenu = false
-				if strings.TrimSpace(r.testEd.Text()) != "" {
-					u.runRouteDryRunTest(snap, balanceMode)
-				}
-			},
-		})
-		if len(srvNames) > 1 {
-			for _, srv := range u.currentProfileServers(snap) {
-				s := srv
-				isSel := curAct == profiles.RouteActionServer &&
-					((r.defaultRouteServerID != "" && r.defaultRouteServerID == s.ID) ||
-						(r.defaultRouteServerName != "" && strings.EqualFold(r.defaultRouteServerName, s.Name)))
-				items = append(items, pmDropdownItem{
-					Label:    u.tf("routes.catchAllServer", s.Name),
-					Selected: isSel,
-					OnSelect: func() {
-						r.defaultRouteAction = profiles.RouteActionServer
-						r.defaultRouteServerID = s.ID
-						r.defaultRouteServerName = s.Name
-						r.rulesDirty = true
-						r.openCatchAllMenu = false
-						if strings.TrimSpace(r.testEd.Text()) != "" {
-							u.runRouteDryRunTest(snap, balanceMode)
-						}
-					},
-				})
+		selectFallback := func(action, id, name string) {
+			r.defaultRouteAction, r.defaultRouteServerID, r.defaultRouteServerName = action, id, name
+			r.rulesDirty = true
+			r.openCatchAllMenu = false
+			if strings.TrimSpace(r.testEd.Text()) != "" {
+				u.runRouteDryRunTest(snap, balanceMode)
 			}
+		}
+		items := []pmDropdownItem{{
+			Label:    u.catchAllActionLabel("", "", balanceMode, srvNames),
+			Selected: curAct != profiles.RouteActionServer,
+			OnSelect: func() { selectFallback(profiles.RouteActionProxy, "", "") },
+		}}
+		for _, s := range profileSrvs {
+			isSelected := curAct == profiles.RouteActionServer &&
+				((r.defaultRouteServerID != "" && r.defaultRouteServerID == s.ID) ||
+					(r.defaultRouteServerID == "" && strings.EqualFold(r.defaultRouteServerName, s.Name)))
+			items = append(items, pmDropdownItem{
+				Label:    u.tf("routes.catchAllServer", s.Name),
+				Selected: isSelected,
+				OnSelect: func() { selectFallback(profiles.RouteActionServer, s.ID, s.Name) },
+			})
 		}
 		u.registerDropdownOverlay("routes-catchall", catchAllAnchor.Add(bodyOrigin), true, catchAllAnchor.Dx(), items)
 	}
@@ -2324,10 +2262,6 @@ func (u *UI) layoutRouteRuleRow(
 
 func (u *UI) catchAllActionLabel(defaultAction, defaultSrvName, balanceMode string, srvNames []string) string {
 	switch normalizeProfileDefaultAction(defaultAction) {
-	case profiles.RouteActionDirect:
-		return u.t("routes.catchAllDirect")
-	case profiles.RouteActionBlock:
-		return u.t("routes.catchAllBlock")
 	case profiles.RouteActionServer:
 		if name := strings.TrimSpace(defaultSrvName); name != "" {
 			return u.tf("routes.catchAllServer", name)
@@ -2350,14 +2284,7 @@ func (u *UI) catchAllActionLabel(defaultAction, defaultSrvName, balanceMode stri
 
 func (u *UI) catchAllDisplayLabel(defaultAction, defaultSrvName, balanceMode string, srvNames []string) string {
 	if len(srvNames) == 1 {
-		switch normalizeProfileDefaultAction(defaultAction) {
-		case profiles.RouteActionDirect:
-			return u.t("routes.catchAllDirect")
-		case profiles.RouteActionBlock:
-			return u.t("routes.catchAllBlock")
-		default:
-			return u.t("routes.catchAllVPNPlain")
-		}
+		return u.t("routes.catchAllVPNPlain")
 	}
 	return u.catchAllActionLabel(defaultAction, defaultSrvName, balanceMode, srvNames)
 }
@@ -2374,7 +2301,7 @@ func (u *UI) layoutRoutesCatchAllRow(
 	fallbackLbl := u.catchAllDisplayLabel(u.routesPage.defaultRouteAction, u.routesPage.defaultRouteServerName, balanceMode, srvNames)
 	if compact && len(srvNames) > 1 {
 		switch normalizeProfileDefaultAction(u.routesPage.defaultRouteAction) {
-		case "":
+		case "", profiles.RouteActionProxy:
 			switch strings.ToLower(strings.TrimSpace(balanceMode)) {
 			case "site":
 				fallbackLbl = u.t("routes.catchAllSiteShort")
@@ -2688,14 +2615,12 @@ func (u *UI) currentProfileServers(snap core.Snapshot) []profiles.ServerMeta {
 				addSrv(profiles.ServerMeta{Name: sn})
 			}
 		}
-		if len(out) > 0 {
-			return out
-		}
+		// A selected but empty profile must not offer servers from a different profile.
+		return out
 	}
-	// Fallback only when the selected profile has no explicit server list yet:
-	// keep the previously known list so legacy fixtures and partially loaded
-	// profiles still render. Never append unrelated library servers to a
-	// profile that already declared its servers.
+	if u.routesPage.profileID != "" {
+		return nil
+	}
 	for _, s := range all {
 		addSrv(s)
 	}
@@ -3072,8 +2997,8 @@ func (u *UI) saveRoutesDraft(now time.Time) {
 			Comment:    row.comment,
 		})
 	}
-	defActToSave := u.routesPage.defaultRouteAction
-	if normalizeProfileDefaultAction(defActToSave) == profiles.RouteActionServer {
+	defActToSave := normalizeProfileDefaultAction(u.routesPage.defaultRouteAction)
+	if defActToSave == profiles.RouteActionServer {
 		if id := strings.TrimSpace(u.routesPage.defaultRouteServerID); id != "" {
 			defActToSave = "server:" + id
 		} else if name := strings.TrimSpace(u.routesPage.defaultRouteServerName); name != "" {
@@ -3305,7 +3230,14 @@ func appPinMatchesSelection(entry string, app platform.DesktopAppInfo) bool {
 	return appMatchesEntry(entry, app)
 }
 
+func appSelectionEnabled(mode string) bool {
+	return mode == profiles.AppSplitInclude || mode == profiles.AppSplitExclude
+}
+
 func (u *UI) isDesktopAppSelected(app platform.DesktopAppInfo) bool {
+	if !appSelectionEnabled(u.routesPage.appsMode) {
+		return false
+	}
 	for _, s := range u.routesPage.appsSelected {
 		if appMatchesEntry(s, app) {
 			return true
@@ -3316,6 +3248,9 @@ func (u *UI) isDesktopAppSelected(app platform.DesktopAppInfo) bool {
 
 func (u *UI) toggleDesktopAppSelected(app platform.DesktopAppInfo) {
 	r := &u.routesPage
+	if !appSelectionEnabled(r.appsMode) {
+		return
+	}
 	next := make([]string, 0, len(r.appsSelected))
 	removed := false
 	for _, s := range r.appsSelected {
@@ -3334,6 +3269,9 @@ func (u *UI) toggleDesktopAppSelected(app platform.DesktopAppInfo) {
 }
 
 func (u *UI) addManualAppEntry(raw string) {
+	if !appSelectionEnabled(u.routesPage.appsMode) {
+		return
+	}
 	val := strings.TrimSpace(raw)
 	if val == "" {
 		return
@@ -3411,6 +3349,12 @@ func (u *UI) setAppPinnedServer(now time.Time, app platform.DesktopAppInfo, srvI
 	if r.rulesLoadedID != r.profileID {
 		u.loadRoutesDraftForProfile(r.profileID)
 	}
+	// Pins share the personal-rules list but are saved immediately. Never commit
+	// unrelated unsaved edits from the personal-rules editor as a side effect.
+	if r.rulesDirty {
+		u.showToast(now, u.t("apps.finishRulesDraft"))
+		return
+	}
 	appKey := appSelectionKey(app)
 	if appKey == "" {
 		return
@@ -3432,26 +3376,32 @@ func (u *UI) setAppPinnedServer(now time.Time, app platform.DesktopAppInfo, srvI
 		if !removed {
 			return
 		}
+		oldRules := r.rules
 		r.rules = kept
 		u.saveRoutesDraft(now)
-		if r.rulesDraftErr == "" {
-			u.showToast(now, u.tf("apps.unpinnedServer", app.Name))
+		if r.rulesDraftErr != "" {
+			r.rules = oldRules
+		} else {
+			u.showPinSaved(now, u.tf("apps.unpinnedServer", app.Name))
 		}
 		return
 	}
-	updatedExisting := false
+	oldRules := slices.Clone(r.rules)
+	var changed *routeRowDraft
+	var oldID, oldName string
+	var oldEnabled bool
 	for _, row := range r.rules {
 		if normalizeMatchType(row.matchType) == profiles.RouteMatchApp &&
 			row.action == profiles.RouteActionServer &&
 			appPinMatchesSelection(row.valueEd.Text(), app) {
+			changed, oldID, oldName, oldEnabled = row, row.serverID, row.serverName, row.enabled
 			row.enabled = true
 			row.serverID = srvID
 			row.serverName = srvName
-			updatedExisting = true
 			break
 		}
 	}
-	if !updatedExisting {
+	if changed == nil {
 		r.nextRuleSeq++
 		row := &routeRowDraft{
 			id:         fmt.Sprintf("app-pin-%d-%d", now.UnixNano(), r.nextRuleSeq),
@@ -3467,13 +3417,25 @@ func (u *UI) setAppPinnedServer(now time.Time, app platform.DesktopAppInfo, srvI
 		r.rules = append([]*routeRowDraft{row}, r.rules...)
 	}
 	u.saveRoutesDraft(now)
-	if r.rulesDraftErr == "" {
-		display := app.Name
-		if display == "" {
-			display = appKey
+	if r.rulesDraftErr != "" {
+		r.rules = oldRules
+		if changed != nil {
+			changed.serverID, changed.serverName, changed.enabled = oldID, oldName, oldEnabled
 		}
-		u.showToast(now, u.tf("apps.pinnedToServer", display, srvName))
+		return
 	}
+	display := app.Name
+	if display == "" {
+		display = appKey
+	}
+	u.showPinSaved(now, u.tf("apps.pinnedToServer", display, srvName))
+}
+
+func (u *UI) showPinSaved(now time.Time, message string) {
+	if u.routesPage.effectiveRoutingStatus(u.backend.Snapshot()) == core.RoutingStatusPendingApply {
+		message += " · " + u.t("routes.statusPending")
+	}
+	u.showToast(now, message)
 }
 
 // layoutRoutesAppsTab renders the real Desktop Per-App Split Tunneling editor
@@ -3490,7 +3452,8 @@ func (u *UI) layoutRoutesAppsTab(gtx layout.Context, snap core.Snapshot, bp wind
 	}
 	innerW := max(120, w-2*padH)
 	hairline := max(1, gtx.Dp(1))
-	singleServer := len(u.currentProfileServers(snap)) == 1
+	appServers := u.currentProfileServers(snap)
+	canPin := len(appServers) > 1
 
 	if !r.appsCatalogLoaded && !r.appsCatalogBusy {
 		u.refreshDesktopAppsCatalogAsync()
@@ -3524,7 +3487,7 @@ func (u *UI) layoutRoutesAppsTab(gtx layout.Context, snap core.Snapshot, bp wind
 			addManual = true
 		}
 	}
-	if addManual {
+	if addManual && appSelectionEnabled(r.appsMode) {
 		u.addManualAppEntry(r.appsManualEd.Text())
 		r.appsDirty = true
 		r.appsManualEd.SetText("")
@@ -3620,9 +3583,10 @@ func (u *UI) layoutRoutesAppsTab(gtx layout.Context, snap core.Snapshot, bp wind
 		mo.Pop()
 		mx += mw + gtx.Dp(8)
 	}
+	selectionEnabled := appSelectionEnabled(r.appsMode)
 	selCntTxt := u.tf("apps.selectedCount", len(r.appsSelected))
 	selCntW := measureStyledText(gtx, u.shaper, pmStyleMonoSmall, 1, selCntTxt).Size.X
-	if !compact && mx+selCntW+gtx.Dp(12) <= w-padH {
+	if selectionEnabled && !compact && mx+selCntW+gtx.Dp(12) <= w-padH {
 		co := op.Offset(image.Pt(w-padH-selCntW, y+gtx.Dp(8))).Push(gtx.Ops)
 		layoutStyledText(gtx, u.shaper, pmStyleMonoSmall, u.pal.Muted, text.Start, 1, selCntTxt)
 		co.Pop()
@@ -3648,32 +3612,34 @@ func (u *UI) layoutRoutesAppsTab(gtx layout.Context, snap core.Snapshot, bp wind
 	mdo.Pop()
 	y += max(gtx.Dp(18), mdDims.Size.Y) + gtx.Dp(10)
 
-	// Manual process/path input + Add button.
-	addLbl := u.t("common.add")
-	aw := measureStyledText(gtx, u.shaper, pmStyleButtonSec, 1, addLbl).Size.X + gtx.Dp(26)
 	inH := gtx.Dp(34)
-	edW := max(100, innerW-aw-gtx.Dp(8))
-	drawBorderedRRect(gtx.Ops, image.Rect(padH, y, padH+edW, y+inH), gtx.Dp(ToolRadius), hairline, u.pal.Strong, u.pal.Deep)
-	meo := op.Offset(image.Pt(padH+gtx.Dp(10), y+gtx.Dp(7))).Push(gtx.Ops)
-	meg := gtx
-	meg.Constraints = layout.Exact(image.Pt(max(40, edW-gtx.Dp(20)), inH-gtx.Dp(12)))
-	med := theme.StyledEditor(u.mtheme, u.pal, &r.appsManualEd, u.t("apps.manualHint"))
-	med.Font = theme.MonoRegular
-	med.TextSize = 12
-	med.Color = u.pal.Text
-	med.HintColor = u.pal.Axis
-	med.Layout(meg)
-	meo.Pop()
+	if selectionEnabled {
+		// Manual process/path input + Add button.
+		addLbl := u.t("common.add")
+		aw := measureStyledText(gtx, u.shaper, pmStyleButtonSec, 1, addLbl).Size.X + gtx.Dp(26)
+		edW := max(100, innerW-aw-gtx.Dp(8))
+		drawBorderedRRect(gtx.Ops, image.Rect(padH, y, padH+edW, y+inH), gtx.Dp(ToolRadius), hairline, u.pal.Strong, u.pal.Deep)
+		meo := op.Offset(image.Pt(padH+gtx.Dp(10), y+gtx.Dp(7))).Push(gtx.Ops)
+		meg := gtx
+		meg.Constraints = layout.Exact(image.Pt(max(40, edW-gtx.Dp(20)), inH-gtx.Dp(12)))
+		med := theme.StyledEditor(u.mtheme, u.pal, &r.appsManualEd, u.t("apps.manualHint"))
+		med.Font = theme.MonoRegular
+		med.TextSize = 12
+		med.Color = u.pal.Text
+		med.HintColor = u.pal.Axis
+		med.Layout(meg)
+		meo.Pop()
 
-	ao := op.Offset(image.Pt(padH+edW+gtx.Dp(8), y)).Push(gtx.Ops)
-	ag := gtx
-	ag.Constraints = layout.Exact(image.Pt(aw, inH))
-	drawSecondaryGradButton(ag, u.shaper, u.pal, &r.appsManualAddBtn, "", addLbl, true, false)
-	ao.Pop()
-	y += inH + gtx.Dp(8)
+		ao := op.Offset(image.Pt(padH+edW+gtx.Dp(8), y)).Push(gtx.Ops)
+		ag := gtx
+		ag.Constraints = layout.Exact(image.Pt(aw, inH))
+		drawSecondaryGradButton(ag, u.shaper, u.pal, &r.appsManualAddBtn, "", addLbl, true, false)
+		ao.Pop()
+		y += inH + gtx.Dp(8)
+	}
 
 	// Selected apps removable chips strip (when non-empty).
-	if len(r.appsSelected) > 0 {
+	if selectionEnabled && len(r.appsSelected) > 0 {
 		for len(r.appsChipDel) < len(r.appsSelected) {
 			r.appsChipDel = append(r.appsChipDel, widget.Clickable{})
 		}
@@ -3793,14 +3759,14 @@ func (u *UI) layoutRoutesAppsTab(gtx layout.Context, snap core.Snapshot, bp wind
 				key = appSelectionKey(app)
 			}
 			btn := ensureClickMap(r.appsRowClicks, key)
-			if btn.Clicked(gtx) {
+			if btn.Clicked(gtx) && selectionEnabled {
 				u.toggleDesktopAppSelected(app)
 				r.appsDirty = true
 				gtx.Execute(op.InvalidateCmd{})
 			}
 			pinBtn := ensureClickMap(r.appsPinClicks, key)
 			dropID := "apps-pin-" + key
-			if pinBtn.Clicked(gtx) {
+			if pinBtn.Clicked(gtx) && canPin {
 				u.toggleDropdown(dropID, gtx.Now)
 			}
 
@@ -3821,34 +3787,38 @@ func (u *UI) layoutRoutesAppsTab(gtx layout.Context, snap core.Snapshot, bp wind
 			}
 			pinX := max(gtx.Dp(120), innerW-pinW-gtx.Dp(4))
 			leftHitW := max(gtx.Dp(80), pinX-gtx.Dp(6))
-			if singleServer {
-				// One server: there is nothing meaningful to pin per app.
+			if !canPin {
+				// With fewer than two servers there is no per-app server choice.
 				pinW, pinY, pinX = 0, 0, innerW
 				leftHitW = innerW
 			}
 
 			if checked {
 				fillRRect(gtx.Ops, image.Rect(0, gtx.Dp(2), innerW, rowH-gtx.Dp(2)), gtx.Dp(8), u.pal.Selected)
-			} else if btn.Hovered() || (!singleServer && pinBtn.Hovered()) {
+			} else if (selectionEnabled && btn.Hovered()) || (canPin && pinBtn.Hovered()) {
 				fillRRect(gtx.Ops, image.Rect(0, gtx.Dp(2), innerW, rowH-gtx.Dp(2)), gtx.Dp(8), u.pal.Hover)
 			}
 
 			rg := gtx
 			rg.Constraints = layout.Exact(image.Pt(leftHitW, rowH))
-			btn.Layout(rg, func(gtx layout.Context) layout.Dimensions {
-				semantic.Button.Add(gtx.Ops)
-				semantic.SelectedOp(checked).Add(gtx.Ops)
-				pointer.CursorPointer.Add(gtx.Ops)
+			drawApp := func(gtx layout.Context) layout.Dimensions {
+				nameX := gtx.Dp(6)
+				if selectionEnabled {
+					nameX = gtx.Dp(34)
+					semantic.Button.Add(gtx.Ops)
+					semantic.SelectedOp(checked).Add(gtx.Ops)
+					pointer.CursorPointer.Add(gtx.Ops)
 
-				// Visual checkbox indicator.
-				cbRect := image.Rect(gtx.Dp(6), (rowH-gtx.Dp(18))/2, gtx.Dp(24), (rowH+gtx.Dp(18))/2)
-				if checked {
-					fillRRect(gtx.Ops, cbRect, gtx.Dp(5), u.pal.Accent)
-					co := op.Offset(image.Pt(cbRect.Min.X+gtx.Dp(2), cbRect.Min.Y+gtx.Dp(2))).Push(gtx.Ops)
-					drawPMIcon(gtx, "check", unit.Dp(14), u.pal.InkOnAccent)
-					co.Pop()
-				} else {
-					drawBorderedRRect(gtx.Ops, cbRect, gtx.Dp(5), hairline, u.pal.Strong, u.pal.Deep)
+					// Visual checkbox indicator.
+					cbRect := image.Rect(gtx.Dp(6), (rowH-gtx.Dp(18))/2, gtx.Dp(24), (rowH+gtx.Dp(18))/2)
+					if checked {
+						fillRRect(gtx.Ops, cbRect, gtx.Dp(5), u.pal.Accent)
+						co := op.Offset(image.Pt(cbRect.Min.X+gtx.Dp(2), cbRect.Min.Y+gtx.Dp(2))).Push(gtx.Ops)
+						drawPMIcon(gtx, "check", unit.Dp(14), u.pal.InkOnAccent)
+						co.Pop()
+					} else {
+						drawBorderedRRect(gtx.Ops, cbRect, gtx.Dp(5), hairline, u.pal.Strong, u.pal.Deep)
+					}
 				}
 
 				runBadgeW := 0
@@ -3868,7 +3838,6 @@ func (u *UI) layoutRoutesAppsTab(gtx layout.Context, snap core.Snapshot, bp wind
 					}
 				}
 
-				nameX := gtx.Dp(34)
 				avail := max(60, leftHitW-nameX-runBadgeW-gtx.Dp(6))
 				if compact {
 					no := op.Offset(image.Pt(nameX, gtx.Dp(4))).Push(gtx.Ops)
@@ -3903,10 +3872,15 @@ func (u *UI) layoutRoutesAppsTab(gtx layout.Context, snap core.Snapshot, bp wind
 					}
 				}
 				return layout.Dimensions{Size: image.Pt(leftHitW, rowH)}
-			})
+			}
+			if selectionEnabled {
+				btn.Layout(rg, drawApp)
+			} else {
+				drawApp(rg)
+			}
 
 			// Per-app server pin dropdown trigger on the right (hidden for single-server profiles).
-			if !singleServer {
+			if canPin {
 				po := op.Offset(image.Pt(pinX, pinY)).Push(gtx.Ops)
 				pg := gtx
 				pg.Constraints = layout.Exact(image.Pt(pinW, pinH))
@@ -3952,7 +3926,7 @@ func (u *UI) layoutRoutesAppsTab(gtx layout.Context, snap core.Snapshot, bp wind
 							},
 						},
 					}
-					for _, srv := range u.currentProfileServers(snap) {
+					for _, srv := range appServers {
 						s := srv
 						sel := isPinned && ((pinnedID != "" && pinnedID == s.ID) || strings.EqualFold(pinnedName, s.Name))
 						items = append(items, pmDropdownItem{

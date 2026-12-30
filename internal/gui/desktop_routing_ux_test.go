@@ -65,6 +65,11 @@ func TestRoutesSingleServerHidesMeaninglessServerChoices(t *testing.T) {
 		}
 
 		// Multiple servers keep explicit per-server choices.
+		ui.routesPage.catchAllBtn.Click()
+		_ = layoutFrame(ui, 1440, 900, 1.0)
+		if ui.openDropdownID == "routes-catchall" || ui.routesPage.openCatchAllMenu {
+			t.Fatalf("[%s] catch-all picker opened without a server choice", lang)
+		}
 		ui.routesPage.profileID = "p-home"
 		_ = layoutFrame(ui, 1440, 900, 1.0)
 		multi := ui.buildRouteTargetOptions(ui.backend.Snapshot(), "")
@@ -78,6 +83,21 @@ func TestRoutesSingleServerHidesMeaninglessServerChoices(t *testing.T) {
 			t.Fatalf("[%s] multi-server target options servers=%d, want 3 (%+v)", lang, serverChoices, multi)
 		}
 		filtered := ui.buildRouteTargetOptions(ui.backend.Snapshot(), "fi-hel")
+		ui.routesPage.catchAllBtn.Click()
+		_ = layoutFrame(ui, 1440, 900, 1.0)
+		menu := ui.pendingDropdown
+		if menu == nil || menu.id != "routes-catchall" || len(menu.items) != 1+serverChoices {
+			t.Fatalf("[%s] expected VPN strategy and exactly %d server pins", lang, serverChoices)
+		}
+		menu.items[1].OnSelect()
+		if ui.routesPage.defaultRouteAction != profiles.RouteActionServer || ui.routesPage.defaultRouteServerName == "" {
+			t.Fatalf("[%s] selecting a named VPN server lost the pin", lang)
+		}
+		menu.items[0].OnSelect()
+		if ui.routesPage.defaultRouteAction != profiles.RouteActionProxy || ui.routesPage.defaultRouteServerName != "" {
+			t.Fatalf("[%s] selecting profile strategy did not reset the pin to explicit VPN", lang)
+		}
+		ui.closeRoutesDropdowns()
 		if len(filtered) != 1 || filtered[0].serverName != "fi-hel-1" {
 			t.Fatalf("[%s] multi-server filter = %+v, want fi-hel-1", lang, filtered)
 		}

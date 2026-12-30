@@ -18,6 +18,57 @@ import (
 	"golang.org/x/net/idna"
 )
 
+func TestUpgradeObsoleteBuiltinDescriptionOnly(t *testing.T) {
+	stored := BuiltinRuleSetTemplates()
+	custom := "My custom explanation"
+	for i := range stored {
+		switch stored[i].ID {
+		case BuiltinRuleSetProxyAntiZapretID:
+			stored[i].Description = "Route Antizapret blocked domains & IP ranges via VPN (antizapret.srs; best paired with Default = Direct)."
+		case BuiltinRuleSetProxyChinaBlockedID:
+			stored[i].Description = custom
+		}
+	}
+	got, changed := mergeBuiltinRuleSetTemplates(stored)
+	if !changed {
+		t.Fatal("obsolete built-in description wasn't upgraded")
+	}
+	for _, rs := range got {
+		if rs.ID == BuiltinRuleSetProxyAntiZapretID && strings.Contains(rs.Description, "Default = Direct") {
+			t.Errorf("obsolete direct fallback promise: %s", rs.Description)
+		}
+		if rs.ID == BuiltinRuleSetProxyChinaBlockedID && rs.Description != custom {
+			t.Errorf("lost user's description: %q", rs.Description)
+		}
+	}
+	if _, changed := mergeBuiltinRuleSetTemplates(got); changed {
+		t.Error("description migration is not idempotent")
+	}
+}
+
+func TestPresetSearchSeparatesMatchActionFromVPNFallback(t *testing.T) {
+	templates := map[string]string{}
+	for _, rs := range BuiltinRuleSetTemplates() {
+		templates[rs.ID] = rs.DefaultAction
+	}
+	entries := map[string]CatalogEntry{}
+	for _, entry := range SearchRoutingCatalog("", nil) {
+		if entry.Kind == "preset" {
+			entries[entry.ID] = entry
+		}
+	}
+	for _, p := range RoutingPresetCatalog() {
+		// Presets contain an explicit LAN exception plus their named group.
+		// Global Proxy contains the LAN exception only.
+		mainGroup := p.RuleSetIDs[len(p.RuleSetIDs)-1]
+		want := templates[mainGroup]
+		e, ok := entries[p.ID]
+		if !ok || want == "" || e.DefaultAction != want || e.CatchAllAction != RouteActionProxy {
+			t.Errorf("%s: catalog match=%q fallback=%q; want %q and VPN", p.ID, e.DefaultAction, e.CatchAllAction, want)
+		}
+	}
+}
+
 func TestThroneCatalogTemplatesPresetsIDNAndSeamlessStoreMerge(t *testing.T) {
 	templates := BuiltinRuleSetTemplates()
 	wantIDs := []string{
@@ -222,14 +273,14 @@ func TestThroneCatalogTemplatesPresetsIDNAndSeamlessStoreMerge(t *testing.T) {
 		t.Fatalf("DetectActiveRoutingPreset = %q, want %q", gotPreset, PresetBypassRussia)
 	}
 
-	// Switch to "Proxy AntiZapret" -> effective catch-all becomes "direct" via layer, personal rule preserved,
+	// Switch to "Proxy AntiZapret" -> effective catch-all remains VPN, personal rule preserved,
 	// global RuleSet.Enabled still untouched!
 	profAZ, err := store.ApplyRoutingPreset(prof.ID, PresetProxyAntiZapret)
 	if err != nil {
 		t.Fatalf("ApplyRoutingPreset(ProxyAntiZapret): %v", err)
 	}
-	if effAct, _, _ := ResolveEffectiveCatchAll(profAZ, RouteActionProxy); effAct != RouteActionDirect {
-		t.Fatalf("ProxyAntiZapret effective catch-all = %q, want direct", effAct)
+	if effAct, _, _ := ResolveEffectiveCatchAll(profAZ, RouteActionProxy); effAct != RouteActionProxy {
+		t.Fatalf("ProxyAntiZapret effective catch-all = %q, want VPN", effAct)
 	}
 	if !slices.Equal(profAZ.RuleSetIDs, []string{BuiltinRuleSetBypassLANID, BuiltinRuleSetProxyAntiZapretID}) {
 		t.Fatalf("unexpected ProxyAntiZapret RuleSetIDs: %+v", profAZ.RuleSetIDs)

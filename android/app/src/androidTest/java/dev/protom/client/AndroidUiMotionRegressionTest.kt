@@ -227,15 +227,6 @@ class AndroidUiMotionRegressionTest {
         composeRule.waitForIdle()
     }
 
-    private fun expandCatchAll() {
-        composeRule.onNodeWithTag("routes_rules_list")
-            .performScrollToNode(hasTestTag("routes_catch_all_toggle"))
-        composeRule.onNodeWithTag("routes_catch_all_toggle").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("routes_rules_list")
-            .performScrollToNode(hasTestTag("routes_catch_all_slider"))
-    }
-
     @Test
     fun compactProfilePickerOpensSelectsAndTogglesClosed() {
         var selected: String? = null
@@ -293,28 +284,17 @@ class AndroidUiMotionRegressionTest {
     }
 
     @Test
-    fun compactCatchAllRemovesDuplicateActionListAndSavesSliderChoice() {
-        val context = LocaleHelper.wrapContext(
-            InstrumentationRegistry.getInstrumentation().targetContext,
-            "en",
-        )
-        var saved: RoutingConfigUi? = null
+    fun singleServerHidesFallbackEvenForALegacyDirectProfile() {
         setRoutes(
             width = 360.dp,
             height = 640.dp,
-            state = routesState(servers = listOf("Warsaw")),
-            callbacks = routesCallbacks(onSave = { _, routing -> saved = routing }),
+            state = routesState(servers = listOf("Warsaw"), defaultAction = "direct"),
+            callbacks = routesCallbacks(),
         )
-        expandCatchAll()
-        composeRule.onNodeWithTag("routes_catch_all_slider").assertIsDisplayed()
-        composeRule.onAllNodesWithText(context.getString(R.string.routes_catch_all_edit_hint)).assertCountEquals(0)
+        composeRule.onNodeWithTag("routes_rules_list").performScrollToNode(hasTestTag("routes_check_toggle"))
         composeRule.onAllNodesWithTag("routes_catch_all_server").assertCountEquals(0)
-        composeRule.onNodeWithText(context.getString(R.string.route_direct)).performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("routes_save_banner").performClick()
-        composeRule.waitForIdle()
-        assertNotNull(saved)
-        assertEquals("direct", saved!!.defaultAction)
+        composeRule.onAllNodesWithTag("routes_catch_all_slider").assertCountEquals(0)
+        composeRule.onAllNodesWithTag("routes_save_banner").assertCountEquals(0)
     }
 
     @Test
@@ -330,9 +310,8 @@ class AndroidUiMotionRegressionTest {
             state = routesState(servers = listOf("Warsaw", "Amsterdam")),
             callbacks = routesCallbacks(onSave = { _, routing -> saved = routing }),
         )
-        expandCatchAll()
-        composeRule.onNodeWithTag("routes_catch_all_slider").assertIsDisplayed()
-        composeRule.onAllNodesWithText(context.getString(R.string.routes_catch_all_edit_hint)).assertCountEquals(0)
+        composeRule.onNodeWithTag("routes_rules_list").performScrollToNode(hasTestTag("routes_catch_all_server"))
+        composeRule.onAllNodesWithTag("routes_catch_all_slider").assertCountEquals(0)
         composeRule.onNodeWithTag("routes_catch_all_server").assertIsDisplayed()
         composeRule.onNodeWithText(context.getString(R.string.routes_catch_all_server_label)).assertIsDisplayed()
         composeRule.onNodeWithTag("routes_catch_all_server").performClick()

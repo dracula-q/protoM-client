@@ -131,6 +131,20 @@ func TestU2_FastSyntaxPreviewFingerprintCacheAndCancellation(t *testing.T) {
 	}
 }
 
+func TestDifferentLayerServerPinsRequireChoice(t *testing.T) {
+	meta := ProfileMeta{RoutingLayers: []RoutingLayer{
+		{ID: "a", Enabled: true, CatchAllMode: LayerCatchAllOverride, DefaultRouteAction: "server:Exit-A"},
+		{ID: "b", Enabled: true, CatchAllMode: LayerCatchAllOverride, DefaultRouteAction: "server:Exit-B"},
+	}}
+	if action, _, conflicts := ResolveEffectiveCatchAll(meta, RouteActionProxy); action != RouteActionProxy || !slices.Equal(conflicts, []string{"a", "b"}) {
+		t.Fatalf("unresolved server conflict: action=%q, layers=%v", action, conflicts)
+	}
+	meta.CatchAllSource = "layer:b"
+	if action, source, conflicts := ResolveEffectiveCatchAll(meta, RouteActionProxy); action != "server:Exit-B" || source != "layer:b" || len(conflicts) != 0 {
+		t.Fatalf("chosen server: action=%q, source=%q, layers=%v", action, source, conflicts)
+	}
+}
+
 func TestR1_DecoupledProfilesLayersCatchAllConflictsAndRollback(t *testing.T) {
 	store, err := OpenStore(StoreOptions{MemoryOnly: true})
 	if err != nil {
@@ -219,26 +233,16 @@ func TestR1_DecoupledProfilesLayersCatchAllConflictsAndRollback(t *testing.T) {
 		t.Fatalf("MatchesOnly layer altered catch-all: eff=%q conflicts=%v", eff, conflicts)
 	}
 
-	// Now try adding Proxy AntiZapret with CatchAllOverride (direct) alongside Bypass Russia (proxy)
-	// WITHOUT specifying CatchAllChoice -> MUST fail with ErrCatchAllConflict!
-	if _, err := store.ApplyRoutingLayer(profA.ID, PresetProxyAntiZapret, ApplyPresetOptions{
-		MatchesOnly:        false,
-		KeepExistingLayers: true,
-	}); !errors.Is(err, ErrCatchAllConflict) {
-		t.Fatalf("expected ErrCatchAllConflict for conflicting catch-all layers, got %v", err)
-	}
-
-	// With explicit CatchAllChoice -> succeeds!
+	// VPN-only preset fallbacks agree, so combining these presets needs no choice.
 	profA, err = store.ApplyRoutingLayer(profA.ID, PresetProxyAntiZapret, ApplyPresetOptions{
 		MatchesOnly:        false,
 		KeepExistingLayers: true,
-		CatchAllChoice:     "layer:" + PresetProxyAntiZapret,
 	})
 	if err != nil {
-		t.Fatalf("ApplyRoutingLayer with explicit CatchAllChoice failed: %v", err)
+		t.Fatalf("ApplyRoutingLayer without CatchAllChoice failed: %v", err)
 	}
-	if eff, src, _ := ResolveEffectiveCatchAll(profA, RouteActionProxy); eff != RouteActionDirect || src != "layer:"+PresetProxyAntiZapret {
-		t.Fatalf("expected catch-all direct from antizapret layer, got eff=%q src=%q", eff, src)
+	if eff, _, conflict := ResolveEffectiveCatchAll(profA, RouteActionProxy); eff != RouteActionProxy || len(conflict) != 0 {
+		t.Fatalf("expected VPN without conflicting layers, got eff=%q conflicts=%v", eff, conflict)
 	}
 
 	// Disable AntiZapret layer -> reverts cleanly without losing personal rules, AppSplit, or DefaultRouteAction!

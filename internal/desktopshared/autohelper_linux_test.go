@@ -121,7 +121,12 @@ func TestElevateTunHelperWithPkexec_CancelledAndReady(t *testing.T) {
 	origLook := lookPathPkexec
 	origStart := startPkexecHelper
 	origCands := helperCandidateProvider
+	// The installed socket is tried before discovered candidates. Isolate both:
+	// a real helper may already be running (or socket-activated) on this host.
+	origRun := helperRunDir
+	helperRunDir = shortHelperTestDir(t)
 	t.Cleanup(func() {
+		helperRunDir = origRun
 		lookPathPkexec = origLook
 		startPkexecHelper = origStart
 		helperCandidateProvider = origCands

@@ -46,6 +46,22 @@ data class SplitTunnelUi(
     val apps: List<String> = emptyList(),
 )
 
+/**
+ * The two editors share one native settings object. At write time, merge only
+ * the fields owned by the originating tab into the latest stored value.
+ */
+enum class SplitEditor(val ackChannel: String) {
+    APPS("split:apps"), DESTINATIONS("split:destinations");
+
+    fun merge(current: SplitTunnelUi, displayed: SplitTunnelUi, edited: SplitTunnelUi): SplitTunnelUi {
+        val mode = if (edited.mode != displayed.mode) edited.mode else current.mode
+        return when (this) {
+            APPS -> current.copy(mode = mode, apps = edited.apps)
+            DESTINATIONS -> current.copy(mode = mode, domains = edited.domains, cidrs = edited.cidrs)
+        }
+    }
+}
+
 data class InstalledAppInfo(
     val packageName: String,
     val label: String,
@@ -831,6 +847,8 @@ data class ClientUiState(
     val killSwitchActive: Boolean = false,
     val installedApps: List<InstalledAppInfo> = emptyList(),
     val loadingInstalledApps: Boolean = false,
+    val installedAppsCatalogKnown: Boolean = installedApps.isNotEmpty(),
+    val installedAppsLoadFailed: Boolean = false,
     val subscriptionsState: SubscriptionsUiState = SubscriptionsUiState(),
     val updateState: UpdateUiState = UpdateUiState(),
     val updateNotice: UpdateNoticeUi? = null,

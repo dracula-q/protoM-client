@@ -22,6 +22,7 @@
     <string name="routes_cidrs_duplicate">This network is already in the list</string>
     <string name="routes_domains_summary">%1$d domains · %2$d networks</string>
     <string name="routes_apps_details_toggle">About app filtering</string>
+    <string name="vpn_start_settings_unavailable">Could not read the saved VPN routing settings. The VPN was not started.</string>
     <!-- Routes/Profiles refactor: clearer routing, updates and profile list -->
     <string name="routes_tab_rules_personal">Personal rules</string>
     <string name="routes_tab_lists">Domains &amp; sets</string>

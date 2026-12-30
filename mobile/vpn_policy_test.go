@@ -85,10 +85,7 @@ func TestVPNNativeAppScopeOnlyChangesUnmatchedDirectFallback(t *testing.T) {
 				t.Errorf("selected=%t host=%s: got %+v, want explicit %q", selected, host, dec, want)
 			}
 		}
-		want := core.RouteActionDirect
-		if selected {
-			want = core.RouteActionProxy
-		}
+		want := core.RouteActionProxy // the legacy profile fallback has already been migrated
 		if dec := router.Evaluate(core.RouteTarget{Network: "udp", Host: "other.invalid"}); dec.Matched || dec.Action != want {
 			t.Errorf("selected=%t: got %+v, want fallback %q", selected, dec, want)
 		}
@@ -125,7 +122,7 @@ func TestVPNAppScopeRouteChecksAndLocalReload(t *testing.T) {
 		return dec
 	}
 	pending := readDecision(ctrl.EvaluateRouteJSON(pid, "tcp", "other.invalid", ""))
-	if !pending.InsufficientData || pending.Action != core.RouteActionDirect {
+	if !pending.InsufficientData || pending.Action != core.RouteActionProxy {
 		t.Fatalf("saved selection without native confirmation was treated as active: %+v", pending)
 	}
 

@@ -193,8 +193,8 @@ func syncLegacyRuleSetIDsFromLinks(prof *ProfileMeta) {
 	prof.RuleSetIDs = ids
 }
 
-// ResolveEffectiveCatchAll computes the effective catch-all action ("proxy", "direct", "block"),
-// its source label ("profile", "layer:<id>", "app_split_include", or "default"), and whether
+// ResolveEffectiveCatchAll computes the destination fallback INSIDE the app scope,
+// its source label ("profile", "layer:<id>", or "default"), and whether
 // multiple enabled override layers have conflicting catch-all actions requiring an explicit choice.
 func ResolveEffectiveCatchAll(meta ProfileMeta, baseDefault string) (action string, source string, conflictLayers []string) {
 	defAct := normalizeDefaultRouteActionStr(baseDefault)
@@ -216,7 +216,7 @@ func ResolveEffectiveCatchAll(meta ProfileMeta, baseDefault string) (action stri
 		if layer.NormalizedCatchAllMode() != LayerCatchAllOverride {
 			continue
 		}
-		if act := normalizeDefaultRouteActionStr(layer.DefaultRouteAction); act != "" {
+		if act := normalizeDefaultRouteActionStr(vpnProfileFallback(layer.DefaultRouteAction)); act != "" {
 			overrideLayers = append(overrideLayers, layer)
 		}
 	}
@@ -232,7 +232,7 @@ func ResolveEffectiveCatchAll(meta ProfileMeta, baseDefault string) (action stri
 			matched := false
 			for _, l := range overrideLayers {
 				if strings.EqualFold(l.ID, wantID) {
-					defAct = normalizeDefaultRouteActionStr(l.DefaultRouteAction)
+					defAct = normalizeDefaultRouteActionStr(vpnProfileFallback(l.DefaultRouteAction))
 					source = "layer:" + l.ID
 					matched = true
 					break
@@ -248,10 +248,10 @@ func ResolveEffectiveCatchAll(meta ProfileMeta, baseDefault string) (action stri
 
 		if choice == "" {
 			// Check whether all enabled override layers agree on the same catch-all.
-			firstAct := normalizeDefaultRouteActionStr(overrideLayers[0].DefaultRouteAction)
+			firstAct := normalizeDefaultRouteActionStr(vpnProfileFallback(overrideLayers[0].DefaultRouteAction))
 			allAgree := true
 			for i := 1; i < len(overrideLayers); i++ {
-				if normalizeDefaultRouteActionStr(overrideLayers[i].DefaultRouteAction) != firstAct {
+				if normalizeDefaultRouteActionStr(vpnProfileFallback(overrideLayers[i].DefaultRouteAction)) != firstAct {
 					allAgree = false
 					break
 				}
@@ -273,10 +273,6 @@ func ResolveEffectiveCatchAll(meta ProfileMeta, baseDefault string) (action stri
 		}
 	}
 
-	if meta.AppSplit.NormalizedMode() == AppSplitInclude && defAct != RouteActionBlock {
-		defAct = RouteActionDirect
-		source = "app_split_include"
-	}
 	return defAct, source, conflictLayers
 }
 
@@ -387,6 +383,10 @@ func (s *Store) ApplyRoutingLayer(profileID, presetID string, opts ApplyPresetOp
 	candidate.RoutingLayers = layers
 	if strings.TrimSpace(opts.CatchAllChoice) != "" {
 		candidate.CatchAllSource = strings.TrimSpace(opts.CatchAllChoice)
+	} else if prof.NormalizedDefaultRouteAction() == RouteActionServer {
+		// Adding a list of destinations must not unpin the user's chosen
+		// server for the rest. An explicit source choice above still wins.
+		candidate.CatchAllSource = "profile"
 	} else if !opts.KeepExistingLayers {
 		if opts.MatchesOnly {
 			candidate.CatchAllSource = "profile"

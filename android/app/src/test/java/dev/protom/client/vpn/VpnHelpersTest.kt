@@ -3,6 +3,7 @@ package dev.protom.client.vpn
 import dev.protom.client.state.SessionState
 import dev.protom.client.state.SplitTunnelMode
 import dev.protom.client.state.SplitTunnelUi
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -17,19 +18,11 @@ class VpnHelpersTest {
         val allowed = mutableListOf<String>()
         val disallowed = mutableListOf<String>()
 
-        override fun addAllowedApplication(packageName: String) {
-            if (packageName in missingPackages) {
-                throw IllegalArgumentException("NameNotFoundException: $packageName")
-            }
-            allowed.add(packageName)
-        }
+        override fun addAllowedApplication(packageName: String): Boolean =
+            packageName !in missingPackages && allowed.add(packageName)
 
-        override fun addDisallowedApplication(packageName: String) {
-            if (packageName in missingPackages) {
-                throw IllegalArgumentException("NameNotFoundException: $packageName")
-            }
-            disallowed.add(packageName)
-        }
+        override fun addDisallowedApplication(packageName: String): Boolean =
+            packageName !in missingPackages && disallowed.add(packageName)
     }
 
     private class CountingTunDescriptor : TunDescriptor {
@@ -37,6 +30,45 @@ class VpnHelpersTest {
         override fun detachFd(): Int = 10
         override fun close() {
             closeCalls++
+        }
+    }
+
+    @Test
+    fun nativeFilterEvidenceBelongsToTheAppliedInterfaceNotTheSavedPackageList() {
+        val own = "dev.protom.client"
+        val allowed = "test.example.browser"
+        val missing = "test.example.gone"
+        fun apply(mode: SplitTunnelMode, apps: List<String>, domains: List<String> = emptyList()) =
+            SplitTunnelBuilderHelper.applyPerAppRules(
+                RecordingAppFilter(setOf(missing)), own, SplitTunnelUi(mode = mode, apps = apps, domains = domains),
+            )
+        fun assertFilter(result: SplitTunnelApplyResult, mode: String, packages: List<String>, requested: List<String> = emptyList()) {
+            val json = JSONObject(result.nativePackageFilterJSON(own))
+            val arr = json.getJSONArray("apps")
+            assertEquals(mode, json.getString("mode"))
+            assertEquals(packages, (0 until arr.length()).map { arr.getString(it) })
+            val wanted = json.getJSONArray("requested_apps")
+            assertEquals(requested, (0 until wanted.length()).map { wanted.getString(it) })
+        }
+        assertFilter(apply(SplitTunnelMode.INCLUDE, listOf(own, missing, allowed)), "include", listOf(allowed), listOf(missing, allowed))
+        assertFilter(apply(SplitTunnelMode.EXCLUDE, listOf(own, missing, allowed)), "exclude", listOf(allowed), listOf(missing, allowed))
+        assertFilter(apply(SplitTunnelMode.DISABLED, listOf(allowed)), "disabled", emptyList())
+        assertFilter(apply(SplitTunnelMode.INCLUDE, emptyList(), listOf("test.invalid")), "disabled", emptyList())
+        assertTrue(runCatching { apply(SplitTunnelMode.INCLUDE, listOf(missing)).nativePackageFilterJSON(own) }.isFailure)
+    }
+
+    @Test
+    fun unexpectedOsErrorIsNotReportedAsAnUninstalledApp() {
+        val own = "dev.protom.client"
+        val target = object : VpnAppFilterTarget {
+            override fun addAllowedApplication(packageName: String): Boolean = throw SecurityException()
+            override fun addDisallowedApplication(packageName: String): Boolean =
+                if (packageName == own) true else throw SecurityException()
+        }
+        for (mode in listOf(SplitTunnelMode.EXCLUDE, SplitTunnelMode.INCLUDE)) {
+            val settings = SplitTunnelUi(mode = mode, apps = listOf("test.example.browser"))
+            assertTrue(runCatching { SplitTunnelBuilderHelper.applyPerAppRules(target, own, settings) }
+                .exceptionOrNull() is SecurityException)
         }
     }
 

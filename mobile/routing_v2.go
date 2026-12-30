@@ -94,6 +94,13 @@ func (c *Controller) reloadActiveProfileRouting(meta profiles.ProfileMeta) (core
 			Reason: "VPN application filter not published yet",
 		}, nil
 	}
+	filter, known := c.vpnPackageFilter(snap.SessionID)
+	if !known {
+		return core.RoutingReloadResult{Status: core.RoutingStatusPendingApply, PolicyRevision: snap.PolicyRevision, NeedsReconnect: true}, nil
+	}
+	if err := validateAndroidProfile(meta, filter.AppSplitConfig); err != nil {
+		return core.RoutingReloadResult{Status: core.RoutingStatusPendingApply, PolicyRevision: snap.PolicyRevision, NeedsReconnect: true}, err
+	}
 	c.storeMu.RLock()
 	ps := c.store
 	ss := c.settingsStore
@@ -102,6 +109,12 @@ func (c *Controller) reloadActiveProfileRouting(meta profiles.ProfileMeta) (core
 	var splitCfg core.SplitTunnelConfig
 	if ss != nil {
 		norm := normalizeSplitTunnelSettings(ss.Get().SplitTunnel)
+		if !filter.agreesWithSettings(norm) {
+			return core.RoutingReloadResult{
+				Status: core.RoutingStatusPendingApply, PolicyRevision: snap.PolicyRevision, NeedsReconnect: true,
+				Reason: "Android package filter changed; reconnect to apply it",
+			}, nil
+		}
 		if norm.Mode == "include" && len(norm.Apps)+len(norm.Domains)+len(norm.CIDRs) == 0 {
 			return core.RoutingReloadResult{
 				Status: core.RoutingStatusPendingApply, PolicyRevision: snap.PolicyRevision, NeedsReconnect: true,
@@ -345,7 +358,12 @@ func (c *Controller) EvaluateActiveRouteJSON(network, host, app string) string {
 	}
 	snap := c.engine.Snapshot()
 	selected, known := c.vpnNativeAppScope(snap.SessionID)
-	scope := mobileRouteCheckScope{nativeSelected: selected, pending: !known}
+	f, current := c.vpnPackageFilter(snap.SessionID)
+	scope := mobileRouteCheckScope{nativeSelected: selected, pending: !known || !current, filter: f}
+	if d, outside := scope.outsidePackage(app); outside && snap.State == core.StateRunning {
+		d.PolicySource = "active"
+		return mustMarshalJSON(mobileActiveRouteEvalResult{Active: true, Decision: &d})
+	}
 	if selected || !known {
 		app = ""
 	}

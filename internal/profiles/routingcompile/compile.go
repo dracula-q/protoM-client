@@ -57,6 +57,7 @@ func buildCoreRoutingConfig(meta profiles.ProfileMeta, splitCfg core.SplitTunnel
 	if plan.HasAppInclude {
 		out.AppInclude = &core.AppIncludePolicy{Apps: slices.Clone(plan.IncludedApps)}
 	}
+	out.AppExclude = slices.Clone(plan.ExcludedApps)
 
 	if len(plan.RuleSets) > 0 {
 		out.RuleSets = make([]core.RuleSet, len(plan.RuleSets))

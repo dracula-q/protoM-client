@@ -1656,7 +1656,8 @@ func TestCombinedReadySetToggleCreatesRuleSetLinkAndRoutesRegRuDirect(t *testing
 		}
 	}
 
-	// 2. Verify LiveBackend compiles Bypass Russia, reg.ru routes Direct, and routerNeedsDirectBypass == true!
+	// 2. Verify LiveBackend compiles Bypass Russia, reg.ru routes Direct, and
+	// the desktop adapter enables the protected direct socket path.
 	cfg := lb.buildCoreRoutingConfig(meta, core.SplitTunnelConfig{})
 	if cfg == nil {
 		t.Fatal("buildCoreRoutingConfig returned nil after enabling Bypass Russia")
@@ -1669,8 +1670,9 @@ func TestCombinedReadySetToggleCreatesRuleSetLinkAndRoutesRegRuDirect(t *testing
 	if dec.Action != core.RouteActionDirect {
 		t.Fatalf("router.Evaluate(reg.ru) = %+v, want direct", dec)
 	}
-	if !routerNeedsDirectBypass(router) {
-		t.Fatal("routerNeedsDirectBypass(router) = false, want true when Bypass Russia direct rules exist")
+	var tunPolicy platform.TunConfig
+	if err := desktopshared.ConfigureTunRouting(&tunPolicy, core.SplitTunnelConfig{}, router); err != nil || !tunPolicy.AllowDirectBypass {
+		t.Fatalf("desktop direct socket path is unavailable for Bypass Russia rules: %v", err)
 	}
 
 	// 3. Verify existing per-link Action/ServerName survives profile save and checkbox off/on.

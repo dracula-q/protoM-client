@@ -122,6 +122,7 @@ class MainActivityViewModel : ViewModel() {
         override fun vpnPermissionDenied(): String = cur().vpnPermissionDenied()
         override fun logsCopied(): String = cur().logsCopied()
         override fun logsCleared(): String = cur().logsCleared()
+        override fun logsClearFailed(): String = cur().logsClearFailed()
         override fun bundleExportSaved(): String = cur().bundleExportSaved()
         override fun bundleExportFailed(): String = cur().bundleExportFailed()
         override fun profileSaved(): String = cur().profileSaved()
@@ -157,7 +158,7 @@ class MainActivityViewModel : ViewModel() {
         onAutoReconnectVpnRequested = { profileId -> host?.autoReconnectVpn(profileId) ?: false },
         onClearClipboard = { host?.clearClipboard() },
         onLanguageChanged = { language -> host?.applyLanguage(language) },
-        onLoadInstalledApps = { host?.loadInstalledApps() ?: emptyList() },
+        onLoadInstalledApps = { checkNotNull(host) { "Activity is not attached" }.loadInstalledApps() },
         onDisengageKillSwitchVpn = { host?.disengageKillSwitch() },
         onOpenSystemVpnSettings = { host?.openSystemVpnSettings() },
         onRequestVpnPermission = { host?.requestVpnPermission() },
@@ -247,6 +248,7 @@ internal class ActivityServiceBinding<T : Any> {
 
 class MainActivity : ComponentActivity() {
 
+    @Volatile // Read by the gateway on Dispatchers.IO; assigned by main-thread binder callbacks.
     private var vpnService: ProtomVpnService? = null
     private val serviceBinding = ActivityServiceBinding<ServiceConnection>()
     private val pendingVpnConsent = PendingVpnConsent()
@@ -328,6 +330,7 @@ class MainActivity : ComponentActivity() {
             val binder = service as? ProtomVpnService.LocalBinder ?: return
             val svc = binder.service()
             vpnService = svc
+            stateController.onSessionSourceAttached(svc.uiSessionSource)
 
             serviceEventsJob?.cancel()
             serviceEventsJob = lifecycleScope.launch {
@@ -426,6 +429,7 @@ class MainActivity : ComponentActivity() {
             override fun vpnPermissionDenied(): String = getString(R.string.error_vpn_denied)
             override fun logsCopied(): String = getString(R.string.toast_logs_copied)
             override fun logsCleared(): String = getString(R.string.toast_logs_cleared)
+            override fun logsClearFailed(): String = getString(R.string.toast_logs_clear_failed)
             override fun bundleExportSaved(): String = getString(R.string.toast_bundle_export_saved)
             override fun bundleExportFailed(): String = getString(R.string.toast_bundle_export_failed)
             override fun profileSaved(): String = getString(R.string.toast_profile_saved)
@@ -653,6 +657,7 @@ class MainActivity : ComponentActivity() {
                             stateController.selectSection(AppSection.PROFILES)
                         },
                         onSaveSplitTunnel = { st -> stateController.saveSplitTunnel(st) },
+                        onSaveSplitEdit = stateController::saveSplitEdit,
                         onRefreshInstalledApps = { stateController.refreshInstalledApps() },
                     )
                 }
@@ -702,6 +707,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
+        stateController.stopManualCommandReadback()
         releaseServiceBinding()
     }
 
@@ -756,7 +762,9 @@ class MainActivity : ComponentActivity() {
             action = ProtomVpnService.ACTION_START
             putExtra(ProtomVpnService.EXTRA_PROFILE_ID, profileId)
         }
-        ContextCompat.startForegroundService(this, intent)
+        runCatching { ContextCompat.startForegroundService(this, intent) }.onSuccess {
+            stateController.onManualCommandDispatched(connected = true)
+        }.onFailure { stateController.onStartFailure(Formatters.sanitizeText(it.message)) }
     }
 
     private fun reconnectVpnSession(profileId: String) {
@@ -787,6 +795,7 @@ class MainActivity : ComponentActivity() {
             }
             startService(intent)
         }
+        stateController.onManualCommandDispatched(connected = false)
     }
 
     private fun disengageKillSwitchVpn() {

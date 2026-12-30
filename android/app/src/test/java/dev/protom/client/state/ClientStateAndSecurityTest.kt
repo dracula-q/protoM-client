@@ -107,6 +107,140 @@ class ClientStateAndSecurityTest {
     }
 
     @Test
+    fun slowSettingsRefreshCannotRestoreSupersededButtonStateInEitherDirection() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        for ((before, after) in listOf(
+            SessionState.RUNNING to SessionState.IDLE, SessionState.IDLE to SessionState.RUNNING,
+        )) {
+            val fake = FakeGateway()
+            fake.currentSnap = SnapshotUi(sessionId = 7L, state = before)
+            lateinit var ctrl: ClientStateController
+            var eventDelivered = false
+            val gw = object : ControllerGateway by fake {
+                override fun snapshot(): SnapshotUi {
+                    // Simulate transient read failure after an authoritative event.
+                    check(!eventDelivered)
+                    return fake.snapshot()
+                }
+                override fun getSettings(): SettingsUi {
+                    eventDelivered = true
+                    ctrl.onLifecycleEvent(LifecycleEventUi(1, 7L, after, ServerHealth.UNKNOWN, ""))
+                    return SettingsUi()
+                }
+            }
+            ctrl = ClientStateController(gw, this, dispatcher)
+            ctrl.refreshAll()
+            runCurrent()
+            assertTrue(eventDelivered)
+            assertEquals(after, ctrl.state.value.snapshot.state)
+        }
+    }
+
+    @Test
+    fun dispatchedCommandsReconcileEvenWithoutLifecycleEventsOrActivityResume() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val fake = FakeGateway()
+        val ctrl = ClientStateController(fake, this, dispatcher)
+        fake.currentSnap = SnapshotUi(sessionId = 3, state = SessionState.IDLE)
+        ctrl.refreshSnapshot()
+        runCurrent()
+        ctrl.onManualCommandDispatched(connected = true)
+        advanceTimeBy(250)
+        assertEquals(SessionState.IDLE, ctrl.state.value.snapshot.state)
+        fake.currentSnap = SnapshotUi(sessionId = 4, state = SessionState.RUNNING)
+        advanceTimeBy(500)
+        runCurrent()
+        assertEquals(SessionState.RUNNING, ctrl.state.value.snapshot.state)
+        ctrl.onManualCommandDispatched(connected = false)
+        fake.currentSnap = fake.currentSnap.copy(state = SessionState.IDLE)
+        advanceTimeBy(250)
+        runCurrent()
+        assertEquals(SessionState.IDLE, ctrl.state.value.snapshot.state)
+    }
+
+    @Test
+    fun delayedSnapshotCannotOverwriteAnEventEvenWithinOneSession() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val fake = FakeGateway()
+        lateinit var ctrl: ClientStateController
+        var reads = 0
+        val gw = object : ControllerGateway by fake {
+            override fun snapshot(): SnapshotUi {
+                check(reads++ == 0)  // no compensating poll to mask a regression
+                val inFlight = SnapshotUi(sessionId = 9L, state = SessionState.RUNNING)
+                ctrl.onLifecycleEvent(LifecycleEventUi(1, 9L, SessionState.IDLE, ServerHealth.UNKNOWN, ""))
+                return inFlight
+            }
+        }
+        ctrl = ClientStateController(gw, this, dispatcher)
+        ctrl.refreshSnapshot()
+        runCurrent()
+        assertTrue(reads >= 1)
+        assertEquals(9L, ctrl.state.value.snapshot.sessionId)
+        assertEquals(SessionState.IDLE, ctrl.state.value.snapshot.state)
+    }
+
+    @Test
+    fun replacementControllerCanStartAtASmallerSessionIdButSameSourceCannot() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val fake = FakeGateway()
+        val ctrl = ClientStateController(fake, this, dispatcher)
+        val firstService = Any()
+        ctrl.onSessionSourceAttached(firstService)
+        fake.currentSnap = SnapshotUi(sessionId = 13L, state = SessionState.RUNNING)
+        ctrl.refreshSnapshot()
+        runCurrent()
+        fake.currentSnap = SnapshotUi(sessionId = 1L, state = SessionState.IDLE)
+        ctrl.onSessionSourceAttached(firstService)
+        ctrl.refreshSnapshot()
+        runCurrent()
+        assertEquals(13L, ctrl.state.value.snapshot.sessionId)
+        ctrl.onSessionSourceAttached(Any())
+        ctrl.refreshSnapshot()
+        runCurrent()
+        assertEquals(1L, ctrl.state.value.snapshot.sessionId)
+        assertEquals(SessionState.IDLE, ctrl.state.value.snapshot.state)
+    }
+
+    @Test
+    fun selectedPackagesAreNotReportedMissingUntilInventorySucceeded() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        var attempt = 0
+        val release = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val app = InstalledAppInfo("org.example.installed", "Installed")
+        val missing = "org.example.other"
+        val ctrl = ClientStateController(FakeGateway(), this, dispatcher, onLoadInstalledApps = {
+            when (++attempt) {
+                1 -> error("unavailable")
+                2 -> { release.await(); listOf(app) }
+                else -> error("temporary failure")
+            }
+        })
+        fun missingApps(): List<String> {
+            val ui = ctrl.state.value
+            return dev.protom.client.ui.RoutesSplitTunnelLogic.missingSavedApps(
+                ui.installedAppsCatalogKnown, listOf(app.packageName, missing), ui.installedApps.map { it.packageName }.toSet(), "",
+            )
+        }
+        assertEquals(emptyList<String>(), missingApps())
+        ctrl.refreshInstalledApps()
+        runCurrent()
+        assertTrue(ctrl.state.value.installedAppsLoadFailed)
+        assertEquals(emptyList<String>(), missingApps())
+        ctrl.refreshInstalledApps()
+        runCurrent()
+        assertTrue(ctrl.state.value.loadingInstalledApps)
+        assertEquals(emptyList<String>(), missingApps())
+        release.complete(Unit)
+        runCurrent()
+        assertEquals(listOf(missing), missingApps())
+        ctrl.refreshInstalledApps()
+        runCurrent()
+        assertEquals(listOf(app), ctrl.state.value.installedApps)
+        assertEquals(listOf(missing), missingApps())
+    }
+
+    @Test
     fun formattersMatchDesignSystemSpec() {
         assertEquals(FormattedBytes("0", "B"), Formatters.formatBytes(0))
         assertEquals(FormattedBytes("999", "B"), Formatters.formatBytes(999))

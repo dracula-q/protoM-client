@@ -36,6 +36,7 @@ import dev.protom.client.state.ServerLibraryItemUi
 import dev.protom.client.state.SettingsUi
 import dev.protom.client.state.SplitTunnelMode
 import dev.protom.client.state.SplitTunnelUi
+import dev.protom.client.state.SplitEditor
 import dev.protom.client.ui.MoreScreen
 import dev.protom.client.ui.ProfilesScreen
 import dev.protom.client.ui.ProfilesScreenCallbacks
@@ -144,7 +145,7 @@ class SaveCommitRegressionTest {
             settings = state.settings.copy(
                 splitTunnel = state.settings.splitTunnel.copy(apps = listOf("org.example.browser")),
             ),
-            persistAck = PersistAck(seq = 1L, channel = SaveCommitLogic.CHANNEL_SPLIT, ok = true),
+            persistAck = PersistAck(seq = 1L, channel = SplitEditor.APPS.ackChannel, ok = true),
         )
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("apps_save").assertIsNotEnabled()
@@ -173,7 +174,7 @@ class SaveCommitRegressionTest {
         composeRule.onNodeWithTag("apps_save").performClick()
         composeRule.waitForIdle()
 
-        state = state.copy(persistAck = PersistAck(seq = 1L, channel = SaveCommitLogic.CHANNEL_SPLIT, ok = false))
+        state = state.copy(persistAck = PersistAck(seq = 1L, channel = SplitEditor.APPS.ackChannel, ok = false))
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Save").assertIsDisplayed()
         composeRule.onNodeWithTag("apps_save").assertIsEnabled()
@@ -186,7 +187,7 @@ class SaveCommitRegressionTest {
             settings = state.settings.copy(
                 splitTunnel = state.settings.splitTunnel.copy(apps = listOf("org.example.browser")),
             ),
-            persistAck = PersistAck(seq = 2L, channel = SaveCommitLogic.CHANNEL_SPLIT, ok = true),
+            persistAck = PersistAck(seq = 2L, channel = SplitEditor.APPS.ackChannel, ok = true),
         )
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Save").assertIsDisplayed()
@@ -243,7 +244,7 @@ class SaveCommitRegressionTest {
             settings = state.settings.copy(
                 splitTunnel = state.settings.splitTunnel.copy(domains = listOf("old.example", "new.example")),
             ),
-            persistAck = PersistAck(seq = 1L, channel = SaveCommitLogic.CHANNEL_SPLIT, ok = true),
+            persistAck = PersistAck(seq = 1L, channel = SplitEditor.DESTINATIONS.ackChannel, ok = true),
         )
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("domains_save").assertIsNotEnabled()

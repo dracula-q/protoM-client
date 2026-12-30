@@ -295,6 +295,7 @@
     <string name="log_no_match">No entries match the filter.</string>
     <string name="toast_logs_copied">Logs copied</string>
     <string name="toast_logs_cleared">Logs cleared</string>
+    <string name="toast_logs_clear_failed">Could not clear logs</string>
     <string name="toast_bundle_export_saved">Diagnostic report saved</string>
     <string name="toast_bundle_export_failed">Could not export bundle</string>
     <plurals name="log_entries_count">
@@ -440,7 +441,7 @@
     <string name="apps_mode_exclude">Exclude from VPN</string>
     <string name="apps_mode_include">Only selected in VPN</string>
     <string name="apps_caption_exclude">Selected apps connect directly outside the VPN.</string>
-    <string name="apps_caption_include">Only selected apps go through the VPN.</string>
+    <string name="apps_caption_include">Only selected apps enter the VPN. If an app opens a link in another browser, select that browser too to route its traffic through the VPN. Profile rules still apply.</string>
     <string name="apps_selected_first">Selected first</string>
 
     <string name="sub_sync_diff_summary">Sync: +%1$d added · ~%2$d updated · -%3$d removed</string>
@@ -526,8 +527,9 @@
 
     <!-- F05 Android Per-App Split Tunneling clarity -->
     <string name="apps_vpn_filter_note">Controls which apps enter Android VPN. Domain and IP rules still apply inside VPN traffic. Android does not expose per-flow app identity inside TUN packets.</string>
-    <string name="apps_uninstalled_section">Saved packages no longer installed</string>
-    <string name="apps_uninstalled_badge">uninstalled</string>
+    <string name="apps_uninstalled_section">Saved apps not found in the app list</string>
+    <string name="apps_uninstalled_badge">not listed</string>
+    <string name="apps_catalog_unavailable">Could not load apps. Tap Refresh to try again.</string>
     <string name="apps_empty_include_warning">Choose at least one installed app before connecting in this mode.</string>
     <string name="apps_empty_include_destinations_only">No apps selected. Only the configured domains and networks use the VPN.</string>
     <string name="vpn_start_no_selected_apps">VPN not started. Select at least one installed app.</string>

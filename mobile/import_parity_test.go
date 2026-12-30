@@ -35,7 +35,7 @@ func TestExtendedJSONPreviewValidationAndCommit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.Meta.Name != "Travel" || p.Meta.DefaultRouteAction != "block" || len(p.Meta.RoutingRules) != 3 || len(p.Meta.AppSplit.Apps) != 1 || p.Config.Rotation.Sec != 300 || p.Config.QUICBlocked() || !p.Config.DisableUDP {
+	if p.Meta.Name != "Travel" || p.Meta.DefaultRouteAction != profiles.RouteActionProxy || len(p.Meta.RoutingRules) != 3 || len(p.Meta.AppSplit.Apps) != 1 || p.Config.Rotation.Sec != 300 || p.Config.QUICBlocked() || !p.Config.DisableUDP {
 		t.Fatal("extended profile fields did not survive load")
 	}
 	r := p.Meta.RoutingRules

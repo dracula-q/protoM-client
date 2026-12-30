@@ -874,6 +874,10 @@ func mergeBuiltinRuleSetTemplates(stored []RuleSet) ([]RuleSet, bool) {
 	for _, tpl := range templates {
 		key := strings.ToLower(strings.TrimSpace(tpl.ID))
 		if idx, exists := idxByID[key]; exists {
+			if out[idx].BuiltIn && isObsoleteBuiltinDescription(key, out[idx].Description) {
+				out[idx].Description = tpl.Description
+				changed = true
+			}
 			// Upgrade known obsolete built-in endpoints (e.g. upstream 404s) to the current
 			// template source config without touching cached entries, flags, or custom URLs.
 			if out[idx].BuiltIn && upgradeLegacyBuiltinSource(&out[idx], tpl) {
@@ -2504,7 +2508,7 @@ func validateAndNormalizeProfileSpec(spec ProfileSpec, idx *indexFile) (ProfileS
 		return ProfileSpec{}, nil, classifyConfigError(err, testCfg)
 	}
 
-	rawDRA := strings.TrimSpace(out.DefaultRouteAction)
+	rawDRA := strings.TrimSpace(vpnProfileFallback(out.DefaultRouteAction))
 	dra := strings.ToLower(rawDRA)
 	if strings.HasPrefix(dra, "server:") {
 		target := strings.TrimSpace(rawDRA[len("server:"):])
@@ -2518,7 +2522,7 @@ func validateAndNormalizeProfileSpec(spec ProfileSpec, idx *indexFile) (ProfileS
 		}
 	}
 	switch dra {
-	case "", RouteActionProxy, RouteActionDirect, RouteActionBlock:
+	case "", RouteActionProxy:
 		out.DefaultRouteAction = dra
 		out.DefaultRouteServerID = ""
 		out.DefaultRouteServerName = ""
@@ -2674,7 +2678,7 @@ func validateAndNormalizeProfileSpec(spec ProfileSpec, idx *indexFile) (ProfileS
 			cp.PresetID = strings.TrimSpace(cp.PresetID)
 			cp.Name = SanitizeText(strings.TrimSpace(cp.Name))
 			cp.CatchAllMode = cp.NormalizedCatchAllMode()
-			cp.DefaultRouteAction = normalizeDefaultRouteActionStr(cp.DefaultRouteAction)
+			cp.DefaultRouteAction = normalizeDefaultRouteActionStr(vpnProfileFallback(cp.DefaultRouteAction))
 			cleanLayerSets := make([]string, 0, len(cp.RuleSetIDs))
 			seenLS := make(map[string]bool, len(cp.RuleSetIDs))
 			for _, sid := range cp.RuleSetIDs {

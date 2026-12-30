@@ -48,6 +48,7 @@ type CompiledRoutingPlan struct {
 	OverriddenSingleKeys map[string]bool
 	HasAppInclude        bool
 	IncludedApps         []string
+	ExcludedApps         []string
 }
 
 // ShouldUseProfileRouter reports whether meta configures any profile-scoped routing
@@ -260,6 +261,15 @@ func compileProfileRoutingPlan(meta ProfileMeta, baseDefaultAction string, ruleS
 	appList := cleanAppSplitApps(meta.AppSplit.Apps)
 
 	defAct, _, _ := ResolveEffectiveCatchAll(meta, baseDefaultAction)
+	selectedAction := defAct
+	if selectedAction == RouteActionDirect {
+		selectedAction = RouteActionProxy
+	}
+	if !scopeAppInclude && appMode == AppSplitInclude && defAct != RouteActionBlock {
+		// In this legacy representation, an app rule selects the VPN exit
+		// and the default means OUTSIDE the selected applications.
+		defAct = RouteActionDirect
+	}
 
 	outboundMode := strings.ToLower(strings.TrimSpace(meta.BalanceMode))
 	if outboundMode == "" && (len(meta.ServerIDs) == 1 || (len(meta.ServerIDs) == 0 && meta.BlobFile == "" && meta.ServerCount == 1)) {
@@ -278,6 +288,9 @@ func compileProfileRoutingPlan(meta ProfileMeta, baseDefaultAction string, ruleS
 	}
 	if plan.HasAppInclude {
 		plan.IncludedApps = appList
+	}
+	if scopeAppInclude && appMode == AppSplitExclude {
+		plan.ExcludedApps = appList
 	}
 
 	existingSetRefs := make(map[string]bool)
@@ -400,7 +413,7 @@ func compileProfileRoutingPlan(meta ProfileMeta, baseDefaultAction string, ruleS
 
 	// 2. Profile AppSplit in exclude mode: excluded apps go Direct ahead of RuleSets
 	// (unless overridden by an explicit RouteMatchApp rule above).
-	if appMode == AppSplitExclude && len(appList) > 0 {
+	if !scopeAppInclude && appMode == AppSplitExclude && len(appList) > 0 {
 		filteredApps := make([]string, 0, len(appList))
 		for _, a := range appList {
 			if k := CanonicalSingleAppKey(a); k != "" && !plan.OverriddenSingleKeys[k] {
@@ -548,7 +561,7 @@ func compileProfileRoutingPlan(meta ProfileMeta, baseDefaultAction string, ruleS
 				Name:    "App Split Include",
 				Enabled: true,
 				Apps:    filteredApps,
-				Action:  RouteActionProxy,
+				Action:  selectedAction,
 			})
 		}
 	}

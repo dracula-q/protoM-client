@@ -206,6 +206,7 @@ func TestDesktopAppsAmbiguousBasenamesKeepDistinctSelections(t *testing.T) {
 		ID: `C:\Programs\Second\client.exe`, Path: `C:\Programs\Second\client.exe`, Executable: "client.exe",
 	}
 	u := &UI{}
+	u.routesPage.appsMode = profiles.AppSplitInclude
 	u.toggleDesktopAppSelected(a)
 	if got := u.routesPage.appsSelected; len(got) != 1 || got[0] != a.ID {
 		t.Fatalf("ambiguous app must save its unique path ID: %v", got)

@@ -10,6 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -19,6 +20,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -148,12 +150,10 @@ class SaveStatusDedupRegressionTest {
         composeRule.onNodeWithText("Home").assertIsDisplayed()
         composeRule.onNodeWithText("Есть несохранённые изменения").assertDoesNotExist()
 
-        composeRule.onNodeWithTag("routes_catch_all_toggle").performScrollTo().performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("routes_catch_all_slider").assertIsDisplayed()
+        composeRule.onNodeWithTag("routes_rules_list").performScrollToNode(hasTestTag("routes_check_toggle"))
+        composeRule.onNodeWithTag("routes_catch_all_toggle").assertDoesNotExist()
+        composeRule.onNodeWithTag("routes_catch_all_slider").assertDoesNotExist()
         composeRule.onNodeWithTag("routes_catch_all_server").assertDoesNotExist()
-        composeRule.onAllNodesWithText("Напрямую").assertCountEquals(1)
-        composeRule.onAllNodesWithText("Блокировать").assertCountEquals(1)
     }
 
     @Test

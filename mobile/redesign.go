@@ -1472,8 +1472,7 @@ func (c *Controller) EvaluateRouteJSON(profileID, network, host, app string) str
 			}
 		}
 	}
-	cfg := compileProfileRoutingConfig(meta, splitCfg, allSets, allServers)
-	return evaluateRouteConfigJSON(cfg, meta.ServerNames, network, host, app, c.routeCheckScope(meta.ID, splitSettings))
+	return c.evaluateAndroidPreview(meta, splitCfg, splitSettings, allSets, allServers, network, host, app)
 }
 
 // EvaluateDraftRouteJSON evaluates an UNSAVED routing rule order and default action for
@@ -1484,11 +1483,7 @@ func (c *Controller) EvaluateDraftRouteJSON(profileID, routingJSON, network, hos
 	}
 	var req mobileRoutingConfig
 	if err := json.Unmarshal([]byte(routingJSON), &req); err != nil {
-		return mustMarshalJSON(core.RouteDecision{
-			Action:   core.RouteActionProxy,
-			Outbound: "proxy",
-			Reason:   profiles.RedactError(err),
-		})
+		return invalidAndroidPreview(err)
 	}
 	c.storeMu.RLock()
 	ps := c.store
@@ -1521,8 +1516,27 @@ func (c *Controller) EvaluateDraftRouteJSON(profileID, routingJSON, network, hos
 			meta.DefaultRouteServerName = ""
 		}
 	}
-	cfg := compileProfileRoutingConfig(meta, splitCfg, allSets, allServers)
-	return evaluateRouteConfigJSON(cfg, meta.ServerNames, network, host, app, c.routeCheckScope(meta.ID, splitSettings))
+	return c.evaluateAndroidPreview(meta, splitCfg, splitSettings, allSets, allServers, network, host, app)
+}
+
+func (c *Controller) evaluateAndroidPreview(meta profiles.ProfileMeta, split core.SplitTunnelConfig, st settings.SplitTunnelSettings, sets []profiles.RuleSet, servers []profiles.ServerMeta, network, host, app string) string {
+	var installed androidPackageFilter
+	if c.engine != nil {
+		snap := c.engine.Snapshot()
+		if snap.State == core.StateRunning && snap.ProfileID == meta.ID {
+			installed, _ = c.vpnPackageFilter(snap.SessionID)
+		}
+	}
+	if err := validateAndroidProfile(meta, installed.AppSplitConfig); err != nil {
+		return mustMarshalJSON(core.RouteDecision{
+			Action: core.RouteActionBlock, Outbound: "block", PolicySource: "draft",
+			Reason: "unsupported_app_scope", InsufficientData: true,
+			ExplanationEN: err.Error(),
+			ExplanationRU: "Android не может применить фильтр приложений этого профиля. Установите такой же список пакетов или используйте профиль без правил для процессов.",
+		})
+	}
+	cfg := compileProfileRoutingConfig(meta, split, sets, servers)
+	return evaluateRouteConfigJSON(cfg, meta.ServerNames, network, host, app, c.routeCheckScope(meta.ID, st))
 }
 
 func extractRouteTestHost(raw string) string {
@@ -1549,19 +1563,20 @@ func extractRouteTestHost(raw string) string {
 type mobileRouteCheckScope struct {
 	nativeSelected bool
 	pending        bool
+	filter         androidPackageFilter
 }
 
 func (c *Controller) routeCheckScope(profileID string, split settings.SplitTunnelSettings) mobileRouteCheckScope {
 	norm := normalizeSplitTunnelSettings(split)
 	// A saved list need not correspond to installed or admitted packages.
-	pending := norm.Mode == settings.SplitTunnelInclude &&
-		(len(norm.Apps) != 0 || len(norm.Domains)+len(norm.CIDRs) == 0)
+	wanted := desiredAndroidPackages(norm)
+	pending := wanted.Mode == settings.SplitTunnelInclude || (wanted.Mode == settings.SplitTunnelExclude && len(wanted.Apps) > 0)
 	if c.engine != nil && profileID != "" {
 		snap := c.engine.Snapshot()
 		if snap.ProfileID == profileID && snap.State == core.StateRunning {
 			selected, known := c.vpnNativeAppScope(snap.SessionID)
-			// The active interface may predate a newly saved include-only setting.
-			return mobileRouteCheckScope{nativeSelected: selected, pending: !known || (!selected && pending)}
+			f, current := c.vpnPackageFilter(snap.SessionID)
+			return mobileRouteCheckScope{nativeSelected: selected, filter: f, pending: !known || !current || !f.agreesWithSettings(norm) || (f.Mode == "" && pending)}
 		}
 		if snap.ProfileID == profileID && snap.State == core.StateStarting {
 			return mobileRouteCheckScope{pending: true}
@@ -1571,6 +1586,10 @@ func (c *Controller) routeCheckScope(profileID string, split settings.SplitTunne
 }
 
 func evaluateRouteConfigJSON(cfg core.RoutingConfig, serverNames []string, network, host, app string, scope mobileRouteCheckScope) string {
+	if d, outside := scope.outsidePackage(app); outside {
+		d.PolicySource = "draft"
+		return mustMarshalJSON(d)
+	}
 	if scope.nativeSelected {
 		cfg = withVPNAppSelectionFallback(cfg, true)
 		// The OS has selected admitted packets; Android does not attribute
@@ -1588,26 +1607,30 @@ func evaluateRouteConfigJSON(cfg core.RoutingConfig, serverNames []string, netwo
 	}
 	router, err := core.NewRouter(cfg, serverNames...)
 	if err != nil {
-		return mustMarshalJSON(core.RouteDecision{
-			Action:   core.RouteActionProxy,
-			Outbound: "proxy",
-			Reason:   profiles.RedactError(err),
-		})
+		return invalidAndroidPreview(err)
 	}
 	dec := router.Evaluate(target)
 	dec.PolicySource = "draft"
 	return mustMarshalJSON(annotateRouteCheckScope(dec, scope))
 }
 
+func invalidAndroidPreview(err error) string {
+	msg := profiles.RedactError(err)
+	return mustMarshalJSON(core.RouteDecision{
+		Reason: msg, PolicySource: "draft", InsufficientData: true,
+		ExplanationEN: msg, ExplanationRU: msg,
+	})
+}
+
 func annotateRouteCheckScope(dec core.RouteDecision, scope mobileRouteCheckScope) core.RouteDecision {
-	if scope.nativeSelected {
+	if scope.pending {
+		dec.InsufficientData = true
+		dec.ExplanationEN += " (The saved Android app selection is not confirmed on this interface; reconnect to apply it.)"
+		dec.ExplanationRU += " (Сохранённый список приложений не подтверждён для этого VPN. Чтобы применить его, переподключитесь.)"
+	} else if scope.nativeSelected || scope.filter.Mode == profiles.AppSplitExclude {
 		dec.InsufficientData = true
 		dec.ExplanationEN += " (Only for traffic admitted by the Android VPN app selection; actual membership is not verified here.)"
 		dec.ExplanationRU += " (Только для трафика приложений, допущенных Android в VPN; принадлежность приложения списку здесь не проверяется.)"
-	} else if scope.pending {
-		dec.InsufficientData = true
-		dec.ExplanationEN += " (Android has not confirmed the application filter for this profile yet. The effective route may differ.)"
-		dec.ExplanationRU += " (Android ещё не подтвердил список приложений для этого профиля. Фактический маршрут может отличаться.)"
 	}
 	return dec
 }
@@ -1930,12 +1953,8 @@ func normalizeProfileDefaultAction(raw string) string {
 	trimmed := strings.TrimSpace(raw)
 	lower := strings.ToLower(trimmed)
 	switch lower {
-	case profiles.RouteActionProxy:
+	case profiles.RouteActionProxy, profiles.RouteActionDirect, profiles.RouteActionBlock:
 		return profiles.RouteActionProxy
-	case profiles.RouteActionDirect:
-		return profiles.RouteActionDirect
-	case profiles.RouteActionBlock:
-		return profiles.RouteActionBlock
 	case profiles.RouteActionServer:
 		return profiles.RouteActionServer
 	default:
@@ -1981,6 +2000,8 @@ func compileProfileRoutingConfig(
 	allServers []profiles.ServerMeta,
 ) core.RoutingConfig {
 	resolved := resolveMetaServerNames(meta, allServers)
+	// VPN startup verifies any imported app scope against the actual OS filter.
+	resolved.AppSplit = profiles.AppSplitConfig{}
 	return routingcompile.BuildCoreRoutingConfig(resolved, splitCfg, allSets)
 }
 

@@ -10,6 +10,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.util.Arrays
@@ -44,6 +46,7 @@ interface ToastStrings {
     fun vpnPermissionDenied(): String = "VPN permission denied"
     fun logsCopied(): String = "Logs copied"
     fun logsCleared(): String = "Logs cleared"
+    fun logsClearFailed(): String = "Could not clear logs"
     fun bundleExportSaved(): String = "Diagnostic report saved"
     fun bundleExportFailed(): String = "Could not export diagnostic bundle"
     fun profileSaved(): String = "Profile saved"
@@ -129,13 +132,27 @@ class ClientStateController(
     // Private write-only secret buffer; NEVER exposed in ClientUiState.
     private var importBuffer: ByteArray? = null
     private var snapshotRefreshJob: Job? = null
+    private var manualCommandReadback: Job? = null
     private val snapshotRefreshAgain = AtomicBoolean(false)
     private val snapshotRefreshLock = Any()
     private var importGeneration: Long = 0L
     private var importSessionId: Long = 0L
     private var importPreviewJob: Job? = null
     private var pendingExportBundleJson: String? = null
+    // UI controller methods and publication run on the UI scope. Assign a ticket
+    // before each asynchronous snapshot read; a later event or accepted read wins.
+    private var sessionSource: Any? = null
+    private var nextObservation = 0L
+    private var publishedObservation = 0L
     private var lastObservedSessionId: Long = 0L
+
+    internal fun onSessionSourceAttached(source: Any) {
+        if (sessionSource === source) return
+        sessionSource = source
+        publishedObservation = ++nextObservation
+        lastObservedSessionId = 0L
+        serviceKillSwitchActive = false
+    }
     private val persistAckSeq = AtomicLong(0L)
 
     // Claim a single-flight UI write atomically, before launching the coroutine.
@@ -185,6 +202,8 @@ class ClientStateController(
     private val profileDetailGeneration = AtomicLong(0L)
     private val profileEditorReadGeneration = AtomicLong(0L)
     private val ruleSetRefreshGeneration = AtomicLong(0L)
+    private val fullRefreshGeneration = AtomicLong(0L)
+    private val logsClearGeneration = AtomicLong(0L)
     private val routingPreviewGeneration = AtomicLong(0L)
     private val routeEvalGeneration = AtomicLong(0L)
     private var updateNoticeJob: Job? = null
@@ -248,15 +267,20 @@ class ClientStateController(
     }
 
     fun refreshAll() {
+        val generation = fullRefreshGeneration.incrementAndGet()
         val ruleSetGen = ruleSetRefreshGeneration.incrementAndGet()
         scope.launch {
-            val profiles = withContext(ioDispatcher) { runCatching { gateway.listProfiles() }.getOrDefault(emptyList()) }
-            val servers = withContext(ioDispatcher) { runCatching { gateway.listServers() }.getOrDefault(emptyList()) }
-            val presets = withContext(ioDispatcher) { runCatching { gateway.listRoutingPresets() }.getOrDefault(emptyList()) }
-            val snap = withContext(ioDispatcher) { runCatching { gateway.snapshot() }.getOrDefault(SnapshotUi()) }
-            val settings = withContext(ioDispatcher) { runCatching { gateway.getSettings() }.getOrDefault(SettingsUi()) }
-            val subs = withContext(ioDispatcher) { runCatching { gateway.listSubscriptions() }.getOrDefault(emptyList()) }
+            val profilesRead = withContext(ioDispatcher) { runCatching { gateway.listProfiles() }.getOrNull() }
+            val servers = withContext(ioDispatcher) { runCatching { gateway.listServers() }.getOrNull() }
+            val presets = withContext(ioDispatcher) { runCatching { gateway.listRoutingPresets() }.getOrNull() }
+            val sessionRead = readAndPublishSession()
+            val settingsBeforeRead = _state.value.settings
+            val settingsRead = withContext(ioDispatcher) { runCatching { gateway.getSettings() }.getOrNull() }
+            val subs = withContext(ioDispatcher) { runCatching { gateway.listSubscriptions() }.getOrNull() }
             val curState = _state.value
+            val profiles = profilesRead ?: curState.profiles
+            val settings = settingsRead ?: curState.settings
+            val snap = curState.snapshot
             val initialActiveId = when {
                 curState.activeProfileId != null && profiles.any { it.id == curState.activeProfileId } -> curState.activeProfileId
                 settings.selectedProfileId.isNotEmpty() && profiles.any { it.id == settings.selectedProfileId } -> settings.selectedProfileId
@@ -273,73 +297,57 @@ class ClientStateController(
                     } else {
                         gateway.listRuleSets()
                     }
-                }.getOrDefault(emptyList())
+                }.getOrNull()
             }
             val traffic = if (TelemetryRefreshPolicy.shouldLoadTraffic(curState)) {
                 withContext(ioDispatcher) {
-                    runCatching { loadTrafficHistory(curState) }.getOrDefault(emptyList())
+                    runCatching { loadTrafficHistory(curState) }.getOrNull()
                 }
-            } else {
-                curState.trafficHistory
-            }
+            } else null
             val conns = if (TelemetryRefreshPolicy.shouldLoadConnections(curState)) {
-                withContext(ioDispatcher) { runCatching { gateway.getConnections() }.getOrDefault(ConnectionsSnapshotUi()) }
-            } else {
-                curState.connections
-            }
+                withContext(ioDispatcher) { runCatching { gateway.getConnections() }.getOrNull() }
+            } else null
+            val logEpoch = logsClearGeneration.get()
             val shouldLoadLogs = TelemetryRefreshPolicy.shouldLoadLogs(curState)
             val logs = if (shouldLoadLogs) {
                 withContext(ioDispatcher) {
-                    runCatching { gateway.getLogs(curState.logLevelFilter, curState.logQuery) }.getOrDefault(curState.logs)
+                    runCatching { gateway.getLogs(curState.logLevelFilter, curState.logQuery) }.getOrNull()
                 }
-            } else {
-                curState.logs
-            }
+            } else null
 
-            if (snap.sessionId > lastObservedSessionId) {
-                lastObservedSessionId = snap.sessionId
-            }
-
+            if (generation != fullRefreshGeneration.get()) return@launch
             val vpnGranted = runCatching { isVpnPermissionGranted() }.getOrDefault(false)
             var resolvedActiveId: String? = null
-            var resolvedKsActive = false
             _state.update { cur ->
+                val available = profilesRead ?: cur.profiles
+                val latestSettings = if (settingsRead != null && cur.settings == settingsBeforeRead) settingsRead else cur.settings
                 val activeId = when {
-                    cur.activeProfileId != null && profiles.any { it.id == cur.activeProfileId } -> cur.activeProfileId
-                    settings.selectedProfileId.isNotEmpty() && profiles.any { it.id == settings.selectedProfileId } -> settings.selectedProfileId
-                    snap.profileId.isNotEmpty() && profiles.any { it.id == snap.profileId } -> snap.profileId
-                    else -> profiles.firstOrNull()?.id
+                    cur.activeProfileId != null && available.any { it.id == cur.activeProfileId } -> cur.activeProfileId
+                    latestSettings.selectedProfileId.isNotEmpty() && available.any { it.id == latestSettings.selectedProfileId } -> latestSettings.selectedProfileId
+                    cur.snapshot.profileId.isNotEmpty() && available.any { it.id == cur.snapshot.profileId } -> cur.snapshot.profileId
+                    else -> available.firstOrNull()?.id
                 }
                 resolvedActiveId = activeId
-                val ksActive = snap.killSwitchActive || serviceKillSwitchActive
-                resolvedKsActive = ksActive
-                val effectiveSnap = if (ksActive != snap.killSwitchActive) {
-                    snap.copy(killSwitchActive = ksActive)
-                } else {
-                    snap
-                }
-                val effectiveSettings = settings.copy(selectedProfileId = activeId ?: "")
+                val sameSession = cur.snapshot.sessionId == snap.sessionId && cur.snapshot.state == snap.state
+                val effectiveSettings = if (profilesRead != null) latestSettings.copy(selectedProfileId = activeId ?: "") else latestSettings
                 cur.copy(
-                    profiles = profiles,
-                    serversLibrary = servers,
-                    ruleSets = if (ruleSetGen == ruleSetRefreshGeneration.get()) ruleSets else cur.ruleSets,
-                    routingPresets = if (presets.isNotEmpty()) presets else cur.routingPresets,
+                    profiles = available,
+                    serversLibrary = servers ?: cur.serversLibrary,
+                    ruleSets = if (ruleSetGen == ruleSetRefreshGeneration.get() && ruleSets != null) ruleSets else cur.ruleSets,
+                    routingPresets = if (!presets.isNullOrEmpty()) presets else cur.routingPresets,
                     activeProfileId = activeId,
-                    snapshot = effectiveSnap,
-                    connections = conns,
-                    trafficHistory = traffic,
-                    logs = logs,
+                    connections = if (sameSession && !cur.connectionsPaused) conns ?: cur.connections else cur.connections,
+                    trafficHistory = if (sameSession && !cur.chartsPaused) traffic ?: cur.trafficHistory else cur.trafficHistory,
+                    logs = if (logEpoch == logsClearGeneration.get() && !cur.logsPaused && cur.logLevelFilter == curState.logLevelFilter && cur.logQuery == curState.logQuery) logs ?: cur.logs else cur.logs,
                     settings = effectiveSettings,
-                    killSwitchActive = ksActive,
-                    subscriptionsState = cur.subscriptionsState.copy(items = subs),
-                    banner = computeBanner(effectiveSnap, cur.banner),
+                    subscriptionsState = cur.subscriptionsState.copy(items = subs ?: cur.subscriptionsState.items),
                     vpnPermissionGranted = vpnGranted,
                 )
             }
 
             resolvedActiveId?.let { pid ->
                 val detail = withContext(ioDispatcher) { runCatching { gateway.getProfileDetail(pid) }.getOrNull() }
-                if (detail != null) {
+                if (detail != null && generation == fullRefreshGeneration.get()) {
                     _state.update { cur ->
                         if (cur.editingProfileDetail == null || cur.editingProfileDetail.id == pid) {
                             cur.withFreshProfileDetail(detail)
@@ -350,17 +358,22 @@ class ClientStateController(
                 }
             }
 
+            if (generation != fullRefreshGeneration.get()) return@launch
             reconcileUpdateNotice()
-            onSyncBootPreferences(_state.value.settings)
+            // Never replace the durable boot mirror with defaults from an unbound service.
+            if (profilesRead == null || settingsRead == null || sessionRead == null) return@launch
+            val latest = _state.value
+            onSyncBootPreferences(latest.settings)
 
             // Auto-connect once on launch if enabled and VPN permission is already granted.
             if (!autoConnectAttempted) {
                 autoConnectAttempted = true
-                val targetId = resolvedActiveId
-                if (settings.autoConnect &&
+                val targetId = latest.activeProfileId
+                if (latest.settings.autoConnect &&
                     !targetId.isNullOrBlank() &&
-                    snap.state == SessionState.IDLE &&
-                    !resolvedKsActive &&
+                    sessionRead.state == SessionState.IDLE &&
+                    latest.snapshot.state == SessionState.IDLE && latest.snapshot.sessionId == sessionRead.sessionId &&
+                    !latest.killSwitchActive &&
                     vpnGranted
                 ) {
                     onStartVpnRequested(targetId)
@@ -368,11 +381,29 @@ class ClientStateController(
             }
 
             // Optional background update check once per launch when enabled.
-            if (!autoUpdateChecked && settings.autoUpdateCheck) {
+            if (!autoUpdateChecked && latest.settings.autoUpdateCheck) {
                 autoUpdateChecked = true
                 checkForUpdate(silent = true)
             }
         }
+    }
+
+    // An idle UI has no telemetry tick to discover a missed start event. Read just
+    // session state for a bounded period after a manual command was dispatched.
+    fun onManualCommandDispatched(connected: Boolean) {
+        manualCommandReadback?.cancel()
+        manualCommandReadback = scope.launch {
+            val expected = if (connected) SessionState.RUNNING else SessionState.IDLE
+            for (waitMs in listOf(160L, 400L, 1_000L, 2_500L, 5_000L)) {
+                delay(waitMs)
+                if (readAndPublishSession()?.state == expected) break
+            }
+        }
+    }
+
+    fun stopManualCommandReadback() {
+        manualCommandReadback?.cancel()
+        manualCommandReadback = null
     }
 
     fun refreshSnapshot() {
@@ -398,15 +429,29 @@ class ClientStateController(
         }
     }
 
+    private suspend fun readAndPublishSession(): SnapshotUi? {
+        val ticket = ++nextObservation
+        val snap = withContext(ioDispatcher) { runCatching { gateway.snapshot() }.getOrNull() } ?: return null
+        if (ticket <= publishedObservation || snap.sessionId < lastObservedSessionId) return null
+        publishedObservation = ticket
+        lastObservedSessionId = snap.sessionId
+        if (snap.state == SessionState.FAILED) clearAutoApplyState()
+        val effectiveSnap = snap.copy(killSwitchActive = snap.killSwitchActive || serviceKillSwitchActive)
+        _state.update { cur ->
+            cur.copy(
+                snapshot = effectiveSnap,
+                killSwitchActive = effectiveSnap.killSwitchActive,
+                banner = computeBanner(effectiveSnap, cur.banner),
+                activeProfileNeedsReconnect = if (snap.state == SessionState.IDLE || snap.state == SessionState.FAILED) false else cur.activeProfileNeedsReconnect,
+            )
+        }
+        return effectiveSnap
+    }
+
     private suspend fun refreshSnapshotOnce() {
-        val snap = withContext(ioDispatcher) { runCatching { gateway.snapshot() }.getOrNull() } ?: return
-        if (snap.sessionId < lastObservedSessionId) return
-        if (snap.sessionId > lastObservedSessionId) {
-            lastObservedSessionId = snap.sessionId
-        }
-        if (snap.state == SessionState.FAILED) {
-            clearAutoApplyState()
-        }
+        // Publish the button state before potentially slow monitoring reads. Never
+        // write that old state back when those reads eventually finish.
+        val snap = readAndPublishSession() ?: return
         val curState = _state.value
         val traffic = if (TelemetryRefreshPolicy.shouldLoadTraffic(curState)) {
             withContext(ioDispatcher) {
@@ -422,6 +467,7 @@ class ClientStateController(
         } else {
             null
         }
+        val logEpoch = logsClearGeneration.get()
         val refreshedLogs = if (TelemetryRefreshPolicy.shouldLoadLogs(curState)) {
             withContext(ioDispatcher) {
                 runCatching { gateway.getLogs(curState.logLevelFilter, curState.logQuery) }.getOrNull()
@@ -430,20 +476,11 @@ class ClientStateController(
             null
         }
         _state.update { cur ->
-            val ksActive = snap.killSwitchActive || serviceKillSwitchActive
-            val effectiveSnap = if (ksActive != snap.killSwitchActive) {
-                snap.copy(killSwitchActive = ksActive)
-            } else {
-                snap
-            }
+            if (cur.snapshot.sessionId != snap.sessionId || cur.snapshot.state != snap.state) return@update cur
             cur.copy(
-                snapshot = effectiveSnap,
-                connections = conns ?: cur.connections,
-                trafficHistory = traffic ?: cur.trafficHistory,
-                logs = refreshedLogs ?: cur.logs,
-                killSwitchActive = ksActive,
-                banner = computeBanner(effectiveSnap, cur.banner),
-                activeProfileNeedsReconnect = if (snap.state == SessionState.IDLE || snap.state == SessionState.FAILED) false else cur.activeProfileNeedsReconnect,
+                connections = if (!cur.connectionsPaused) conns ?: cur.connections else cur.connections,
+                trafficHistory = if (!cur.chartsPaused) traffic ?: cur.trafficHistory else cur.trafficHistory,
+                logs = if (logEpoch == logsClearGeneration.get() && !cur.logsPaused && cur.logLevelFilter == curState.logLevelFilter && cur.logQuery == curState.logQuery) refreshedLogs ?: cur.logs else cur.logs,
             )
         }
     }
@@ -487,7 +524,7 @@ class ClientStateController(
                 } else {
                     refreshRuleSets()
                 }
-                if (_state.value.activeRulesTab == RulesTab.APPS && _state.value.installedApps.isEmpty()) {
+                if (_state.value.activeRulesTab == RulesTab.APPS && !_state.value.installedAppsCatalogKnown) {
                     refreshInstalledApps()
                 }
                 if ((_state.value.activeRulesTab == RulesTab.SETS || _state.value.activeRulesTab == RulesTab.DOMAINS) &&
@@ -549,7 +586,7 @@ class ClientStateController(
         _state.update { it.copy(activeRulesTab = tab) }
         val editPid = _state.value.editingRoutesProfile?.id
         when (tab) {
-            RulesTab.APPS -> if (_state.value.installedApps.isEmpty()) refreshInstalledApps()
+            RulesTab.APPS -> if (!_state.value.installedAppsCatalogKnown) refreshInstalledApps()
             RulesTab.SETS, RulesTab.DOMAINS -> {
                 refreshRuleSets(editPid)
                 if (_state.value.routingCatalog.isEmpty()) {
@@ -675,8 +712,8 @@ class ClientStateController(
     fun refreshConnections() {
         scope.launch {
             val conns = withContext(ioDispatcher) {
-                runCatching { gateway.getConnections() }.getOrDefault(ConnectionsSnapshotUi())
-            }
+                runCatching { gateway.getConnections() }.getOrNull()
+            } ?: return@launch
             _state.update { it.copy(connections = conns) }
         }
     }
@@ -722,6 +759,9 @@ class ClientStateController(
     // --- Kill Switch & Session Events ---
 
     fun onKillSwitchStateChanged(active: Boolean) {
+        if (serviceKillSwitchActive != active || _state.value.killSwitchActive != active) {
+            publishedObservation = ++nextObservation
+        }
         serviceKillSwitchActive = active
         _state.update { cur ->
             val updatedSnap = cur.snapshot.copy(killSwitchActive = active)
@@ -739,6 +779,7 @@ class ClientStateController(
             return
         }
         lastObservedSessionId = event.session
+        publishedObservation = ++nextObservation
         val (errMsg, errCode) = if (event.error.isNotEmpty()) {
             Formatters.classifyError(event.error)
         } else {
@@ -790,6 +831,7 @@ class ClientStateController(
     }
 
     fun onVpnPermissionDenied() {
+        publishedObservation = ++nextObservation
         _state.update { cur ->
             cur.copy(
                 vpnPermissionGranted = false,
@@ -829,6 +871,8 @@ class ClientStateController(
             showToast(toastStrings.alreadyStarting())
             return
         }
+        stopManualCommandReadback()
+        publishedObservation = ++nextObservation
         _state.update { cur ->
             cur.copy(
                 snapshot = cur.snapshot.copy(
@@ -852,6 +896,8 @@ class ClientStateController(
             }
             return
         }
+        // A manual choice supersedes launch autoconnect, even if refreshAll is still reading disk.
+        autoConnectAttempted = true
         when (cur.snapshot.state) {
             SessionState.IDLE, SessionState.FAILED -> {
                 clearAutoApplyState()
@@ -877,7 +923,7 @@ class ClientStateController(
             }
             else -> Unit
         }
-        if (sheet == ActiveSheet.SETTINGS && _state.value.installedApps.isEmpty()) {
+        if (sheet == ActiveSheet.SETTINGS && !_state.value.installedAppsCatalogKnown) {
             refreshInstalledApps()
         }
     }
@@ -892,14 +938,14 @@ class ClientStateController(
             )
         }
         refreshAll()
-        if (tab == SettingsTab.NETWORK && _state.value.installedApps.isEmpty()) {
+        if (tab == SettingsTab.NETWORK && !_state.value.installedAppsCatalogKnown) {
             refreshInstalledApps()
         }
     }
 
     fun selectSettingsTab(tab: SettingsTab) {
         _state.update { it.copy(activeSettingsTab = tab) }
-        if (tab == SettingsTab.NETWORK && _state.value.installedApps.isEmpty()) {
+        if (tab == SettingsTab.NETWORK && !_state.value.installedAppsCatalogKnown) {
             refreshInstalledApps()
         }
     }
@@ -1200,7 +1246,7 @@ class ClientStateController(
 
     fun refreshServers() {
         scope.launch {
-            val servers = withContext(ioDispatcher) { runCatching { gateway.listServers() }.getOrDefault(emptyList()) }
+            val servers = withContext(ioDispatcher) { runCatching { gateway.listServers() }.getOrNull() } ?: return@launch
             _state.update { it.copy(serversLibrary = servers) }
         }
     }
@@ -1378,8 +1424,8 @@ class ClientStateController(
             val sets = withContext(ioDispatcher) {
                 runCatching {
                     if (targetPid.isNotBlank()) gateway.listRuleSetsForProfile(targetPid) else gateway.listRuleSets()
-                }.getOrDefault(emptyList())
-            }
+                }.getOrNull()
+            } ?: return@launch
             _state.update { cur ->
                 if (generation == ruleSetRefreshGeneration.get()) cur.copy(ruleSets = sets) else cur
             }
@@ -2100,33 +2146,39 @@ class ClientStateController(
         onOpenSystemVpnSettings()
     }
 
-    fun saveSplitTunnel(splitTunnel: SplitTunnelUi) {
-        val previous = _state.value.settings.splitTunnel
-        val cleaned = splitTunnel.copy(
-            domains = splitTunnel.domains.map { it.trim() }.filter { it.isNotEmpty() }.distinct(),
-            cidrs = splitTunnel.cidrs.map { it.trim() }.filter { it.isNotEmpty() }.distinct(),
-            apps = splitTunnel.apps.map { it.trim() }.filter { it.isNotEmpty() }.distinct(),
-        )
+    private val splitWriteMutex = Mutex()
+
+    fun saveSplitTunnel(splitTunnel: SplitTunnelUi) = writeSplitTunnel("split") { splitTunnel }
+
+    fun saveSplitEdit(editor: SplitEditor, displayed: SplitTunnelUi, edited: SplitTunnelUi) =
+        writeSplitTunnel(editor.ackChannel) { current -> editor.merge(current, displayed, edited) }
+
+    private fun writeSplitTunnel(channel: String, edit: (SplitTunnelUi) -> SplitTunnelUi) {
         scope.launch {
-            val res = withContext(ioDispatcher) {
-                runCatching { gateway.setSplitTunnel(cleaned) }
-            }
-            if (res.isSuccess) {
-                _state.update { cur ->
-                    cur.copy(settings = cur.settings.copy(splitTunnel = cleaned))
-                }
-                when (ActiveVpnApplyPolicy.splitTunnelAction(previous, cleaned)) {
-                    ActiveVpnApplyPolicy.TunnelAction.RECONNECT -> applyTunnelChangeToActive()
-                    ActiveVpnApplyPolicy.TunnelAction.RELOAD_ROUTING -> {
-                        applyRoutingChangeToActive(null)
+            splitWriteMutex.withLock {
+                val res = withContext(ioDispatcher) {
+                    runCatching {
+                        val previous = gateway.readSplitTunnelForEdit()
+                        val next = edit(previous)
+                        fun cleaned(entries: List<String>) = entries.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+                        val stored = next.copy(domains = cleaned(next.domains), cidrs = cleaned(next.cidrs), apps = cleaned(next.apps))
+                        gateway.setSplitTunnel(stored)
+                        previous to stored
                     }
-                    ActiveVpnApplyPolicy.TunnelAction.NONE -> Unit
                 }
-                showToast(toastStrings.splitTunnelSaved())
-                emitPersistAck("split", true)
-            } else {
-                showToast(Formatters.sanitizeText(res.exceptionOrNull()?.message).ifEmpty { "Invalid split tunnel rules" })
-                emitPersistAck("split", false)
+                res.onSuccess { (previous, stored) ->
+                    _state.update { cur -> cur.copy(settings = cur.settings.copy(splitTunnel = stored)) }
+                    when (ActiveVpnApplyPolicy.splitTunnelAction(previous, stored)) {
+                        ActiveVpnApplyPolicy.TunnelAction.RECONNECT -> applyTunnelChangeToActive()
+                        ActiveVpnApplyPolicy.TunnelAction.RELOAD_ROUTING -> applyRoutingChangeToActive(null)
+                        ActiveVpnApplyPolicy.TunnelAction.NONE -> Unit
+                    }
+                    showToast(toastStrings.splitTunnelSaved())
+                    emitPersistAck(channel, true)
+                }.onFailure { error ->
+                    showToast(Formatters.sanitizeText(error.message).ifEmpty { "Invalid split tunnel rules" })
+                    emitPersistAck(channel, false)
+                }
             }
         }
     }
@@ -2169,16 +2221,19 @@ class ClientStateController(
     }
 
     fun refreshInstalledApps() {
-        if (_state.value.loadingInstalledApps) return
-        _state.update { it.copy(loadingInstalledApps = true) }
+        if (!claimUiOperation(
+                pending = { it.loadingInstalledApps },
+                begin = { it.copy(loadingInstalledApps = true, installedAppsLoadFailed = false) },
+            )
+        ) return
         scope.launch {
-            val apps = withContext(ioDispatcher) {
-                runCatching { onLoadInstalledApps() }.getOrDefault(emptyList())
-            }
+            val apps = withContext(ioDispatcher) { runCatching { onLoadInstalledApps() }.getOrNull() }
             _state.update { cur ->
                 cur.copy(
-                    installedApps = apps,
+                    installedApps = apps ?: cur.installedApps,
                     loadingInstalledApps = false,
+                    installedAppsCatalogKnown = apps != null || cur.installedAppsCatalogKnown,
+                    installedAppsLoadFailed = apps == null,
                 )
             }
         }
@@ -3078,12 +3133,13 @@ class ClientStateController(
     fun refreshLogs() {
         val level = _state.value.logLevelFilter
         val query = _state.value.logQuery
+        val logEpoch = logsClearGeneration.get()
         scope.launch {
             val entries = withContext(ioDispatcher) {
-                runCatching { gateway.getLogs(level, query) }.getOrDefault(emptyList())
-            }
+                runCatching { gateway.getLogs(level, query) }.getOrNull()
+            } ?: return@launch
             _state.update { cur ->
-                if (cur.logLevelFilter == level && cur.logQuery == query) {
+                if (logEpoch == logsClearGeneration.get() && cur.logLevelFilter == level && cur.logQuery == query) {
                     cur.copy(logs = entries)
                 } else {
                     cur
@@ -3094,9 +3150,12 @@ class ClientStateController(
 
     fun clearLogs() {
         scope.launch {
-            withContext(ioDispatcher) {
-                runCatching { gateway.clearLogs() }
+            val cleared = withContext(ioDispatcher) { runCatching { gateway.clearLogs() }.isSuccess }
+            if (!cleared) {
+                showToast(toastStrings.logsClearFailed())
+                return@launch
             }
+            logsClearGeneration.incrementAndGet()
             _state.update {
                 it.copy(logs = emptyList())
             }

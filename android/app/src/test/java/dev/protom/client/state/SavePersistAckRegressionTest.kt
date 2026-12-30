@@ -126,6 +126,33 @@ class SavePersistAckRegressionTest {
     }
 
     @Test
+    fun backToBackAppsAndDestinationsSavesMergeBothAndAckIndependently() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val gw = AckGateway()
+        val ctrl = ClientStateController(gateway = gw, scope = this, ioDispatcher = dispatcher)
+        val old = SplitTunnelUi(mode = SplitTunnelMode.EXCLUDE, domains = listOf("old.test"))
+        gw.split = old
+        ctrl.refreshAll()
+        runCurrent()
+        // Both editors still show the same old snapshot when Save is pressed.
+        ctrl.saveSplitEdit(SplitEditor.APPS, old, old.copy(apps = listOf("test.browser"), mode = SplitTunnelMode.INCLUDE))
+        ctrl.saveSplitEdit(SplitEditor.DESTINATIONS, old, old.copy(domains = listOf("new.test")))
+        runCurrent()
+        assertEquals(SplitTunnelUi(SplitTunnelMode.INCLUDE, listOf("new.test"), apps = listOf("test.browser")), gw.split)
+        assertEquals(gw.split, ctrl.state.value.settings.splitTunnel)
+        val firstAck = ctrl.state.value.persistAckFor(SplitEditor.APPS.ackChannel)
+        assertEquals(true, firstAck?.ok)
+        assertEquals(true, ctrl.state.value.persistAckFor(SplitEditor.DESTINATIONS.ackChannel)?.ok)
+
+        gw.failSplit = true
+        ctrl.saveSplitEdit(SplitEditor.DESTINATIONS, gw.split, gw.split.copy(domains = emptyList()))
+        runCurrent()
+        assertEquals(false, ctrl.state.value.persistAckFor(SplitEditor.DESTINATIONS.ackChannel)?.ok)
+        assertEquals(firstAck, ctrl.state.value.persistAckFor(SplitEditor.APPS.ackChannel))
+        assertEquals(listOf("new.test"), gw.split.domains)
+    }
+
+    @Test
     fun profileRoutingAndRuleSetWritesKeepTheirOwnAcks() = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         val gw = AckGateway()

@@ -62,4 +62,5 @@
     <string name="routes_set_matches_action">Совпадения: %1$s</string>
     <string name="routes_check_title">Проверить маршрут</string>
     <string name="routes_layers_count">Подключено: %1$d</string>
+    <string name="vpn_start_settings_unavailable">Не удалось прочитать сохранённые настройки маршрутизации. VPN не запущен.</string>
 </resources>

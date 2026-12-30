@@ -8,6 +8,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
 import android.net.Network
@@ -106,7 +107,12 @@ class ProtomVpnService : VpnService() {
     private var connectivityManager: ConnectivityManager? = null
     private var powerManager: PowerManager? = null
 
-    private val _events = MutableSharedFlow<LifecycleEventUi>(extraBufferCapacity = 32)
+    // A replacement service owns a new Go controller; its session IDs start over.
+    internal val uiSessionSource = Any()
+    private val _events = MutableSharedFlow<LifecycleEventUi>(
+        extraBufferCapacity = 32,
+        onBufferOverflow = kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST,
+    )
     val events: SharedFlow<LifecycleEventUi> = _events.asSharedFlow()
 
     private val _startErrors = MutableSharedFlow<String>(extraBufferCapacity = 8)
@@ -430,10 +436,11 @@ class ProtomVpnService : VpnService() {
                 return@launch
             }
             val ctrl = ensureController()
-            val settings = runCatching { MobileJsonParser.parseSettings(ctrl.getSettingsJSON()) }
-                .getOrDefault(dev.protom.client.state.SettingsUi())
-            val effectiveMtu = MtuRules.sanitize(settings.mtu)
-            var nativeAppAllowlistActive = false
+            val startSettings = runCatching { MobileJsonParser.parseVpnStartSettings(ctrl.getSettingsJSON()) }.getOrNull()
+            val settings = startSettings?.settings
+            val effectiveMtu = MtuRules.sanitize(settings?.mtu ?: MtuRules.DEFAULT)
+            // Written only by the successful establish() for this start attempt.
+            lateinit var nativePackageFilterJSON: String
             lastStartedProfileId = profileId
 
             val outcome = startCoordinator.tryStart(
@@ -467,8 +474,9 @@ class ProtomVpnService : VpnService() {
                     // unprotected gap if establish() fails or is slow.
                 },
                 establish = {
-                    buildVpnInterface(settings.splitTunnel, effectiveMtu)?.let { established ->
-                        nativeAppAllowlistActive = established.nativeAppAllowlistActive
+                    val split = checkNotNull(settings) { localizedContext().getString(R.string.vpn_start_settings_unavailable) }.splitTunnel
+                    buildVpnInterface(split, effectiveMtu)?.let { established ->
+                        nativePackageFilterJSON = established.nativePackageFilterJSON
                         // establish() replaced the previous interface. Only release
                         // its descriptor here, before Go can signal a new failure.
                         normalTunActive.set(true)
@@ -483,14 +491,14 @@ class ProtomVpnService : VpnService() {
                         runCatching { ParcelFileDescriptor.adoptFd(fd).close() }
                         throw VpnStartCancelledException()
                     }
-                    ctrl.startVPNWithAppSelection(
+                    ctrl.startVPNWithPackageFilter(
                         profileId,
                         fd,
                         effectiveMtu,
                         TUN_IPV4_CIDR,
                         TUN_DNS_ADDR,
                         IPV6_POLICY_BLOCK,
-                        nativeAppAllowlistActive,
+                        nativePackageFilterJSON,
                     )
                     if (gateGen != null && (stopping.get() || stopGeneration.get() != gateGen)) {
                         // Manual stop/revoke/profile change won while Go was starting;
@@ -526,7 +534,7 @@ class ProtomVpnService : VpnService() {
                 VpnStartOutcome.EstablishNull -> {
                     if (gateGen != null && (stopping.get() || stopGeneration.get() != gateGen)) return@launch
                     _startErrors.tryEmit("VPN establish returned null")
-                    if (settings.killSwitch) {
+                    if (startSettings?.killSwitch == true || killSwitchManager.isActive) {
                         engageKillSwitchBlocking(forceReestablish = false, expectedStopGen = expectedStopGen)
                     } else {
                         stopSession(userRequested = false)
@@ -536,8 +544,9 @@ class ProtomVpnService : VpnService() {
                     if (gateGen != null && (stopping.get() || stopGeneration.get() != gateGen)) return@launch
                     _startErrors.tryEmit(Formatters.sanitizeText(outcome.error.message ?: "Failed to start VPN"))
                     if (!outcome.isBusy) {
-                        if (settings.killSwitch) {
-                            engageKillSwitchBlocking(forceReestablish = true, expectedStopGen = expectedStopGen)
+                        if (startSettings?.killSwitch == true || killSwitchManager.isActive) {
+                            // A failed read never replaced the previous blocking descriptor.
+                            engageKillSwitchBlocking(forceReestablish = settings != null, expectedStopGen = expectedStopGen)
                         } else {
                             stopSession(userRequested = false)
                         }
@@ -827,7 +836,7 @@ class ProtomVpnService : VpnService() {
 
     private data class EstablishedVpnInterface(
         val descriptor: ParcelFileDescriptor,
-        val nativeAppAllowlistActive: Boolean,
+        val nativePackageFilterJSON: String,
     )
 
     private fun buildVpnInterface(splitTunnel: SplitTunnelUi, mtu: Int): EstablishedVpnInterface? {
@@ -841,12 +850,18 @@ class ProtomVpnService : VpnService() {
             .addDnsServer(TUN_DNS_ADDR)
 
         val filterTarget = object : VpnAppFilterTarget {
-            override fun addAllowedApplication(packageName: String) {
+            override fun addAllowedApplication(packageName: String): Boolean = try {
                 builder.addAllowedApplication(packageName)
+                true
+            } catch (_: PackageManager.NameNotFoundException) {
+                false
             }
 
-            override fun addDisallowedApplication(packageName: String) {
+            override fun addDisallowedApplication(packageName: String): Boolean = try {
                 builder.addDisallowedApplication(packageName)
+                true
+            } catch (_: PackageManager.NameNotFoundException) {
+                false
             }
         }
         val appFilter = SplitTunnelBuilderHelper.applyPerAppRules(
@@ -864,8 +879,9 @@ class ProtomVpnService : VpnService() {
         activePhysicalNetwork.get()?.let { net ->
             builder.setUnderlyingNetworks(arrayOf(net))
         }
+        val filterJSON = appFilter.nativePackageFilterJSON(packageName)
         return builder.establish()?.let { descriptor ->
-            EstablishedVpnInterface(descriptor, appFilter.hasNativeAppAllowlist)
+            EstablishedVpnInterface(descriptor, filterJSON)
         }
     }
 

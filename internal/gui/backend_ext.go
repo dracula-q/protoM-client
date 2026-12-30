@@ -478,22 +478,6 @@ func resolveDesktopSocketProcess(network string, src, dst netip.AddrPort) (strin
 	return "", false
 }
 
-func routerNeedsDirectBypass(r *core.Router) bool {
-	if r == nil || !r.Active() {
-		return false
-	}
-	cfg := r.Config()
-	if cfg.DefaultAction.Normalized() == core.RouteActionDirect {
-		return true
-	}
-	for _, rule := range cfg.Rules {
-		if rule.IsEnabled() && rule.Action.Normalized() == core.RouteActionDirect {
-			return true
-		}
-	}
-	return false
-}
-
 // buildCoreRoutingConfig translates profile-scoped DefaultRouteAction, RoutingRules,
 // attached RuleSetIDs (honoring Enabled), AppSplit, and global Bypass VPN
 // SplitTunnelConfig into core.RoutingConfig via the single canonical compiler.
